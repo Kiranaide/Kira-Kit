@@ -1521,16 +1521,17 @@
       "name": "theme-provider",
       "type": "registry:ui",
       "title": "Theme Provider",
-      "description": "Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell.",
+      "description": "Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell. Theme swaps run inside a GPU-composited View Transition with five curated variants — circle, fade, wipe, curtain, and none — plus an interruptible sun/moon icon morph.",
       "categories": ["theme", "utility"],
       "dependencies": ["@tabler/icons-react", "cn"],
-      "registryDependencies": ["@kira-kit/button"],
+      "registryDependencies": ["@kira-kit/button", "@kira-kit/view-transition"],
       "files": [
         {
           "path": "theme-provider.tsx",
           "type": "registry:ui"
         }
-      ]
+      ],
+      "css": "/* Theme swap: per-element colour transitions are suspended so chrome snaps to the new tokens inside the View Transition snapshot instead of lagging behind it. The toggle icon stays exempt so its sun/moon morph keeps running. */\n:root[data-theme-transition]\n  *:not([data-slot=\"theme-toggle-icon\"]):not([data-slot=\"theme-toggle-icon\"] *),\n:root[data-theme-transition] *::before,\n:root[data-theme-transition] *::after {\n  transition-duration: 0s !important;\n}\n\n/* Origin-aware reveal: the old frame stays flat underneath while the new frame is clipped open by a WAAPI circle (see @kira-kit/view-transition). */\n:root[data-theme-transition=\"reveal\"]::view-transition-image-pair(root) {\n  isolation: auto;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-old(root),\n:root[data-theme-transition=\"reveal\"]::view-transition-new(root) {\n  animation: none;\n  mix-blend-mode: normal;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-old(root) {\n  z-index: 1;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-new(root) {\n  z-index: 2;\n}\n\n/* Unanchored swap (programmatic setTheme, command palettes): one short crossfade instead of a bloom from an arbitrary corner. */\n:root[data-theme-transition=\"fade\"]::view-transition-old(root),\n:root[data-theme-transition=\"fade\"]::view-transition-new(root) {\n  animation-duration: 180ms;\n  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  ::view-transition-old(root),\n  ::view-transition-new(root) {\n    animation-duration: 0.01ms !important;\n  }\n}"
     },
     {
       "name": "time-picker",
@@ -1631,7 +1632,6 @@
       "categories": ["form", "animation"],
       "dependencies": [
         "@base-ui/react",
-        "@gsap/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",

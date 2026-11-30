@@ -1,9 +1,16 @@
 "use client";
 
 import * as React from "react";
+import { flushSync } from "react-dom";
 import { IconMoon, IconSun } from "@tabler/icons-react";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
+import {
+  getTransitionOrigin,
+  startThemeTransition,
+  type ThemeTransitionVariant,
+  type TransitionOrigin,
+} from "@/lib/view-transition";
 import { cn } from "cn";
 
 type ThemePreference = "light" | "dark" | "system";
@@ -12,15 +19,40 @@ type ResolvedTheme = "light" | "dark";
 
 type Theme = ResolvedTheme;
 
+/**
+ * Structural shape of the pointer/keyboard activation a theme change came
+ * from. A React or DOM mouse event satisfies it, so `onClick={toggleTheme}`
+ * gets an origin-aware reveal with no wrapper.
+ */
+interface ThemeTransitionEventLike {
+  readonly clientX: number;
+  readonly clientY: number;
+  readonly currentTarget: EventTarget | null;
+}
+
+interface ThemeChangeOptions {
+  /** Activation that anchors the reveal circle. */
+  event?: ThemeTransitionEventLike | null;
+  /** Explicit viewport origin; wins over `event`. */
+  origin?: TransitionOrigin;
+  /** Pass `false` to commit without a View Transition. */
+  animate?: boolean;
+  /** Transition style for this call; wins over `ThemeProvider`'s `transitionVariant`. */
+  variant?: ThemeTransitionVariant;
+}
+
+/** `toggleTheme` accepts either options or a raw activation event. */
+type ThemeToggleTrigger = ThemeChangeOptions | ThemeTransitionEventLike;
+
 interface ThemeContextValue {
   /** Resolved concrete theme applied to `<html>` ("light" | "dark"). */
   theme: ResolvedTheme;
   /** User's stored or controlled preference ("light" | "dark" | "system"). */
   preference: ThemePreference;
   /** Update the active theme preference ("light", "dark", or "system"). */
-  setTheme: (theme: ThemePreference) => void;
+  setTheme: (theme: ThemePreference, options?: ThemeChangeOptions) => void;
   /** Switch to the opposite resolved theme ("light" <-> "dark"). */
-  toggleTheme: () => void;
+  toggleTheme: (trigger?: ThemeToggleTrigger) => void;
 }
 
 interface ThemeProviderProps {
@@ -43,6 +75,13 @@ interface ThemeProviderProps {
    * Defaults to `"kira-theme"`.
    */
   storageKey?: string | null | false;
+  /** Commit theme changes without a View Transition. Defaults to `false`. */
+  disableTransition?: boolean;
+  /**
+   * Theme transition style for every swap: `"circle"` (default), `"fade"`,
+   * `"wipe"`, `"curtain"`, or `"none"`.
+   */
+  transitionVariant?: ThemeTransitionVariant;
 }
 
 interface ThemeBootstrapScriptOptions {
@@ -70,6 +109,30 @@ const storageListenersByKey = new Map<string, Set<() => void>>();
 
 function noop(): void {
   // Intentional no-op cleanup when subscriptions are inactive.
+}
+
+/** Layout effect on the client, plain effect during SSR (avoids the warning). */
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
+function isTransitionEventLike(
+  trigger: ThemeToggleTrigger,
+): trigger is ThemeTransitionEventLike {
+  return "clientX" in trigger;
+}
+
+function toThemeChangeOptions(
+  trigger: ThemeToggleTrigger | undefined,
+): ThemeChangeOptions | undefined {
+  if (trigger === undefined) {
+    return undefined;
+  }
+
+  if (isTransitionEventLike(trigger)) {
+    return { event: trigger };
+  }
+
+  return trigger;
 }
 
 function parseThemePreference(raw: string | null): ThemePreference | null {
@@ -201,6 +264,31 @@ function notifyStorageListeners(storageKey: string): void {
   }
 }
 
+/** Persists the new preference (when uncontrolled) and notifies the consumer. */
+function commitPreferenceChange(
+  nextPreference: ThemePreference,
+  nextResolved: ResolvedTheme,
+  state: {
+    isControlled: boolean;
+    storageKey: string | null;
+    setLocalOverride: (preference: ThemePreference | null) => void;
+    onThemeChange?: ThemeProviderProps["onThemeChange"];
+  },
+): void {
+  if (!state.isControlled) {
+    const persisted = writeStoredPreference(state.storageKey, nextPreference);
+
+    if (persisted && state.storageKey !== null) {
+      state.setLocalOverride(null);
+      notifyStorageListeners(state.storageKey);
+    } else {
+      state.setLocalOverride(nextPreference);
+    }
+  }
+
+  state.onThemeChange?.(nextPreference, nextResolved);
+}
+
 function subscribeToStorage(
   storageKey: string | null,
   onStoreChange: () => void,
@@ -301,12 +389,116 @@ function getThemeBootstrapScript(
   return `(function(){try{var d=document.documentElement,p=${defaultLiteral},s=null;try{s=window.localStorage.getItem(${keyLiteral});}catch(e){}if(s==="light"||s==="dark"||s==="system")p=s;var r=p==="system"?(window.matchMedia("${DARK_MEDIA_QUERY}").matches?"dark":"light"):p;d.classList.remove(r==="dark"?"light":"dark");if(!d.classList.contains(r))d.classList.add(r);}catch(e){}})();`;
 }
 
+interface ThemeActionsConfig {
+  resolvedTheme: ResolvedTheme;
+  isControlled: boolean;
+  storageKey: string | null;
+  setLocalOverride: (preference: ThemePreference | null) => void;
+  onThemeChange?: ThemeProviderProps["onThemeChange"];
+  disableTransition: boolean;
+  transitionVariant: ThemeTransitionVariant;
+}
+
+/**
+ * A per-call variant wins over the provider default; disabling wins over both.
+ */
+function resolveEffectiveVariant(
+  disableTransition: boolean,
+  options: ThemeChangeOptions | undefined,
+  transitionVariant: ThemeTransitionVariant,
+): ThemeTransitionVariant {
+  if (disableTransition || options?.animate === false) {
+    return "none";
+  }
+
+  return options?.variant ?? transitionVariant;
+}
+
+/**
+ * Builds the `setTheme` / `toggleTheme` pair. Animated commits are wrapped in
+ * `flushSync` so the React tree and `<html>`'s class both land before the
+ * browser captures the "new" view-transition snapshot.
+ */
+function useThemeActions({
+  resolvedTheme,
+  isControlled,
+  storageKey,
+  setLocalOverride,
+  onThemeChange,
+  disableTransition,
+  transitionVariant,
+}: ThemeActionsConfig): Pick<ThemeContextValue, "setTheme" | "toggleTheme"> {
+  const setTheme = React.useCallback(
+    (nextPreference: ThemePreference, options?: ThemeChangeOptions) => {
+      const nextResolved = resolveTheme(
+        nextPreference,
+        getSystemThemeSnapshot(),
+      );
+
+      // One closure so the animated and instant paths cannot drift.
+      const commit = () => {
+        commitPreferenceChange(nextPreference, nextResolved, {
+          isControlled,
+          storageKey,
+          setLocalOverride,
+          onThemeChange,
+        });
+      };
+
+      const effectiveVariant = resolveEffectiveVariant(
+        disableTransition,
+        options,
+        transitionVariant,
+      );
+
+      if (effectiveVariant === "none" || nextResolved === resolvedTheme) {
+        commit();
+
+        return;
+      }
+
+      startThemeTransition(
+        () => {
+          flushSync(commit);
+        },
+        {
+          origin: options?.origin ?? getTransitionOrigin(options?.event),
+          variant: effectiveVariant,
+        },
+      );
+    },
+    [
+      disableTransition,
+      isControlled,
+      onThemeChange,
+      resolvedTheme,
+      setLocalOverride,
+      storageKey,
+      transitionVariant,
+    ],
+  );
+
+  const toggleTheme = React.useCallback(
+    (trigger?: ThemeToggleTrigger) => {
+      setTheme(
+        resolvedTheme === "light" ? "dark" : "light",
+        toThemeChangeOptions(trigger),
+      );
+    },
+    [resolvedTheme, setTheme],
+  );
+
+  return { setTheme, toggleTheme };
+}
+
 function ThemeProvider({
   children,
   defaultTheme = "system",
   value: controlledPreference,
   onThemeChange,
   storageKey = DEFAULT_STORAGE_KEY,
+  disableTransition = false,
+  transitionVariant = "circle",
 }: ThemeProviderProps) {
   const activeStorageKey = normalizeStorageKey(storageKey);
   const isControlled = controlledPreference !== undefined;
@@ -330,39 +522,19 @@ function ThemeProvider({
 
   const resolvedTheme = resolveTheme(preference, systemTheme);
 
-  React.useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     applyDocumentTheme(resolvedTheme);
   }, [resolvedTheme]);
 
-  const setTheme = React.useCallback(
-    (nextPreference: ThemePreference) => {
-      const nextResolved = resolveTheme(
-        nextPreference,
-        getSystemThemeSnapshot(),
-      );
-
-      if (!isControlled) {
-        const persisted = writeStoredPreference(
-          activeStorageKey,
-          nextPreference,
-        );
-
-        if (persisted && activeStorageKey !== null) {
-          setLocalOverride(null);
-          notifyStorageListeners(activeStorageKey);
-        } else {
-          setLocalOverride(nextPreference);
-        }
-      }
-
-      onThemeChange?.(nextPreference, nextResolved);
-    },
-    [isControlled, activeStorageKey, onThemeChange],
-  );
-
-  const toggleTheme = React.useCallback(() => {
-    setTheme(resolvedTheme === "light" ? "dark" : "light");
-  }, [resolvedTheme, setTheme]);
+  const { setTheme, toggleTheme } = useThemeActions({
+    resolvedTheme,
+    isControlled,
+    storageKey: activeStorageKey,
+    setLocalOverride,
+    onThemeChange,
+    disableTransition,
+    transitionVariant,
+  });
 
   const contextValue = React.useMemo<ThemeContextValue>(
     () => ({
@@ -396,6 +568,44 @@ interface ThemeToggleProps extends Omit<ButtonProps, "onClick" | "children"> {
   showLabel?: boolean;
 }
 
+const THEME_TOGGLE_ICON_MOTION =
+  "absolute transition-[opacity,transform,scale,rotate] duration-200 ease-[var(--ease-out-strong)] motion-reduce:transition-none motion-reduce:rotate-0 motion-reduce:scale-100";
+
+/**
+ * Both icons stay mounted and cross-rotate so the morph is interruptible
+ * mid-flight; CSS transitions, not keyframes, so a second click reverses it.
+ */
+function ThemeToggleIcon({ isLight }: { isLight: boolean }) {
+  return (
+    <span
+      data-slot="theme-toggle-icon"
+      aria-hidden="true"
+      className="relative inline-flex size-4 shrink-0 items-center justify-center"
+    >
+      <IconMoon
+        aria-hidden="true"
+        className={cn(
+          THEME_TOGGLE_ICON_MOTION,
+          "size-4",
+          isLight
+            ? "rotate-0 scale-100 opacity-100"
+            : "-rotate-90 scale-90 opacity-0",
+        )}
+      />
+      <IconSun
+        aria-hidden="true"
+        className={cn(
+          THEME_TOGGLE_ICON_MOTION,
+          "size-4",
+          isLight
+            ? "rotate-90 scale-90 opacity-0"
+            : "rotate-0 scale-100 opacity-100",
+        )}
+      />
+    </span>
+  );
+}
+
 function ThemeToggle({
   showLabel = true,
   variant = "ghost",
@@ -417,11 +627,7 @@ function ThemeToggle({
       onClick={toggleTheme}
       className={cn(showLabel && "w-full justify-start gap-2", className)}
     >
-      {isLight ? (
-        <IconMoon aria-hidden="true" className="size-4 shrink-0" />
-      ) : (
-        <IconSun aria-hidden="true" className="size-4 shrink-0" />
-      )}
+      <ThemeToggleIcon isLight={isLight} />
       {showLabel ? <span>{isLight ? "Dark mode" : "Light mode"}</span> : null}
     </Button>
   );
@@ -433,8 +639,12 @@ export type {
   Theme,
   ThemePreference,
   ResolvedTheme,
+  ThemeChangeOptions,
   ThemeContextValue,
   ThemeProviderProps,
   ThemeToggleProps,
+  ThemeToggleTrigger,
+  ThemeTransitionEventLike,
+  ThemeTransitionVariant,
   ThemeBootstrapScriptOptions,
 };

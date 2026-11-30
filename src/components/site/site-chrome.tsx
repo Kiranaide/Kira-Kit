@@ -22,6 +22,11 @@ const LazyPresetStudioPopover = React.lazy(() =>
   })),
 );
 
+// Shared with ThemeToggle: both icons stay mounted and cross-rotate so the
+// morph reverses mid-flight instead of restarting from a keyframe.
+const THEME_ICON_MOTION =
+  "absolute transition-[opacity,transform,scale,rotate] duration-200 ease-[var(--ease-out-strong)] motion-reduce:transition-none motion-reduce:rotate-0 motion-reduce:scale-100";
+
 function PresetStudioShell({
   className,
   showLabel = true,
@@ -156,25 +161,45 @@ export function SiteBrand({ className }: { className?: string }) {
  */
 export function ThemeModeToggle({ className }: { className?: string }) {
   const { theme, toggleTheme } = useTheme();
+  const isLight = theme === "light";
 
   return (
     <button
       type="button"
       data-slot="theme-mode-toggle"
-      aria-label={
-        theme === "light" ? "Switch to dark mode" : "Switch to light mode"
-      }
+      aria-label={isLight ? "Switch to dark mode" : "Switch to light mode"}
       onClick={toggleTheme}
       className={cn(
-        "docs-focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-colors duration-150 ease-out hover:bg-accent hover:text-foreground lg:h-9 lg:w-9",
+        "docs-focus-ring inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-[8px] text-muted-foreground transition-[color,background-color,transform,scale] duration-150 ease-out hover:bg-accent hover:text-foreground active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 lg:h-9 lg:w-9",
         className,
       )}
     >
-      {theme === "light" ? (
-        <IconMoon aria-hidden="true" className="h-[18px] w-[18px]" />
-      ) : (
-        <IconSun aria-hidden="true" className="h-[18px] w-[18px]" />
-      )}
+      <span
+        data-slot="theme-toggle-icon"
+        aria-hidden="true"
+        className="relative inline-flex h-[18px] w-[18px] items-center justify-center"
+      >
+        <IconMoon
+          aria-hidden="true"
+          className={cn(
+            THEME_ICON_MOTION,
+            "h-[18px] w-[18px]",
+            isLight
+              ? "rotate-0 scale-100 opacity-100"
+              : "-rotate-90 scale-90 opacity-0",
+          )}
+        />
+        <IconSun
+          aria-hidden="true"
+          className={cn(
+            THEME_ICON_MOTION,
+            "h-[18px] w-[18px]",
+            isLight
+              ? "rotate-90 scale-90 opacity-0"
+              : "rotate-0 scale-100 opacity-100",
+          )}
+        />
+      </span>
     </button>
   );
 }

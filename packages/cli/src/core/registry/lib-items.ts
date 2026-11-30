@@ -14,6 +14,7 @@ export const LIB_ITEM_MAP = {
   "camera/utils": "camera-lib",
   "camera/guide-presets": "camera-lib",
   "data-table-helpers": "data-table-helpers",
+  "view-transition": "view-transition",
 } satisfies Record<string, string>;
 
 /** "@/lib/camera/types.ts" -> "camera/types" */

@@ -634,10 +634,49 @@
   animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);
 }
 
+/* Theme transition — suppresses per-element colour transitions so buttons,
+   sticky headers, borders and cards snap to their final token values inside
+   the View Transition snapshot instead of lagging 150ms behind it. The toggle
+   icon stays exempt so its sun/moon morph keeps running during the reveal. */
+:root[data-theme-transition]
+  *:not([data-slot="theme-toggle-icon"]):not([data-slot="theme-toggle-icon"] *),
+:root[data-theme-transition] *::before,
+:root[data-theme-transition] *::after {
+  transition-duration: 0s !important;
+}
+
+/* Origin-aware reveal: the old frame stays flat underneath while the new frame
+   is clipped open by a WAAPI circle from the trigger (see lib/view-transition). */
+:root[data-theme-transition="reveal"]::view-transition-image-pair(root) {
+  isolation: auto;
+}
+
+:root[data-theme-transition="reveal"]::view-transition-old(root),
+:root[data-theme-transition="reveal"]::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+:root[data-theme-transition="reveal"]::view-transition-old(root) {
+  z-index: 1;
+}
+
+:root[data-theme-transition="reveal"]::view-transition-new(root) {
+  z-index: 2;
+}
+
+/* Unanchored swap (Spotlight, programmatic setTheme): one short crossfade
+   instead of a bloom from an arbitrary corner. */
+:root[data-theme-transition="fade"]::view-transition-old(root),
+:root[data-theme-transition="fade"]::view-transition-new(root) {
+  animation-duration: 180ms;
+  animation-timing-function: var(--ease-out-strong);
+}
+
 @media (prefers-reduced-motion: reduce) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
-    animation-duration: 0.01ms;
+    animation-duration: 0.01ms !important;
   }
 }
 
