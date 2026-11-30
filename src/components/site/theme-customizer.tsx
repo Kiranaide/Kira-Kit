@@ -316,9 +316,9 @@ function StudioAppearanceBar() {
         <button
           type="button"
           aria-pressed={theme === "light"}
-          onClick={() => setTheme("light")}
+          onClick={(event) => setTheme("light", { event })}
           className={cn(
-            "docs-focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150",
+            "docs-focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-[color,background-color,transform,scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100",
             theme === "light"
               ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground",
@@ -330,9 +330,9 @@ function StudioAppearanceBar() {
         <button
           type="button"
           aria-pressed={theme === "dark"}
-          onClick={() => setTheme("dark")}
+          onClick={(event) => setTheme("dark", { event })}
           className={cn(
-            "docs-focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-colors duration-150",
+            "docs-focus-ring inline-flex h-7 items-center gap-1.5 rounded-full px-2.5 text-xs font-medium transition-[color,background-color,transform,scale] duration-150 ease-out active:scale-[0.97] motion-reduce:transition-none motion-reduce:active:scale-100",
             theme === "dark"
               ? "bg-primary text-primary-foreground shadow-2xs"
               : "text-muted-foreground hover:text-foreground",

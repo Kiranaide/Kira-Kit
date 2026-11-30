@@ -13,6 +13,7 @@ import {
   IconPin,
   IconPlayerPlay,
   IconSparkles,
+  IconTooltip,
   IconX,
 } from "@tabler/icons-react";
 import { cn } from "cn";
@@ -28,6 +29,7 @@ import {
 import { ThemeToggle, useTheme } from "@/components/ui/theme-provider";
 import { toast } from "@/components/ui/toast";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
+import { SimpleTooltip, TooltipProvider } from "@/components/ui/tooltip";
 import {
   DocCallout,
   DocChecklist,
@@ -35,12 +37,16 @@ import {
   pickedValue,
 } from "@/components/docs/doc-page";
 import {
+  bootScreenFrameworkMeta,
+  bootScreenFrameworks,
   fullStackCode,
   moduleMeta,
   moduleSegments,
   providerStackLayers,
   routerAdapterMeta,
   routerAdapters,
+  routeLoadingTanStackCode,
+  routeLoadingViteCode,
   routeTransitionChecklist,
   routeTransitionRouterMeta,
   routeTransitionRouters,
@@ -54,6 +60,10 @@ import {
   toastOptimisticCode,
   toastRootCode,
   toastUsageCode,
+  tooltipProviderChecklist,
+  tooltipProviderRootCode,
+  tooltipProviderUsageCode,
+  type BootScreenFramework,
   type ModuleSegment,
   type RouterAdapter,
   type RouteTransitionRouter,
@@ -75,19 +85,23 @@ const runnerMap: Record<PackageManager, string> = {
 
 const segmentIcons: Record<ModuleSegment, React.ReactNode> = {
   "theme-provider": <IconPalette className="size-4 shrink-0" aria-hidden />,
+  tooltip: <IconTooltip className="size-4 shrink-0" aria-hidden />,
   sidebar: <IconLayoutSidebar className="size-4 shrink-0" aria-hidden />,
   toast: <IconBell className="size-4 shrink-0" aria-hidden />,
   "route-transition": (
     <IconArrowsExchange className="size-4 shrink-0" aria-hidden />
   ),
+  "route-loading": <IconLoader2 className="size-4 shrink-0" aria-hidden />,
   "full-stack": <IconLayersLinked className="size-4 shrink-0" aria-hidden />,
 };
 
 const segmentRoutes: Partial<Record<ModuleSegment, string>> = {
   "theme-provider": "/components/theme-provider",
+  tooltip: "/components/tooltip",
   sidebar: "/components/sidebar",
   toast: "/components/toast",
   "route-transition": "/components/route-transition",
+  "route-loading": "/components/route-loading",
 };
 
 function CliCommand({ command, cli }: { command: string; cli: string }) {
@@ -238,6 +252,125 @@ function ThemeProviderPanel({ cli }: { cli: string }) {
         ]}
       />
       <DocChecklist items={[...themeChecklist]} />
+    </div>
+  );
+}
+
+const tooltipPreviewActions = [
+  { label: "Save", tip: "Save changes", shortcut: ["⌘", "S"] as const },
+  {
+    label: "Command",
+    tip: "Open command palette",
+    shortcut: ["⌘", "K"] as const,
+  },
+  {
+    label: "Shortcuts",
+    tip: "View keyboard shortcuts",
+    shortcut: ["⌘", "/"] as const,
+  },
+] as const;
+
+function TooltipLivePreview() {
+  const [delay, setDelay] = React.useState<0 | 500>(500);
+
+  return (
+    <div className="flex flex-col gap-3 rounded-xl border border-border bg-muted/35 p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-xs font-medium text-foreground">
+          Live Delay-Group Preview
+        </span>
+        <div className="flex items-center gap-1.5">
+          <Button
+            type="button"
+            variant={delay === 500 ? "default" : "outline"}
+            size="sm"
+            aria-pressed={delay === 500}
+            onClick={() => setDelay(500)}
+          >
+            500ms default
+          </Button>
+          <Button
+            type="button"
+            variant={delay === 0 ? "default" : "outline"}
+            size="sm"
+            aria-pressed={delay === 0}
+            onClick={() => setDelay(0)}
+          >
+            0ms instant
+          </Button>
+        </div>
+      </div>
+
+      <TooltipProvider delay={delay} closeDelay={150} timeout={400}>
+        <div className="flex flex-wrap items-center gap-2">
+          {tooltipPreviewActions.map((item) => (
+            <SimpleTooltip
+              key={item.label}
+              content={item.tip}
+              shortcut={item.shortcut}
+            >
+              <Button type="button" variant="outline" size="sm">
+                {item.label}
+              </Button>
+            </SimpleTooltip>
+          ))}
+        </div>
+      </TooltipProvider>
+
+      <p className="text-xs text-muted-foreground">
+        Hover or focus across buttons — after the first tooltip opens, adjacent
+        tooltips open immediately within the 400ms skip window.
+      </p>
+    </div>
+  );
+}
+
+function TooltipProviderPanel({ cli }: { cli: string }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <DocSteps
+        steps={[
+          {
+            number: 1,
+            title: "Add tooltip",
+            description:
+              "Installs TooltipProvider, SimpleTooltip, SharedTooltip, and compound Base UI Tooltip primitives.",
+            children: (
+              <CliCommand command={moduleMeta.tooltip.command} cli={cli} />
+            ),
+          },
+          {
+            number: 2,
+            title: "Wrap your app root with TooltipProvider",
+            description:
+              "Mount once above routes so every tooltip across your app shares open/close delays and skip windows.",
+            children: (
+              <CodeBlock
+                code={tooltipProviderRootCode}
+                language="tsx"
+                showLineNumbers
+              />
+            ),
+          },
+          {
+            number: 3,
+            title: "Use SimpleTooltip or SharedTooltip anywhere",
+            description:
+              "Test live delay grouping below or copy the everyday and shared-toolbar patterns.",
+            children: (
+              <div className="flex flex-col gap-3">
+                <TooltipLivePreview />
+                <CodeBlock
+                  code={tooltipProviderUsageCode}
+                  language="tsx"
+                  showLineNumbers
+                />
+              </div>
+            ),
+          },
+        ]}
+      />
+      <DocChecklist items={[...tooltipProviderChecklist]} />
     </div>
   );
 }
@@ -634,6 +767,128 @@ function RouteTransitionPanel({ cli }: { cli: string }) {
   );
 }
 
+function BootScreenFrameworkPicker() {
+  const [framework, setFramework] =
+    React.useState<BootScreenFramework>("react");
+
+  const codeWrapRef = React.useRef<HTMLDivElement>(null);
+
+  useGSAP(
+    () => {
+      if (prefersReducedMotion() || !codeWrapRef.current) return;
+
+      gsap.fromTo(
+        codeWrapRef.current,
+        { opacity: 0, y: 6 },
+        {
+          opacity: 1,
+          y: 0,
+          duration: 0.22,
+          ease: "power2.out",
+          clearProps: "transform",
+        },
+      );
+    },
+    { dependencies: [framework], scope: codeWrapRef },
+  );
+
+  const active = bootScreenFrameworkMeta[framework];
+
+  return (
+    <div className="flex flex-col gap-3">
+      <ToggleGroup
+        aria-label="Vite framework"
+        variant="segment"
+        radius="pill"
+        size="sm"
+        slidingIndicator
+        semantics="current"
+        value={[framework]}
+        onValueChange={(next) => {
+          const picked = pickedValue(next, bootScreenFrameworks);
+
+          if (picked) setFramework(picked);
+        }}
+      >
+        {bootScreenFrameworks.map((key) => (
+          <ToggleGroupItem key={key} value={key}>
+            {bootScreenFrameworkMeta[key].label}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+
+      <div ref={codeWrapRef} className="flex flex-col gap-3">
+        <p className="text-xs leading-5 text-muted-foreground">
+          {active.summary}
+        </p>
+        <CodeBlock code={active.code} language="ts" showLineNumbers />
+      </div>
+    </div>
+  );
+}
+
+function RouteLoadingPanel({ cli }: { cli: string }) {
+  return (
+    <div className="flex flex-col gap-6">
+      <DocSteps
+        steps={[
+          {
+            number: 1,
+            title: "Add route-loading",
+            description:
+              "Installs both src/components/ui/route-loading.tsx (in-app navigation controller & status UI) and src/lib/vite-boot-screen.ts (framework-agnostic Vite cold-boot plugin).",
+            children: (
+              <CliCommand
+                command={moduleMeta["route-loading"].command}
+                cli={cli}
+              />
+            ),
+          },
+          {
+            number: 2,
+            title: "Register kiraBootScreen() in vite.config.ts",
+            description:
+              "Runs at Vite transformIndexHtml time instead of hardcoding index.html — works across React, Vue, Svelte, Solid, and TanStack Start with zero-FOUC theme matching and smooth mount dismissal.",
+            children: <BootScreenFrameworkPicker />,
+          },
+          {
+            number: 3,
+            title: "Connect page-to-page navigation",
+            description:
+              "Create one controller per router instance. Render RouteLoadingOverlay and RouteLoadingStatus as siblings outside your busy main content.",
+            children: (
+              <CodeBlock
+                code={routeLoadingTanStackCode}
+                language="tsx"
+                showLineNumbers
+              />
+            ),
+          },
+        ]}
+      />
+      <DocChecklist
+        items={[
+          {
+            title: "Zero HTML edits, every Vite framework",
+            description:
+              "Swap frameworks or mount selectors (#root, #app, #svelte) in vite.config.ts without maintaining duplicate HTML shells.",
+          },
+          {
+            title: "Check the first paint",
+            description:
+              "Throttle the entry module and verify the boot screen matches the saved light or dark theme and fades out smoothly once mounted.",
+          },
+          {
+            title: "Check a slow route",
+            description:
+              "Delay a route beyond three seconds and verify the previous page stays interactive under RouteLoadingOverlay while RouteLoadingStatus announces progress.",
+          },
+        ]}
+      />
+    </div>
+  );
+}
+
 function ProviderArchitectureStack() {
   const [focused, setFocused] = React.useState<string>(
     providerStackLayers[0].name,
@@ -700,9 +955,9 @@ function FullStackPanel({ cli }: { cli: string }) {
         steps={[
           {
             number: 1,
-            title: "Install all four modules in one command",
+            title: "Install all six modules",
             description:
-              "Adds theme-provider, sidebar, toast, and route-transition along with their shared hooks.",
+              "Adds theme-provider, tooltip, sidebar, toast, route-transition, and route-loading.",
             children: (
               <CliCommand
                 command={moduleMeta["full-stack"].command}
@@ -714,7 +969,7 @@ function FullStackPanel({ cli }: { cli: string }) {
             number: 2,
             title: "Compose RootProviders and AppShell",
             description:
-              "Keep ThemeProvider and KiraToastProvider at your root route, and mount Sidebar, NavigationProgress, and RouteTransition inside your app shell.",
+              "Mount the shared providers at the root route. Render the sidebar, progress bar, and slow-navigation feedback in AppShell.",
             children: (
               <div className="flex flex-col gap-4">
                 <ProviderArchitectureStack />
@@ -726,13 +981,33 @@ function FullStackPanel({ cli }: { cli: string }) {
               </div>
             ),
           },
+          {
+            number: 3,
+            title: "Wire cold boot in Vite & page loading in your router",
+            description:
+              "Register kiraBootScreen() in vite.config.ts for zero-FOUC cold boot across any framework, then connect createRouteLoading() to your router lifecycle.",
+            children: (
+              <div className="flex flex-col gap-4">
+                <CodeBlock
+                  code={routeLoadingViteCode}
+                  language="ts"
+                  showLineNumbers
+                />
+                <CodeBlock
+                  code={routeLoadingTanStackCode}
+                  language="tsx"
+                  showLineNumbers
+                />
+              </div>
+            ),
+          },
         ]}
       />
       <DocCallout title="Why split RootProviders and AppShell?">
-        Keeping ThemeProvider, OptimisticFeedbackProvider, and KiraToastProvider
-        on the root route ensures marketing, login, and error pages still get
-        theming and notifications without loading Sidebar chrome or shell route
-        transitions.
+        Keeping ThemeProvider, OptimisticFeedbackProvider, TooltipProvider, and
+        KiraToastProvider on the root route ensures marketing, login, and error
+        pages still get theming, grouped tooltips, and notifications without
+        loading Sidebar chrome or shell route transitions.
       </DocCallout>
     </div>
   );
@@ -805,6 +1080,17 @@ export function ThemeProviderInstallationCard() {
   );
 }
 
+export function TooltipProviderInstallationCard() {
+  return (
+    <StandaloneInstallationCard
+      moduleId="tooltip"
+      title="Installation & root setup"
+    >
+      {(cli) => <TooltipProviderPanel cli={cli} />}
+    </StandaloneInstallationCard>
+  );
+}
+
 export function SidebarInstallationCard() {
   return (
     <StandaloneInstallationCard
@@ -838,6 +1124,17 @@ export function RouteTransitionInstallationCard() {
   );
 }
 
+export function RouteLoadingInstallationCard() {
+  return (
+    <StandaloneInstallationCard
+      moduleId="route-loading"
+      title="Installation & router wiring"
+    >
+      {(cli) => <RouteLoadingPanel cli={cli} />}
+    </StandaloneInstallationCard>
+  );
+}
+
 function SegmentHeaderBar({
   segment,
   onSegmentChange,
@@ -856,6 +1153,7 @@ function SegmentHeaderBar({
           variant="segment"
           radius="pill"
           size="sm"
+          overflowMode="scroll"
           slidingIndicator
           semantics="current"
           value={[segment]}
@@ -934,9 +1232,11 @@ export function SegmentedInstallationGuide({ cli }: { cli: string }) {
 
         <div ref={panelRef} data-slot="installation-segment-panel">
           {segment === "theme-provider" && <ThemeProviderPanel cli={cli} />}
+          {segment === "tooltip" && <TooltipProviderPanel cli={cli} />}
           {segment === "sidebar" && <SidebarPanel cli={cli} />}
           {segment === "toast" && <ToastPanel cli={cli} />}
           {segment === "route-transition" && <RouteTransitionPanel cli={cli} />}
+          {segment === "route-loading" && <RouteLoadingPanel cli={cli} />}
           {segment === "full-stack" && <FullStackPanel cli={cli} />}
         </div>
       </CardContent>

@@ -189,6 +189,11 @@ export const componentsNavigation = [
     label: "Resizable",
   },
   {
+    to: "/components/route-loading",
+    icon: IconRoute,
+    label: "Route Loading",
+  },
+  {
     to: "/components/route-transition",
     icon: IconRoute,
     label: "Route Transition",

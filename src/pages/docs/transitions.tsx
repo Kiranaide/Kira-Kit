@@ -76,7 +76,7 @@ const motionModels = [
   {
     title: "Loading indicator",
     description:
-      "NavigationProgress appears after a short delay on slow routes.",
+      "The progress bar appears first. After three seconds, Route Loading dims the previous page and keeps navigation available.",
   },
 ];
 
@@ -95,7 +95,7 @@ export const router = createRouter({
 
 export function RouteOutlet() {
   const pathname = useRouterState({
-    select: (state) => state.location.pathname,
+    select: (state) => state.matches.at(-1)?.pathname,
   });
 
   return (
@@ -254,6 +254,16 @@ function MotionModelsSection() {
           </Card>
         ))}
       </div>
+      <p className="text-sm text-muted-foreground">
+        See the{" "}
+        <Link
+          to="/components/route-loading"
+          className="underline underline-offset-4"
+        >
+          Route Loading demo and installation guide
+        </Link>{" "}
+        for cold boot and slow navigation.
+      </p>
     </DocSection>
   );
 }

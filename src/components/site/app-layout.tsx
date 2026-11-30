@@ -17,10 +17,7 @@ import {
   type SidebarLinkProps,
   type SidebarRouterAdapter,
 } from "@/components/ui/sidebar";
-import {
-  RouteTransition,
-  NavigationProgress,
-} from "@/components/ui/route-transition";
+import { RouteTransition } from "@/components/ui/route-transition";
 import {
   componentsNavigation,
   docsNavigation,
@@ -106,8 +103,6 @@ export function AppLayout() {
           >
             <RouteOutlet />
           </main>
-
-          <RouteProgress />
         </div>
       </SidebarProvider>
     </SidebarRouterProvider>
@@ -115,7 +110,9 @@ export function AppLayout() {
 }
 
 function RouteOutlet() {
-  const pathname = useLocation({ select: (location) => location.pathname });
+  const pathname = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname,
+  });
 
   return (
     <RouteTransition
@@ -128,12 +125,6 @@ function RouteOutlet() {
       <Outlet />
     </RouteTransition>
   );
-}
-
-function RouteProgress() {
-  const isLoading = useRouterState({ select: (state) => state.isLoading });
-
-  return <NavigationProgress active={isLoading} />;
 }
 
 function MobileHeader() {
