@@ -1,6 +1,12 @@
 services:
   kira-kit:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
+      # Inline cache metadata in the image so a registry pull can seed the
+      # next build's cache without a separate cache registry.
+      args:
+        BUILDKIT_INLINE_CACHE: "1"
     image: kira-kit-site
     # No host port is published: Coolify's proxy routes the domain straight to
     # the container port over its Docker network. A fixed `ports:` host binding
