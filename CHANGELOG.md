@@ -6,6 +6,18 @@ components are source files you own, so entries describe the registry surface
 you install, not a published package's dependency tree. The CLI is versioned
 with Changesets; per-component history lives on each component's docs page.
 
+## Unreleased
+
+### Added
+
+- **Route Loading & Vite Boot Screen.** Added a framework-agnostic Vite cold-boot plugin (`kiraBootScreen()` in `src/lib/vite-boot-screen.ts`) plus `getBootScreenParts()` for non-Vite SSR frameworks (Next.js App Router, Astro) so zero-FOUC, theme-matched boot screens run without touching `index.html`. Added `RouteLoadingScreen` (unified boot-screen visuals for slow page-to-page navigation), `RouteLoadingOverlay`, enhanced `RouteLoadingStatus` (`pill`, `bar`, `minimal` variants, progress hairline, elapsed counter), and `dismissBootScreen()`. Install with `kira-kit add route-loading`.
+
+### Fixed
+
+- **Cold-boot theme colors.** The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.
+
+- **Route loading and completion.** Slow path and query changes show the loading screen. A visible screen stays up through redirects and replacement navigations and protects covered controls from pointer and keyboard input. Successful loads announce readiness after commit, and errors and not-found pages clear the status. Async adapters can use the handle returned by `start()` to guard against stale completions.
+
 ## 0.8.0 — November 28, 2026
 
 ### Added

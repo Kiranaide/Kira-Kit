@@ -32,6 +32,30 @@ const COMMIT_HISTORY_URL = "https://github.com/Kiranaide/Kira-Kit/commits/main";
 
 const RELEASES: readonly Release[] = [
   {
+    version: "Unreleased",
+    date: "In development",
+    changes: [
+      {
+        type: "added",
+        title: "Route Loading & Vite Boot Screen",
+        description:
+          "Added the framework-agnostic kiraBootScreen() Vite plugin and getBootScreenParts() SSR helper (React, Vue, Svelte, Solid, TanStack Start, Next.js, Astro), unified RouteLoadingScreen for slow page-to-page transitions, RouteLoadingOverlay, and enhanced RouteLoadingStatus (pill, bar, minimal variants, progress hairline, elapsed counter). Install with kira-kit add route-loading.",
+      },
+      {
+        type: "fixed",
+        title: "Cold-boot theme colors",
+        description:
+          "The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.",
+      },
+      {
+        type: "fixed",
+        title: "Route loading and completion",
+        description:
+          "Slow path and query changes show the loading screen. A visible screen stays up through redirects and replacement navigations and protects covered controls from pointer and keyboard input. Successful loads announce readiness after commit, and errors and not-found pages clear the status. Use the handle returned by start() to guard against stale completions.",
+      },
+    ],
+  },
+  {
     version: "0.8.0",
     date: "November 28, 2026",
     changes: [

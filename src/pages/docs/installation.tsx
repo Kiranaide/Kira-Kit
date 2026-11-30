@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useGSAP } from "@gsap/react";
+import { Link } from "@tanstack/react-router";
 import {
   IconCheck,
   IconFolderCode,
@@ -439,7 +440,7 @@ function AppShellGuideSection({ cli }: { cli: string }) {
     <DocSection
       id="core-modules"
       title="ThemeProvider, Sidebar, Toast & RouteTransition"
-      description="Install and configure each app-level module independently — or wire all four together in one root-to-shell stack."
+      description="Install and configure each app-level module independently — or wire all five together in one root-to-shell stack."
     >
       <SegmentedInstallationGuide cli={cli} />
     </DocSection>
@@ -525,6 +526,16 @@ export default function InstallationPage() {
             },
           ]}
         />
+        <p className="text-sm text-muted-foreground">
+          For a pre-JavaScript boot screen and slow navigation feedback, see the{" "}
+          <Link
+            to="/components/route-loading"
+            className="underline underline-offset-4"
+          >
+            Route Loading installation guide
+          </Link>
+          .
+        </p>
       </DocSection>
 
       <DocSection id="verify-the-setup" title="Verify the setup">

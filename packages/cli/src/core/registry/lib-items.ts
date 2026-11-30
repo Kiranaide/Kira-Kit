@@ -14,6 +14,7 @@ export const LIB_ITEM_MAP = {
   "camera/utils": "camera-lib",
   "camera/guide-presets": "camera-lib",
   "data-table-helpers": "data-table-helpers",
+  "vite-boot-screen": "vite-boot-screen",
   "view-transition": "view-transition",
 } satisfies Record<string, string>;
 

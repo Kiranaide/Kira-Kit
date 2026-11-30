@@ -77,6 +77,14 @@
       "description": "Reduced-motion-aware wrapper around the native View Transitions API: runs DOM updates inside document.startViewTransition when supported, and applies them instantly otherwise.",
       "categories": ["lib", "animation"],
       "files": [{ "path": "view-transition.ts", "type": "registry:lib" }]
+    },
+    {
+      "name": "vite-boot-screen",
+      "type": "registry:lib",
+      "title": "Vite Boot Screen Plugin",
+      "description": "Framework-agnostic Vite plugin that injects a zero-FOUC, theme-matched cold-boot screen with composite-only motion and smooth mount handoff — without touching index.html. Works with React, Vue, Svelte, Solid, Preact, and TanStack Start.",
+      "categories": ["lib", "navigation", "animation"],
+      "files": [{ "path": "vite-boot-screen.ts", "type": "registry:lib" }]
     }
   ]
 }

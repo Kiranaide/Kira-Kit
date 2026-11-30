@@ -1112,6 +1112,22 @@
       ]
     },
     {
+      "name": "route-loading",
+      "type": "registry:ui",
+      "title": "Route Loading",
+      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations. Pairs kiraBootScreen() / getBootScreenParts() with createRouteLoading, RouteLoadingScreen, RouteLoadingOverlay, and RouteLoadingStatus.",
+      "categories": ["navigation", "feedback"],
+      "dependencies": ["class-variance-authority", "cn"],
+      "registryDependencies": ["@kira-kit/vite-boot-screen"],
+      "files": [
+        {
+          "path": "route-loading.tsx",
+          "type": "registry:ui"
+        }
+      ],
+      "css": "@theme inline {\n  --animate-shimmer: shimmer 2s infinite;\n}\n\n@keyframes shimmer {\n  0% { transform: translateX(-100%); }\n  100% { transform: translateX(100%); }\n}"
+    },
+    {
       "name": "route-transition",
       "type": "registry:ui",
       "title": "Route Transition",
