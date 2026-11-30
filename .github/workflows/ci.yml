@@ -93,3 +93,45 @@ jobs:
           name: release-artifacts
           path: release-artifacts
           if-no-files-found: error
+
+  docker:
+    name: Verify Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      # Cache across runs, so a small edit only rebuilds the stages below it.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: false
+          load: true
+          tags: kira-kit-site:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test image contents and nginx config
+        run: |
+          docker run --rm --entrypoint sh kira-kit-site:ci -euc '
+            for p in \
+              /usr/share/nginx/html/index.html \
+              /usr/share/nginx/html/r/registry.json \
+              /usr/share/nginx/html/schema/registry.json \
+              /usr/share/nginx/html/docs/accordion.md \
+              /usr/share/nginx/html/llms.txt \
+              /usr/share/nginx/html/robots.txt \
+              /usr/share/nginx/html/sitemap.xml \
+              /usr/share/nginx/html/vite.svg \
+              /usr/share/nginx/html/captions/big-buck-bunny.en.vtt \
+              /etc/nginx/templates/default.conf.template; do
+              test -e "$p" || { echo "missing: $p"; exit 1; }
+            done
+            test -n "$(ls -A /usr/share/nginx/html/assets)" || { echo "empty assets dir"; exit 1; }
+            echo "image contents ok"
+          '
+          docker run --rm -e PORT=8080 kira-kit-site:ci nginx -t
