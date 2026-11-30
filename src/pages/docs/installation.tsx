@@ -439,7 +439,7 @@ function AppShellGuideSection({ cli }: { cli: string }) {
   return (
     <DocSection
       id="core-modules"
-      title="ThemeProvider, Sidebar, Toast & RouteTransition"
+      title="ThemeProvider, TooltipProvider, Sidebar, Toast & RouteTransition"
       description="Install and configure each app-level module independently — or wire all five together in one root-to-shell stack."
     >
       <SegmentedInstallationGuide cli={cli} />

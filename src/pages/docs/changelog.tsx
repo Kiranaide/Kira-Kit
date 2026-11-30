@@ -42,6 +42,18 @@ const RELEASES: readonly Release[] = [
           "Added the framework-agnostic kiraBootScreen() Vite plugin and getBootScreenParts() SSR helper (React, Vue, Svelte, Solid, TanStack Start, Next.js, Astro), unified RouteLoadingScreen for slow page-to-page transitions, RouteLoadingOverlay, and enhanced RouteLoadingStatus (pill, bar, minimal variants, progress hairline, elapsed counter). Install with kira-kit add route-loading.",
       },
       {
+        type: "added",
+        title: "TooltipProvider installation guide",
+        description:
+          "Added a dedicated Tooltip Provider segment with a live delay-group preview to /docs/installation, wired TooltipProvider into the full-stack RootProviders architecture and install command, and added TooltipProviderInstallationCard to /components/tooltip.",
+      },
+      {
+        type: "fixed",
+        title: "ToggleGroup selection and indicator",
+        description:
+          "Cancelled changes preserve the selected and submitted values. Tab enters radio groups on the checked item. The pill tracks the selection when options arrive, reorder, resize, or move during an animation.",
+      },
+      {
         type: "fixed",
         title: "Cold-boot theme colors",
         description:

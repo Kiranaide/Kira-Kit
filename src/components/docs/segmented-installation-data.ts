@@ -1,5 +1,6 @@
 export const moduleSegments = [
   "theme-provider",
+  "tooltip",
   "sidebar",
   "toast",
   "route-transition",
@@ -47,6 +48,16 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     depsLabel: "1 UI dep · button",
     scope: "App root",
   },
+  tooltip: {
+    id: "tooltip",
+    label: "Tooltip Provider",
+    shortLabel: "Tooltip",
+    tagline:
+      "Root Base UI Tooltip.Provider that coordinates delay grouping, 400ms skip windows, keyboard shortcut keycaps, and shared toolbar tooltips across the app.",
+    command: "{runner} kira-kit add tooltip",
+    depsLabel: "Base UI Tooltip · 0 UI deps",
+    scope: "App root",
+  },
   sidebar: {
     id: "sidebar",
     label: "Sidebar",
@@ -92,9 +103,9 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     label: "Full Stack",
     shortLabel: "Stack",
     tagline:
-      "Compose theme, toast, sidebar, route transitions, and slow-navigation feedback in one app shell.",
+      "Compose theme, tooltips, toast, sidebar, route transitions, and slow-navigation feedback in one app shell.",
     command:
-      "{runner} kira-kit add theme-provider sidebar toast route-transition route-loading",
+      "{runner} kira-kit add theme-provider tooltip sidebar toast route-transition route-loading",
     depsLabel: "Complete shell",
     scope: "Root + Shell",
   },
@@ -159,6 +170,73 @@ export const themeChecklist = [
     title: "Tailwind dark variant ready",
     description:
       "Applies .light or .dark directly to document.documentElement, matching Kira Kit's CSS token cascade.",
+  },
+] as const;
+
+export const tooltipProviderRootCode = `import { TooltipProvider } from "@/components/ui/tooltip";
+
+export function Root({ children }: { children: React.ReactNode }) {
+  return (
+    <TooltipProvider
+      // Shared defaults for every Tooltip, SimpleTooltip, and SharedTooltip below
+      delay={500}
+      closeDelay={200}
+      timeout={400}
+    >
+      {children}
+    </TooltipProvider>
+  );
+}`;
+
+export const tooltipProviderUsageCode = `import { Button } from "@/components/ui/button";
+import {
+  SharedTooltip,
+  SharedTooltipTrigger,
+  SimpleTooltip,
+  createTooltipHandle,
+  type SharedTooltipPayload,
+} from "@/components/ui/tooltip";
+
+// 1. Everyday trigger — inherits provider delay grouping automatically
+<SimpleTooltip content="Save changes" shortcut={["⌘", "S"]}>
+  <Button variant="outline">Save</Button>
+</SimpleTooltip>;
+
+// 2. Shared toolbar popup — one instance glides across buttons
+const toolbarTip = createTooltipHandle<SharedTooltipPayload>();
+
+export function FormattingToolbar() {
+  return (
+    <div role="toolbar" aria-label="Formatting" className="flex gap-1">
+      <SharedTooltipTrigger
+        handle={toolbarTip}
+        label="Bold"
+        shortcut={["⌘", "B"]}
+        aria-keyshortcuts="Meta+B"
+        render={<Button size="icon" variant="ghost" />}
+      >
+        <BoldIcon aria-hidden />
+      </SharedTooltipTrigger>
+      <SharedTooltip handle={toolbarTip} side="bottom" />
+    </div>
+  );
+}`;
+
+export const tooltipProviderChecklist = [
+  {
+    title: "Mount once at the app root",
+    description:
+      "TooltipProvider wraps Base UI's Tooltip.Provider so adjacent tooltips skip the initial open delay while moving within the 400ms timeout window.",
+  },
+  {
+    title: "Shared by kit controls",
+    description:
+      "Accordion, Checkbox, Slider, Switch, Toggle, ToggleGroup, and DataTable rely on Tooltip for disabled-reason hints and icon labels.",
+  },
+  {
+    title: "WCAG 2.2 AA & reduced motion",
+    description:
+      "Hoverable popups, Escape dismissal, focus triggers, and instant non-animated transitions under prefers-reduced-motion work out of the box.",
   },
 ] as const;
 
@@ -516,6 +594,7 @@ export const routeTransitionChecklist = [
 export const fullStackCode = `import { useSyncExternalStore } from "react";
 import { ThemeProvider, ThemeToggle } from "@/components/ui/theme-provider";
 import { KiraToastProvider, toast } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { OptimisticFeedbackProvider } from "@/hooks/use-optimistic-commit";
 import {
   RouteLoadingOverlay,
@@ -546,8 +625,10 @@ export function RootProviders({ children }: { children: React.ReactNode }) {
           toast.error(title, description ? { description } : undefined);
         }}
       >
-        <KiraToastProvider />
-        {children}
+        <TooltipProvider>
+          <KiraToastProvider />
+          {children}
+        </TooltipProvider>
       </OptimisticFeedbackProvider>
     </ThemeProvider>
   );
@@ -610,6 +691,11 @@ export const providerStackLayers = [
     name: "OptimisticFeedbackProvider",
     layer: "Root · Feedback Seam",
     role: "Routes rejected optimistic commits from controls to toast.error.",
+  },
+  {
+    name: "TooltipProvider",
+    layer: "Root · Delay Group",
+    role: "Coordinates shared open/close delays and 400ms skip windows across all tooltips.",
   },
   {
     name: "KiraToastProvider",

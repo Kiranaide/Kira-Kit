@@ -33,6 +33,7 @@ import {
   APIReference,
   Changelog,
 } from "@/components/docs";
+import { TooltipProviderInstallationCard } from "@/components/docs/segmented-installation-guide";
 
 function BasicDemo() {
   return (
@@ -653,7 +654,7 @@ export default function TooltipPage() {
         <PageHeader
           title="Tooltip"
           description="Accessible popup that displays information on hover or focus. WCAG 2.2 AA compliant with Escape dismissal, delay grouping, keyboard shortcut hints, and a shared toolbar mode built on Base UI 1.9."
-          version="v2.0.0"
+          version="v2.0.1"
         />
 
         <FeatureGrid
@@ -662,6 +663,8 @@ export default function TooltipPage() {
         />
 
         <DemoTabs defaultValue="basic" tabs={tooltipPageDemoTabs} />
+
+        <TooltipProviderInstallationCard />
 
         <KeyboardShortcuts
           shortcuts={tooltipPageShortcuts}
@@ -1299,6 +1302,18 @@ const tooltipPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const tooltipPageChangelogEntries = [
+  {
+    version: "2.0.1",
+    date: "28 November 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Dedicated TooltipProvider installation & root setup guide",
+        description:
+          "Added TooltipProviderInstallationCard to this page with a live delay-group preview, and wired TooltipProvider into the segmented installation guide and full-stack RootProviders setup on /docs/installation.",
+      },
+    ],
+  },
   {
     version: "2.0.0",
     date: "23 October 2026",
