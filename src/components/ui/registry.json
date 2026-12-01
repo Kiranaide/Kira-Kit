@@ -159,7 +159,6 @@
       "categories": ["data-display", "form"],
       "dependencies": [
         "@base-ui/react",
-        "@gsap/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",

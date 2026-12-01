@@ -485,7 +485,8 @@ export function kiraBootScreen(
           {
             tag: "script",
             children: parts.themeScript,
-            injectTo: "head-prepend",
+            // Keep the palette script after the document's charset declaration.
+            injectTo: "head",
           },
           {
             tag: "style",

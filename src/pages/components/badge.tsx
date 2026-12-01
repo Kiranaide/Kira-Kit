@@ -773,7 +773,7 @@ export default function BadgePage() {
       <PageHeader
         title="Badge"
         description="Small status indicators and labels to highlight information, display counts, and show user status."
-        version="v4.0.1"
+        version="v4.0.2"
       />
 
       <FeatureGrid
@@ -1381,6 +1381,18 @@ const badgePageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const badgePageChangelogEntries = [
+  {
+    version: "4.0.2",
+    date: "1 December 2026",
+    changes: [
+      {
+        type: "changed",
+        title: "Load CountBadge animation on demand",
+        description:
+          "CountBadge loads GSAP on the first animated count change. The count updates even if GSAP fails to load.",
+      },
+    ],
+  },
   {
     version: "4.0.1",
     date: "26 November 2026",

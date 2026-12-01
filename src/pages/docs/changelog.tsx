@@ -55,6 +55,12 @@ const RELEASES: readonly Release[] = [
       },
       {
         type: "fixed",
+        title: "Vite boot screen encoding",
+        description:
+          "The boot screen injects its theme script after the UTF-8 declaration so the declaration stays within the first 1024 bytes of the HTML.",
+      },
+      {
+        type: "fixed",
         title: "Cold-boot theme colors",
         description:
           "The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.",
