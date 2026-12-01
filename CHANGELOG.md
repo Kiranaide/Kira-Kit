@@ -15,6 +15,8 @@ with Changesets; per-component history lives on each component's docs page.
 
 ### Fixed
 
+- **Vite boot screen encoding.** The boot screen injects its theme script after the UTF-8 declaration so the declaration stays within the first 1024 bytes of Kira Kit's HTML.
+
 - **Cold-boot theme colors.** The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.
 
 - **ToggleGroup selection and indicator.** Cancelled changes preserve the selected and submitted values. Tab enters radio groups on the checked item. The pill tracks the selection when options arrive, reorder, resize, or move during an animation.

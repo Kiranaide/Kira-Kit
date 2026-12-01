@@ -7,8 +7,6 @@ import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { cva, type VariantProps } from "class-variance-authority";
 import { IconX, IconTrendingUp, IconTrendingDown } from "@tabler/icons-react";
-import { useGSAP } from "@gsap/react";
-import gsap from "gsap";
 
 import { cn } from "cn";
 import { Spinner } from "@/components/ui/spinner";
@@ -446,6 +444,68 @@ interface CountBadgeProps extends React.HTMLAttributes<HTMLSpanElement> {
   animateCount?: boolean;
 }
 
+interface UseCountTickerOptions {
+  count: number;
+  max: number;
+  displayCount: string;
+  enabled: boolean;
+}
+
+function useCountTicker({
+  count,
+  max,
+  displayCount,
+  enabled,
+}: UseCountTickerOptions) {
+  const numberRef = React.useRef<HTMLSpanElement>(null);
+  const prevCount = React.useRef(count);
+
+  React.useEffect(() => {
+    const el = numberRef.current;
+
+    // Track count changes while animation is disabled.
+    const from = prevCount.current;
+    prevCount.current = count;
+
+    if (!el) return;
+
+    if (!enabled || from === count) {
+      el.textContent = displayCount;
+
+      return;
+    }
+
+    let tween: { kill: () => void } | undefined;
+    let cancelled = false;
+
+    void import("gsap")
+      .then(({ default: gsapRuntime }) => {
+        if (cancelled) return;
+
+        const obj = { val: from };
+        tween = gsapRuntime.to(obj, {
+          val: count,
+          duration: 0.35,
+          ease: "power2.out",
+          onUpdate: () => {
+            const value = Math.round(obj.val);
+            el.textContent = value > max ? `${max}+` : String(value);
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) el.textContent = displayCount;
+      });
+
+    return () => {
+      cancelled = true;
+      tween?.kill();
+    };
+  }, [count, max, displayCount, enabled]);
+
+  return numberRef;
+}
+
 function CountBadge({
   count,
   max: maxInput,
@@ -477,38 +537,12 @@ function CountBadge({
   const showPulse = pulse && count > 0 && !reducedMotion;
   const displayCount = formatCount(count, format, max);
 
-  // Number ticker: tween a displayed integer toward `count` on change.
-  const numberRef = React.useRef<HTMLSpanElement>(null);
-  const prevCount = React.useRef(count);
-  useGSAP(() => {
-    const el = numberRef.current;
-
-    // Always advance the tween origin — even when this run early-returns
-    // (non-default format / unmounted) — so switching back to "default"
-    // animates from the current value instead of a stale one.
-    const from = prevCount.current;
-    prevCount.current = count;
-
-    if (!el || !animateCount || format !== "default") return;
-
-    if (reducedMotion || from === count) {
-      el.textContent = displayCount;
-
-      return;
-    }
-
-    const obj = { val: from };
-    gsap.to(obj, {
-      val: count,
-      // §3.5: spring motion < 400ms.
-      duration: 0.35,
-      ease: "power2.out",
-      onUpdate: () => {
-        const v = Math.round(obj.val);
-        el.textContent = v > max ? `${max}+` : String(v);
-      },
-    });
-  }, [count, animateCount, reducedMotion, format, displayCount, max]);
+  const numberRef = useCountTicker({
+    count,
+    max,
+    displayCount,
+    enabled: animateCount && format === "default" && !reducedMotion,
+  });
 
   return (
     <span
