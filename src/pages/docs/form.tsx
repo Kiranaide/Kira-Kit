@@ -509,8 +509,6 @@ export default function FormPage() {
       crumb="Form"
       description="Build accessible forms with TanStack Form, Zod, and KiraField, from first input to submit."
       sections={SECTIONS}
-      previous={{ to: "/docs/typeset", label: "Typeset" }}
-      next={{ to: "/docs/changelog", label: "Changelog" }}
     >
       <LiveExampleSection />
       <DocSection id="form-integrations" title="Form integrations">

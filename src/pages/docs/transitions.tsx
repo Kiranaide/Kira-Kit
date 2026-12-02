@@ -322,8 +322,6 @@ export default function TransitionsPage() {
     <DocPage
       title="Transitions"
       description="Add motion that explains where an interface changed. Keep navigation predictable with a reduced-motion path."
-      previous={{ to: "/docs/theming", label: "Theming" }}
-      next={{ to: "/docs/cli", label: "CLI" }}
     >
       <MotionModelsSection />
       <VariantSection />

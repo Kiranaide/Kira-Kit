@@ -8,7 +8,11 @@ import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { extractImports, packageNameOf } from "../src/core/registry/extract";
-import { libItemNameFor } from "../src/core/registry/lib-items";
+import {
+  libItemNameFromItems,
+  loadItemMetaMap,
+} from "../src/core/registry/loader";
+import type { ItemMeta } from "../src/core/checks/types";
 import type { SourceRegistryItem } from "../src/lib/schemas";
 
 const REPO_ROOT = resolve(
@@ -23,9 +27,6 @@ const METADATA_PATH = resolve(
 
 /** npm packages every UI item implicitly relies on but should NOT declare. */
 const IMPLICIT_DEPS = new Set(["react", "react-dom", "@types/react"]);
-
-/** Kira Kit support modules that are embedded, not registry items. */
-const SUPPORT_FILES = new Set(["prop-guards", "content-keys"]);
 
 type Metadata = Record<
   string,
@@ -90,6 +91,7 @@ function buildItem(
   filesGlob: (name: string, ext: string) => string,
   metadata: Metadata,
   existing: Map<string, SourceRegistryItem>,
+  itemMeta: Map<string, ItemMeta>,
 ): ScaffoldItem {
   const name = entry.replace(/\.(tsx|ts)$/, "");
   const ext = entry.slice(name.length);
@@ -106,30 +108,21 @@ function buildItem(
 
   const registryDependencies = [
     ...new Set([
-      ...internal
-        .map((imp) => imp.specifier.replace(/.*\//, ""))
-        .filter((dep) => !SUPPORT_FILES.has(dep))
-        .map((dep) => `@kira-kit/${dep}`),
+      ...internal.map(
+        (imp) => `@kira-kit/${imp.specifier.replace(/.*\//, "")}`,
+      ),
       ...lib.flatMap((imp) => {
-        const item = libItemNameFor(imp.specifier);
+        const item = libItemNameFromItems(imp.specifier, itemMeta);
 
         return item ? [`@kira-kit/${item}`] : [];
       }),
     ]),
   ].sort();
 
-  const supportFileNames = internal
-    .map((imp) => imp.specifier.replace(/.*\//, "").replace(/\.(tsx|ts)?$/, ""))
-    .filter((dep) => SUPPORT_FILES.has(dep));
-
   // Registry schema requires file entries as objects with a path
   // (relative to the declaring registry.json) and a per-file item type.
   const files: Array<{ path: string; type: "registry:ui" | "registry:hook" }> =
     [{ path: filesGlob(name, ext), type }];
-
-  for (const dep of supportFileNames) {
-    files.push({ path: `${dep}.ts`, type });
-  }
 
   const meta = metadata[name];
 
@@ -160,6 +153,7 @@ async function buildItems(
   dir: string,
   type: "registry:ui" | "registry:hook",
   filesGlob: (name: string, ext: string) => string,
+  itemMeta: Map<string, ItemMeta>,
 ): Promise<ScaffoldItem[]> {
   const metadata = loadMetadata();
   const existing = loadExistingItems(dir);
@@ -167,11 +161,9 @@ async function buildItems(
   const items: ScaffoldItem[] = [];
 
   for (const entry of entries) {
-    const name = entry.replace(/\.(tsx|ts)$/, "");
-
-    if (SUPPORT_FILES.has(name)) continue;
-
-    items.push(buildItem(entry, dir, type, filesGlob, metadata, existing));
+    items.push(
+      buildItem(entry, dir, type, filesGlob, metadata, existing, itemMeta),
+    );
   }
 
   items.sort((a, b) => a.name.localeCompare(b.name));
@@ -180,16 +172,20 @@ async function buildItems(
 }
 
 async function main() {
+  const itemMeta = loadItemMetaMap(REPO_ROOT);
+
   const uiItems = await buildItems(
     join(REPO_ROOT, "src/components/ui"),
     "registry:ui",
     (name, ext) => `${name}${ext}`,
+    itemMeta,
   );
 
   const hookItems = await buildItems(
     join(REPO_ROOT, "src/hooks"),
     "registry:hook",
     (name, ext) => `${name}${ext}`,
+    itemMeta,
   );
 
   const uiRegistry = {

@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
-import {
-  IconArrowUpRight,
-  IconBook,
-  IconChevronDown,
-} from "@tabler/icons-react";
+import { IconArrowUpRight, IconChevronDown } from "@tabler/icons-react";
 import { cn } from "cn";
 import {
   DocPage,
@@ -35,6 +31,56 @@ const RELEASES: readonly Release[] = [
     version: "Unreleased",
     date: "In development",
     changes: [
+      {
+        type: "added",
+        title:
+          "Unified client navigation lifecycle (RouteNavigationShell & bindNavigationLifecycle)",
+        description:
+          "Added RouteNavigationShell, bindNavigationLifecycle, shouldRunRouteViewTransition, and unified 120ms hairline progress timing (getProgressPhase, progressDelayMs, progressFinishMs) to @kira-kit/route-loading, plus a controlled phase prop on NavigationProgress.",
+      },
+      {
+        type: "added",
+        title: "Canonical @kira-kit/theme-bootstrap lib & root test suite",
+        description:
+          "Extracted zero-dependency src/lib/theme-bootstrap.ts (@kira-kit/theme-bootstrap) shared by ThemeProvider and kiraBootScreen(), and added root bun run test suites covering site catalog bijection, theme bootstrap parity, installation recipe import closures, and the navigation lifecycle timeline.",
+      },
+      {
+        type: "changed",
+        title: "Consolidated site route catalog & Vite-generated sitemap.xml",
+        description:
+          "Unified all 92 site routes, sidebar navigation, section breadcrumbs, Overview metrics, doc previous/next links, Open Graph metadata, and build-time dist/sitemap.xml generation behind src/components/site/site-catalog-data.ts (deleting tracked public/sitemap.xml), moved /components/spacer into Layout, and updated kira-kit build to report per-type item counts in public/llms.txt.",
+      },
+      {
+        type: "changed",
+        title: "Unified CLI configuration store & migrate cleanup",
+        description:
+          "Replaced readRawConfig/RawKiraConfig with a discriminated config loader (valid | missing | legacy | invalid) that fails fast on malformed kira-kit.json or components.json across every command, restricts kira-kit.json creation to init and migrate, always removes components.json on non-dry-run kira-kit migrate, and shares alias-aware source-root discovery across migrate and icon rewrites.",
+      },
+      {
+        type: "changed",
+        title: "Deepened CLI registry graph & item-driven installation recipes",
+        description:
+          "Deleted the hand-maintained lib-items.ts map and legacy SUPPORT_MODULES, indexing registry:lib modules directly from registry.json (failing fast on invalid source registries and validating sibling registry:lib relative imports), and drove all /docs/installation add commands from structured items lists.",
+      },
+      {
+        type: "fixed",
+        title: "CLI --radius cascade and saved theme preservation",
+        description:
+          "generateTheme() now emits --radius in both cssVars.theme and cssVars.light so preset radii override :root, and kira-kit theme --primary --apply inherits saved baseColor, radius, and surface from kira-kit.json unless overridden by flags.",
+      },
+      {
+        type: "fixed",
+        title: "Pre-paint theme bootstrap & cold-boot preset flash",
+        description:
+          "vite-boot-screen now removes the opposite .light/.dark class via @kira-kit/theme-bootstrap, hydrateThemeStudio() applies saved preset, token, and font styles synchronously before createRoot(...) (with PresetProvider syncing in useLayoutEffect), and dead kira-font* storage fallbacks were removed.",
+      },
+      {
+        type: "fixed",
+        title:
+          "Registry graph collisions, RouteTransition remounts, 404 metadata, and install recipes",
+        description:
+          "Keyed cycle detection by canonical item name so lib/color-picker no longer shadows ui/color-picker; omitted key={transitionKey} in RouteTransition when variant='none' and baked reduced-motion styles into NavigationProgress; guarded document metadata sync against writing 404 canonical URLs; and fixed missing view-transition, use-optimistic-commit, and standalone tooltip imports in /docs/installation.",
+      },
       {
         type: "added",
         title: "Route Loading & Vite Boot Screen",
@@ -1027,12 +1073,6 @@ export default function ChangelogPage() {
       crumb="Changelog"
       description="Follow changes to the registry and CLI. Check breaking changes before updating local components."
       sections={SECTIONS}
-      previous={{ to: "/docs/form", label: "Form" }}
-      next={{
-        to: "/docs/introduction",
-        label: "Introduction",
-        icon: IconBook,
-      }}
     >
       <FilterChipsSection
         filter={filter}

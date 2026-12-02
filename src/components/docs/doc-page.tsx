@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
-import { Link } from "@tanstack/react-router";
+import { Link, useLocation } from "@tanstack/react-router";
 import {
   IconArrowLeft,
   IconArrowRight,
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/table";
 import { useReveal } from "@/components/docs/layout";
 import { PageTopBar } from "@/components/site/site-chrome";
+import { getDocNeighbors } from "@/components/site/site-catalog-data";
 import { prefersReducedMotion } from "@/hooks/use-reduced-motion";
 
 export interface TocEntry {
@@ -290,6 +291,10 @@ export function DocPage({
 }: DocPageProps) {
   const root = React.useRef<HTMLDivElement>(null);
   const toc = useDocToc(root, sections);
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const derivedNeighbors = getDocNeighbors(pathname);
+  const prevLink = previous ?? derivedNeighbors.previous;
+  const nextLink = next ?? derivedNeighbors.next;
 
   return (
     <div data-slot="doc-page" className="min-h-full bg-background">
@@ -321,15 +326,17 @@ export function DocPage({
 
           {children}
 
-          {(previous || next) && (
+          {(prevLink || nextLink) && (
             <nav
               aria-label="Documentation"
               className="grid gap-3 border-t border-border/70 pt-6 sm:grid-cols-2"
             >
-              {previous && (
-                <DocDirectionLink direction="previous" link={previous} />
+              {prevLink && (
+                <DocDirectionLink direction="previous" link={prevLink} />
               )}
-              {next && <DocDirectionLink direction="next" link={next} />}
+              {nextLink && (
+                <DocDirectionLink direction="next" link={nextLink} />
+              )}
             </nav>
           )}
         </article>

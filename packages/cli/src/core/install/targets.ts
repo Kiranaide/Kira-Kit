@@ -1,5 +1,7 @@
+import { existsSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import ts from "typescript";
+import { collapseRoots } from "../../lib/fs-walk";
 import { warning } from "../../lib/logger";
 import type { KiraConfig } from "../../types";
 import type { ImportAliases } from "./transform";
@@ -103,10 +105,11 @@ export function importAliases(config: KiraConfig | null): ImportAliases {
 export function resolveAliasRoots(
   cwd: string,
   config: KiraConfig | null,
+  options: { quiet?: boolean } = {},
 ): AliasRoots {
   const paths = readPaths(cwd);
 
-  if (!paths) {
+  if (!paths && !options.quiet) {
     warning("No tsconfig path aliases found — assuming @/ maps to src/.");
   }
 
@@ -118,6 +121,42 @@ export function resolveAliasRoots(
     hooks: aliasToDir(aliases.hooks, cwd, paths),
     lib: aliasToDir(aliases.lib, cwd, paths),
   };
+}
+
+function isExistingDir(path: string): boolean {
+  if (!existsSync(path)) return false;
+
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+const STANDARD_SOURCE_DIRS = ["src", "app", "pages"] as const;
+
+/**
+ * Resolve deduped existing source directories for a project from its configured
+ * aliases plus standard app roots (`src/`, `app/`, `pages/`). Falls back to
+ * `cwd` only when none of those directories exist.
+ */
+export function resolveProjectSourceRoots(
+  cwd: string,
+  config: KiraConfig | null,
+): string[] {
+  const aliasRoots = resolveAliasRoots(cwd, config, { quiet: true });
+
+  const candidates = [
+    aliasRoots.components,
+    aliasRoots.ui,
+    aliasRoots.hooks,
+    aliasRoots.lib,
+    ...STANDARD_SOURCE_DIRS.map((dir) => resolve(cwd, dir)),
+  ].filter(isExistingDir);
+
+  if (candidates.length === 0) return [resolve(cwd)];
+
+  return collapseRoots(candidates);
 }
 
 export interface TargetFile {

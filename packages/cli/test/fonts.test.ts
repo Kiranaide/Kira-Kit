@@ -373,6 +373,11 @@ describe("theme command (font and icon options)", () => {
 
     mkdirSync(join(dir, "src"), { recursive: true });
     writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "tabler" }),
+      "utf-8",
+    );
+    writeFileSync(
       join(dir, "src/welcome.tsx"),
       'import { IconSparkles } from "@tabler/icons-react";\nexport const x = <IconSparkles />;\n',
       "utf-8",

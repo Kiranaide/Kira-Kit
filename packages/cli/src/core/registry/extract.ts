@@ -10,7 +10,7 @@ export interface ExtractedImports {
   external: LocatedImport[];
   /** Internal registry deps as kebab item names, e.g. "@/components/ui/button" -> "button". */
   internal: LocatedImport[];
-  /** "@/lib/*" specifiers, shipped as registry:lib items (see lib-items.ts). */
+  /** "@/lib/*" specifiers, shipped as registry:lib items (indexed from src/lib/registry.json). */
   lib: LocatedImport[];
   /** Relative specifiers, e.g. "./types" — resolved within an item's files. */
   relative: LocatedImport[];

@@ -8,6 +8,10 @@ Framework-agnostic Vite plugin that injects a zero-FOUC, theme-matched cold-boot
 kira-kit add @kira-kit/vite-boot-screen
 ```
 
+## Registry dependencies
+
+- @kira-kit/theme-bootstrap
+
 ## Usage
 
 ```tsx

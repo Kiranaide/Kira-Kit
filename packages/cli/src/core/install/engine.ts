@@ -1,5 +1,5 @@
 import { dirname, resolve } from "node:path";
-import { findLegacyConfigFile, readConfig } from "../../lib/config";
+import { requireConfig } from "../../lib/config";
 import { ValidationError } from "../../lib/errors";
 import { warning } from "../../lib/logger";
 import type { RegistryItemPayload } from "../../lib/schemas";
@@ -154,21 +154,7 @@ export async function planInstall(
   input: InstallInput,
   options: InstallOptions,
 ): Promise<InstallPlan> {
-  const config = readConfig(options.cwd);
-
-  if (!config) {
-    if (findLegacyConfigFile(options.cwd)) {
-      throw new ValidationError(
-        "No kira-kit.json found (detected legacy components.json).",
-        "Run 'kira-kit migrate' to convert it to kira-kit.json, or 'kira-kit init' to start fresh.",
-      );
-    }
-
-    throw new ValidationError(
-      "No kira-kit.json found.",
-      "Run 'kira-kit init' first.",
-    );
-  }
+  const config = requireConfig(options.cwd);
 
   const items =
     input.items ??

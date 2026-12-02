@@ -1,3 +1,5 @@
+import { buildThemeBootstrapScript as buildCanonicalThemeScript } from "./theme-bootstrap";
+
 export interface BootScreenHtmlTag {
   tag: string;
   attrs?: Record<string, string | boolean | undefined>;
@@ -145,16 +147,6 @@ function resolveBootOptions(
   };
 }
 
-function resolveFallbackDarkExpr(
-  defaultTheme: ResolvedBootOptions["defaultTheme"],
-): string {
-  if (defaultTheme === "dark") return "true";
-
-  if (defaultTheme === "light") return "false";
-
-  return 'matchMedia("(prefers-color-scheme: dark)").matches';
-}
-
 const paletteTokens = {
   background: "--background",
   foreground: "--foreground",
@@ -171,44 +163,15 @@ function buildColorPreferenceScript(
 
   const data = JSON.stringify(preferences).replaceAll("<", "\\u003c");
 
-  return `
-  const colors = {};
-  for (const { storageKey, palettes } of ${data}) {
-    let value = null;
-    try { value = localStorage.getItem(storageKey); } catch {}
-    if (value !== null && Object.hasOwn(palettes, value)) {
-      Object.assign(colors, palettes[value][d ? "dark" : "light"]);
-    }
-  }
-  const tokens = ${JSON.stringify(paletteTokens)};
-  const rules = Object.keys(tokens)
-    .filter(key => Object.hasOwn(colors, key))
-    .map(key => tokens[key] + ":" + colors[key] + ";")
-    .join("");
-  if (rules) {
-    const style = document.createElement("style");
-    style.textContent = "#kira-boot{" + rules + "}";
-    document.head.appendChild(style);
-  }`;
+  return `var colors={};for(var i=0,list=${data};i<list.length;i++){var pref=list[i],v=null;try{v=window.localStorage.getItem(pref.storageKey);}catch(e){}if(v!==null&&Object.hasOwn(pref.palettes,v)){Object.assign(colors,pref.palettes[v][isDark?"dark":"light"]);}}var tokens=${JSON.stringify(paletteTokens)};var rules=Object.keys(tokens).filter(function(k){return Object.hasOwn(colors,k);}).map(function(k){return tokens[k]+":"+colors[k]+";";}).join("");if(rules){var st=document.createElement("style");st.textContent="#kira-boot{"+rules+"}";document.head.appendChild(st);}`;
 }
 
 function buildThemeBootstrapScript(opts: ResolvedBootOptions): string {
-  const storageRead =
-    opts.themeStorageKey === null
-      ? "let p = null;"
-      : `let p = null; try { p = localStorage.getItem(${JSON.stringify(opts.themeStorageKey)}); } catch {}`;
-
-  const fallbackExpr = resolveFallbackDarkExpr(opts.defaultTheme);
-
-  return `{
-  ${storageRead}
-  const d = p === "system"
-    ? matchMedia("(prefers-color-scheme: dark)").matches
-    : p === "dark" || (p !== "light" && (${fallbackExpr}));
-  const r = document.documentElement;
-  r.classList.add(d ? "dark" : "light");
-  r.dataset.kiraBoot = "active";${buildColorPreferenceScript(opts.colorPreferences)}
-}`;
+  return buildCanonicalThemeScript({
+    defaultTheme: opts.defaultTheme,
+    storageKey: opts.themeStorageKey,
+    afterApply: `el.dataset.kiraBoot="active";${buildColorPreferenceScript(opts.colorPreferences)}`,
+  });
 }
 
 function buildBootMarkup(opts: ResolvedBootOptions): string {

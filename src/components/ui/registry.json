@@ -1114,10 +1114,13 @@
       "name": "route-loading",
       "type": "registry:ui",
       "title": "Route Loading",
-      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations. Pairs kiraBootScreen() / getBootScreenParts() with createRouteLoading, RouteLoadingScreen, RouteLoadingOverlay, and RouteLoadingStatus.",
+      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteNavigationShell, bindNavigationLifecycle router seam, RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations.",
       "categories": ["navigation", "feedback"],
       "dependencies": ["class-variance-authority", "cn"],
-      "registryDependencies": ["@kira-kit/vite-boot-screen"],
+      "registryDependencies": [
+        "@kira-kit/route-transition",
+        "@kira-kit/vite-boot-screen"
+      ],
       "files": [
         {
           "path": "route-loading.tsx",
@@ -1539,7 +1542,11 @@
       "description": "Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell. Theme swaps run inside a GPU-composited View Transition with five curated variants — circle, fade, wipe, curtain, and none — plus an interruptible sun/moon icon morph.",
       "categories": ["theme", "utility"],
       "dependencies": ["@tabler/icons-react", "cn"],
-      "registryDependencies": ["@kira-kit/button", "@kira-kit/view-transition"],
+      "registryDependencies": [
+        "@kira-kit/button",
+        "@kira-kit/theme-bootstrap",
+        "@kira-kit/view-transition"
+      ],
       "files": [
         {
           "path": "theme-provider.tsx",

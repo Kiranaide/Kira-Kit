@@ -1,6 +1,6 @@
 # Kira Kit
 
-> Enterprise UI kit built on Base UI primitives, 108 components and hooks.
+> Enterprise UI kit built on Base UI primitives — 77 components, 10 hooks, 10 lib modules, 11 themes, 1 registry item.
 
 Kira Kit is a standalone component registry with its own CLI (`kira-kit`) and `kira-kit.json` config.
 Install items with `npx kira-kit add <name>` or `bunx kira-kit add <name>` (or `kira-kit add @kira-kit/<name>`).
@@ -64,7 +64,7 @@ Items:
 - [Radio Group](/docs/radio-group.md): Base UI radio groups with labeled options, rich RadioCard metadata, and a RadioButtonGroup whose GSAP indicator slides between selections. KiraRadioGroup provides data-driven list, cards, and segmented layouts with selected-option details, loading skeletons, empty states, and field validation.
 - [Rating](/docs/rating.md): Accessible star rating control with hover preview, half-star increments, clear-on-reclick, keyboard arrow/Home/End navigation, custom icons and colors, and a read-only RatingDisplay helper with fraction and review-count labels.
 - [Resizable](/docs/resizable.md): Accessible horizontal and vertical panel groups built on react-resizable-panels, with three handle variants, optional grips, coarse-pointer targets, collapsible panels, and validated autoSaveId layout persistence. KiraResizable renders data-driven panels with hide/show, restore, and balance controls plus inert collapsed content.
-- [Route Loading](/docs/route-loading.md): Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations. Pairs kiraBootScreen() / getBootScreenParts() with createRouteLoading, RouteLoadingScreen, RouteLoadingOverlay, and RouteLoadingStatus.
+- [Route Loading](/docs/route-loading.md): Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteNavigationShell, bindNavigationLifecycle router seam, RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations.
 - [Route Transition](/docs/route-transition.md): Route-change motion utilities: a keyed entrance with seven variants (fade, fade-up, fade-down, slide-left, slide-right, zoom, none) — movement variants ride a gentle spring curve — that replays when the transitionKey changes, and a fixed glowing 2px top navigation progress bar with a grace delay, composite-only CSS trickle, and interruptible completion. Adding the item merges its motion CSS (spring token, keyframes, view-transition tuning) into your global stylesheet. Pairs with the view-transition lib helper and the kit's native View Transitions crossfade.
 - [Scroll Area](/docs/scroll-area.md): Vertical, horizontal, or dual scrolling with three scrollbar thicknesses, always-visible or revealed bars, overflow shadows, and composable viewport, content, thumb, and corner primitives. KiraScrollArea's followOutput mode tracks streaming content only while the reader stays at the latest output, reports unseen activity, and offers Jump to latest.
 - [Select](/docs/select.md): A Base UI Select and Combobox family supporting grouped options, multiple selection with removable chips, fuzzy and debounced asynchronous search, creatable options, and virtualized long lists. KiraSelect also provides clear controls, loading/empty/create states, three trigger variants, invalid styling, and reduced-motion-aware option staggering.
@@ -109,6 +109,7 @@ Items:
 - [Data Table Helpers](/docs/data-table-helpers.md): Sorting, filtering, and sample-data helpers used by the data table documentation demos.
 - [Responsive Layout](/docs/layout-responsive.md): Responsive class composition for layout primitives like box, flex, grid, stack, and spacer.
 - [Validated Layout Storage](/docs/layout-storage.md): Validated localStorage persistence adapter shared by resizable panel groups and split views.
+- [Theme Bootstrap Script](/docs/theme-bootstrap.md): Zero-dependency pre-paint script generator that resolves light/dark classes on documentElement before first paint, shared by ThemeProvider and the Vite boot screen plugin.
 - [View Transition Utility](/docs/view-transition.md): Reduced-motion-aware wrapper around the native View Transitions API: runs DOM updates inside document.startViewTransition when supported, and applies them instantly otherwise.
 - [Vite Boot Screen Plugin](/docs/vite-boot-screen.md): Framework-agnostic Vite plugin that injects a zero-FOUC, theme-matched cold-boot screen with composite-only motion and smooth mount handoff — without touching index.html. Works with React, Vue, Svelte, Solid, Preact, and TanStack Start.
 - [Kira Default](/docs/theme-default.md): The kit's own docs-app theme: a pink primary on neutral surfaces with a compact 0.45rem radius.

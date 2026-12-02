@@ -18,11 +18,11 @@ const routeTransitionVariants = cva("", {
   defaultVariants: { variant: "fade" },
 });
 
-interface RouteTransitionProps
+export interface RouteTransitionProps
   extends
     React.HTMLAttributes<HTMLDivElement>,
     VariantProps<typeof routeTransitionVariants> {
-  /** Changing this key remounts the wrapper and replays the entrance, e.g. the router pathname. */
+  /** Changing this key remounts the wrapper and replays the entrance, e.g. the router pathname. Ignored when `variant="none"`. */
   transitionKey?: React.Key;
 }
 
@@ -34,7 +34,7 @@ function RouteTransition({
 }: RouteTransitionProps) {
   return (
     <div
-      key={transitionKey}
+      key={variant === "none" ? undefined : transitionKey}
       data-slot="route-transition"
       className={cn(routeTransitionVariants({ variant }), className)}
       {...props}
@@ -42,26 +42,28 @@ function RouteTransition({
   );
 }
 
-type NavigationProgressPhase = "idle" | "loading" | "finishing";
+export type NavigationProgressPhase = "idle" | "loading" | "finishing";
 
 // Fast navigations never flash a bar; only loads that outlive the grace period show one.
 const SHOW_DELAY_MS = 120;
 const FINISH_DURATION_MS = 320;
 
-interface NavigationProgressProps extends React.HTMLAttributes<HTMLDivElement> {
-  /** Whether a navigation is in flight. The bar completes and fades out when this flips back to false. */
-  active: boolean;
+export interface NavigationProgressProps extends React.HTMLAttributes<HTMLDivElement> {
+  /** Whether a navigation is in flight (uncontrolled mode). Ignored when `phase` is provided. */
+  active?: boolean;
+  /** Controlled lifecycle phase driven by `createRouteLoading().getProgressPhase()`. */
+  phase?: NavigationProgressPhase;
 }
 
-function NavigationProgress({
-  active,
-  className,
-  style,
-  ...props
-}: NavigationProgressProps) {
+function useUncontrolledProgressPhase(
+  active: boolean,
+  controlled: boolean,
+): NavigationProgressPhase {
   const [phase, setPhase] = React.useState<NavigationProgressPhase>("idle");
 
   React.useEffect(() => {
+    if (controlled) return;
+
     if (!active) {
       // oxlint-disable-next-line react/set-state-in-effect -- the phase machine mirrors the active prop; one transition render per navigation, never per frame.
       setPhase((current) => (current === "loading" ? "finishing" : current));
@@ -72,15 +74,32 @@ function NavigationProgress({
     const timer = setTimeout(() => setPhase("loading"), SHOW_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [active]);
+  }, [active, controlled]);
 
   React.useEffect(() => {
-    if (phase !== "finishing") return;
+    if (controlled || phase !== "finishing") return;
 
     const timer = setTimeout(() => setPhase("idle"), FINISH_DURATION_MS);
 
     return () => clearTimeout(timer);
-  }, [phase]);
+  }, [controlled, phase]);
+
+  return phase;
+}
+
+function NavigationProgress({
+  active = false,
+  phase: controlledPhase,
+  className,
+  style,
+  ...props
+}: NavigationProgressProps) {
+  const uncontrolledPhase = useUncontrolledProgressPhase(
+    active,
+    controlledPhase !== undefined,
+  );
+
+  const phase = controlledPhase ?? uncontrolledPhase;
 
   if (phase === "idle") return null;
 
@@ -92,7 +111,7 @@ function NavigationProgress({
       role="progressbar"
       aria-label="Loading page"
       className={cn(
-        "pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left bg-primary drop-shadow-[0_0_6px_var(--primary)]",
+        "pointer-events-none fixed inset-x-0 top-0 z-50 h-0.5 origin-left bg-primary drop-shadow-[0_0_6px_var(--primary)] motion-reduce:w-1/4 motion-reduce:animate-none motion-reduce:transition-none!",
         phase === "loading" && "animate-nav-progress",
         className,
       )}

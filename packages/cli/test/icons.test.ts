@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -319,6 +320,11 @@ describe("applyIconLibrary", () => {
       }),
       "utf-8",
     );
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "tabler" }),
+      "utf-8",
+    );
     writeSource(dir, "src/welcome.tsx", TABLER_SOURCE);
 
     const calls: string[][] = [];
@@ -345,6 +351,25 @@ describe("applyIconLibrary", () => {
     expect(pkg.dependencies["@tabler/icons-react"]).toBe("^3.0.0");
   });
 
+  it("does not synthesize a partial kira-kit.json when missing", async () => {
+    const dir = tempDir();
+
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ dependencies: { "lucide-react": "^1.76.0" } }),
+      "utf-8",
+    );
+
+    await applyIconLibrary(dir, "lucide", {
+      yes: true,
+      installer: fakeInstaller([]),
+    });
+
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
+  });
+});
+
+describe("applyIconLibrary (idempotence & tabler switch)", () => {
   it("skips the install when lucide-react is already present", async () => {
     const dir = tempDir();
 
@@ -367,6 +392,11 @@ describe("applyIconLibrary", () => {
   it("switching back to tabler records config without rewriting sources", async () => {
     const dir = tempDir();
 
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "lucide" }),
+      "utf-8",
+    );
     writeSource(
       dir,
       "src/a.tsx",
@@ -429,6 +459,7 @@ function checkFile(content: string): SourceFile {
 
 function iconMeta(): ItemMeta {
   return {
+    name: "test",
     dependencies: ["@tabler/icons-react"],
     registryDependencies: [],
     files: ["ui/test.tsx"],

@@ -874,8 +874,8 @@ export default function RouteLoadingPage() {
     <ComponentPage>
       <PageHeader
         title="Route Loading"
-        description="Framework-agnostic Vite cold-boot plugin plus router-agnostic delayed loading controller, passive scrim overlay, and status indicator for slow navigations."
-        version="v1.3.0"
+        description="Framework-agnostic Vite cold-boot plugin plus unified RouteNavigationShell, bindNavigationLifecycle router seam, delayed loading controller, passive scrim overlay, and status indicator for slow navigations."
+        version="v1.4.0"
       />
 
       <FeatureGrid
@@ -1567,6 +1567,65 @@ const routeLoadingAPISections = [
     ],
   },
   {
+    title: "RouteNavigationShell",
+    props: [
+      {
+        prop: "controller",
+        type: "RouteLoadingController",
+        default: "-",
+        description:
+          "Unified controller driving the 120ms top hairline, 3s slow-load screen, settling pill, inert subtree lock, focus restoration, and polite live announcements.",
+      },
+      {
+        prop: "mark / title / variant",
+        type: "string / string / BootScreenVariant",
+        default: '"K" / "Loading" / "branded"',
+        description:
+          "Visual identity passed to RouteLoadingScreen so slow navigations mirror kiraBootScreen().",
+      },
+      {
+        prop: "loadingLabel / settlingLabel",
+        type: "string",
+        default: '"Loading page…" / "Page ready"',
+        description:
+          "Visible subtitle and polite live-region copy for loading and completion announcements.",
+      },
+      {
+        prop: "showProgress",
+        type: "boolean",
+        default: "true",
+        description:
+          "Renders the controller-driven 2px NavigationProgress bar during medium-length loads.",
+      },
+    ],
+  },
+  {
+    title: "bindNavigationLifecycle & shouldRunRouteViewTransition",
+    props: [
+      {
+        prop: "bindNavigationLifecycle(controller, binding)",
+        type: "(RouteLoadingController, NavigationRouterBinding) => () => void",
+        default: "-",
+        description:
+          "Zero-router-import adapter seam: filters out cold boot, hash-only jumps, superseded redirects, and unhealthy 404/error commits.",
+      },
+      {
+        prop: "shouldRunRouteViewTransition(controller, ctx)",
+        type: "(RouteLoadingController, { fromLocation?, pathChanged, reducedMotion? }) => boolean",
+        default: "-",
+        description:
+          "Read-only predicate that gates native View Transitions while a slow-load surface is active or motion is reduced.",
+      },
+      {
+        prop: "getProgressPhase() / progressDelayMs / progressFinishMs",
+        type: "() => NavigationProgressPhase / number / number",
+        default: "120ms / 320ms",
+        description:
+          "Unified hairline timeline snapshot and timing options on createRouteLoading().",
+      },
+    ],
+  },
+  {
     title: "routeLoadingStatusVariants",
     props: [
       {
@@ -1581,6 +1640,24 @@ const routeLoadingAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const routeLoadingChangelogEntries = [
+  {
+    version: "1.4.0",
+    date: "02 December 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Unified RouteNavigationShell & bindNavigationLifecycle seam",
+        description:
+          "Added RouteNavigationShell, bindNavigationLifecycle, shouldRunRouteViewTransition, and unified 120ms hairline progress timing (getProgressPhase, progressDelayMs, progressFinishMs) on createRouteLoading().",
+      },
+      {
+        type: "fixed",
+        title: "Single-timeline hairline handoff & canonical theme bootstrap",
+        description:
+          "Eliminated cut-off finish animations between NavigationProgress and RouteLoadingScreen, removed dead settling props, and unified vite-boot-screen with @kira-kit/theme-bootstrap.",
+      },
+    ],
+  },
   {
     version: "1.3.0",
     date: "01 December 2026",

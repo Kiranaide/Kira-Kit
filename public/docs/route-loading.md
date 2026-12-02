@@ -1,6 +1,6 @@
 # Route Loading
 
-Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations. Pairs kiraBootScreen() / getBootScreenParts() with createRouteLoading, RouteLoadingScreen, RouteLoadingOverlay, and RouteLoadingStatus.
+Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteNavigationShell, bindNavigationLifecycle router seam, RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations.
 
 ## Install
 
@@ -15,6 +15,7 @@ kira-kit add @kira-kit/route-loading
 
 ## Registry dependencies
 
+- @kira-kit/route-transition
 - @kira-kit/vite-boot-screen
 
 ## Usage
