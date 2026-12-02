@@ -6,9 +6,13 @@ import {
   findConfigFile,
   findLegacyConfigFile,
   getRegistryUrl,
+  loadConfig,
   readConfig,
+  requireConfig,
+  updateConfig,
   upsertKiraRegistry,
 } from "../src/lib/config";
+import { ValidationError } from "../src/lib/errors";
 import { kiraConfigSchema } from "../src/lib/schemas";
 
 let tempDirs: string[] = [];
@@ -105,6 +109,64 @@ describe("config", () => {
     });
 
     expect(getRegistryUrl(dir)).toBe("https://mirror.example.com/r");
+  });
+});
+
+describe("config load states & safe updates", () => {
+  it("distinguishes missing, legacy, valid, syntax-invalid, and schema-invalid states", () => {
+    const missingDir = mkdtempSync(join(tmpdir(), "kira-kit-missing-"));
+    tempDirs.push(missingDir);
+    expect(loadConfig(missingDir)).toEqual({ status: "missing" });
+
+    const legacyDir = mkdtempSync(join(tmpdir(), "kira-kit-legacy-state-"));
+    tempDirs.push(legacyDir);
+    writeFileSync(join(legacyDir, "components.json"), "{}");
+    expect(loadConfig(legacyDir)).toEqual({
+      status: "legacy",
+      path: join(legacyDir, "components.json"),
+    });
+    expect(() => requireConfig(legacyDir)).toThrow(ValidationError);
+
+    const syntaxDir = mkdtempSync(join(tmpdir(), "kira-kit-syntax-"));
+    tempDirs.push(syntaxDir);
+    writeFileSync(join(syntaxDir, "kira-kit.json"), "{ invalid json");
+
+    const syntaxResult = loadConfig(syntaxDir);
+
+    expect(syntaxResult.status).toBe("invalid");
+
+    if (syntaxResult.status === "invalid") {
+      expect(syntaxResult.kind).toBe("syntax");
+    }
+
+    expect(() => readConfig(syntaxDir)).toThrow(ValidationError);
+    expect(() =>
+      updateConfig(syntaxDir, (c) => ({ ...c, iconLibrary: "lucide" })),
+    ).toThrow(ValidationError);
+    expect(readFileSync(join(syntaxDir, "kira-kit.json"), "utf-8")).toBe(
+      "{ invalid json",
+    );
+
+    const schemaDir = tempProject({ registries: 123 });
+    const schemaResult = loadConfig(schemaDir);
+
+    expect(schemaResult.status).toBe("invalid");
+
+    if (schemaResult.status === "invalid") {
+      expect(schemaResult.kind).toBe("schema");
+    }
+
+    expect(() => readConfig(schemaDir)).toThrow(ValidationError);
+  });
+
+  it("never creates a partial kira-kit.json from updateConfig when missing", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kira-kit-noop-update-"));
+    tempDirs.push(dir);
+
+    expect(
+      updateConfig(dir, (current) => ({ ...current, iconLibrary: "lucide" })),
+    ).toBe(false);
+    expect(findConfigFile(dir)).toBeNull();
   });
 });
 

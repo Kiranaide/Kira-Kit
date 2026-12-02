@@ -1,23 +1,30 @@
-import { readFile, readdir, rm, stat, writeFile } from "node:fs/promises";
-import { join, relative, resolve } from "node:path";
+import { readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { relative, resolve } from "node:path";
 import { ValidationError } from "../../lib/errors";
-import { collectSourceFiles } from "../../lib/fs-walk";
+import { collectSourceFilesInRoots } from "../../lib/fs-walk";
 import {
-  CONFIG_FILENAME,
   DEFAULT_REGISTRY_URL,
   KIRA_NAMESPACE,
-  findConfigFile,
   findLegacyConfigFile,
+  formatInvalidConfigError,
+  loadConfig,
   readConfig,
+  readLegacyConfig,
+  writeConfig,
+  type KiraThemeConfig,
   type LegacyComponentsConfig,
-  type RawKiraConfig,
-  type RawKiraThemeConfig,
 } from "../../lib/config";
 import { fetchItem as defaultFetchItem } from "../install/client";
 import { ensureNpmDeps } from "../install/deps";
+import {
+  resolveAliasRoots,
+  resolveProjectSourceRoots,
+  targetForFile,
+  type AliasRoots,
+} from "../install/targets";
 import { KIRA_CONFIG_SCHEMA_URL } from "../registry/build";
 import type { RegistryItemPayload } from "../../lib/schemas";
-import type { MigrateOptions } from "../../types";
+import type { KiraConfig, MigrateOptions } from "../../types";
 import { migrateCnSource } from "./cn-codemod";
 
 const LEGACY_CN_SPECIFIERS = [
@@ -53,7 +60,7 @@ export interface MigrationFacts {
 
 export interface MigrationPlan {
   configPath: string;
-  raw: LegacyComponentsConfig | null;
+  raw: LegacyComponentsConfig;
   facts: MigrationFacts;
   cnRewrites: ImportRewrite[];
 }
@@ -69,9 +76,9 @@ export interface MigrationOutcome {
 
 async function planCnRewrites(
   cwd: string,
-  sourceDir: string,
+  sourceRoots: readonly string[],
 ): Promise<ImportRewrite[]> {
-  const files = collectSourceFiles(sourceDir);
+  const files = collectSourceFilesInRoots(sourceRoots);
   const rewrites: ImportRewrite[] = [];
 
   for (const file of files) {
@@ -96,6 +103,7 @@ async function planCnRewrites(
 
 async function countChangedFiles(
   cwd: string,
+  roots: AliasRoots,
   item: RegistryItemPayload,
 ): Promise<number> {
   let changed = 0;
@@ -107,7 +115,7 @@ async function countChangedFiles(
     )
       continue;
 
-    const localPath = resolve(cwd, registryFile.path);
+    const localPath = targetForFile(registryFile, item.type, roots, cwd);
     let localContent: string;
 
     try {
@@ -126,19 +134,18 @@ async function findDivergentComponents(
   options: MigrateOptions,
 ): Promise<DivergentComponent[]> {
   const fetchRegistryItem = options.fetchItem ?? defaultFetchItem;
+  const config = readConfig(options.cwd);
 
   const ctx = {
     cwd: options.cwd,
-    registries: readConfig(options.cwd)?.registries,
+    registries: config?.registries,
   };
 
-  const componentsDir = resolve(options.cwd, "src", "components", "ui");
+  const roots = resolveAliasRoots(options.cwd, config, { quiet: true });
   let localNames: string[];
 
   try {
-    localNames = (await readdir(componentsDir)).filter((n) =>
-      n.endsWith(".tsx"),
-    );
+    localNames = (await readdir(roots.ui)).filter((n) => n.endsWith(".tsx"));
   } catch {
     return [];
   }
@@ -158,7 +165,7 @@ async function findDivergentComponents(
       continue;
     }
 
-    const changed = await countChangedFiles(options.cwd, item);
+    const changed = await countChangedFiles(options.cwd, roots, item);
 
     if (changed > 0) divergent.push({ name, changedFiles: changed });
   }
@@ -183,17 +190,17 @@ const LEGACY_TOP_LEVEL_KEYS: ReadonlyArray<keyof LegacyComponentsConfig> = [
 
 const LEGACY_THEME_KEYS: ReadonlyArray<
   keyof Pick<
-    RawKiraThemeConfig,
+    KiraThemeConfig,
     "font" | "fontDisplay" | "fontMono" | "fontPreset" | "radius" | "surface"
   >
 > = ["font", "fontDisplay", "fontMono", "fontPreset", "radius", "surface"];
 
-function hasLegacyFields(
-  raw: LegacyComponentsConfig | null,
-  aliases: Record<string, string>,
-): boolean {
-  if (!raw) return false;
+type RawAliases = NonNullable<KiraConfig["aliases"]>;
 
+function hasLegacyFields(
+  raw: LegacyComponentsConfig,
+  aliases: RawAliases,
+): boolean {
   return (
     aliases.utils !== undefined ||
     LEGACY_TOP_LEVEL_KEYS.some((key) => raw[key] !== undefined)
@@ -201,17 +208,17 @@ function hasLegacyFields(
 }
 
 function configFacts(
-  raw: LegacyComponentsConfig | null,
+  raw: LegacyComponentsConfig,
   fromLegacyConfigFile: boolean,
 ): MigrationFacts {
-  const aliases: Record<string, string> = raw?.aliases ?? {};
-  const schema = raw?.$schema ?? "";
+  const aliases: RawAliases = raw.aliases ?? {};
+  const schema = raw.$schema ?? "";
 
   return {
     fromLegacyConfigFile,
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- legacy registryUrl may be any JSON value; only a string counts as present
-    hadLegacyRegistryUrl: typeof raw?.registryUrl === "string",
-    alreadyHasNamespace: KIRA_NAMESPACE in (raw?.registries ?? {}),
+    hadLegacyRegistryUrl: typeof raw.registryUrl === "string",
+    alreadyHasNamespace: KIRA_NAMESPACE in (raw.registries ?? {}),
     legacyAlias: aliases.lib === "@/lib/cn",
     legacySchema:
       schema.includes("ui.shadcn.com") ||
@@ -237,9 +244,9 @@ function resolveRegistryUrl(
 }
 
 function cleanAliases(
-  aliases: Record<string, string> | undefined,
+  aliases: KiraConfig["aliases"],
   legacyAlias: boolean,
-): Record<string, string> | undefined {
+): KiraConfig["aliases"] {
   if (!aliases) return undefined;
 
   const { utils: _droppedUtils, ...rest } = aliases;
@@ -251,8 +258,8 @@ function cleanAliases(
 
 function buildMigratedTheme(
   raw: LegacyComponentsConfig,
-): RawKiraThemeConfig | undefined {
-  const merged: RawKiraThemeConfig = {
+): KiraThemeConfig | undefined {
+  const merged: KiraThemeConfig = {
     ...raw.theme,
   };
 
@@ -273,7 +280,7 @@ function buildMigratedTheme(
 function buildMigratedConfig(
   raw: LegacyComponentsConfig,
   facts: MigrationFacts,
-): RawKiraConfig {
+): KiraConfig {
   const {
     style: _style,
     tsx: _tsx,
@@ -294,7 +301,7 @@ function buildMigratedConfig(
     ...rest
   } = raw;
 
-  const next: RawKiraConfig = {
+  const next: KiraConfig = {
     ...rest,
     $schema: KIRA_CONFIG_SCHEMA_URL,
   };
@@ -319,62 +326,33 @@ function buildMigratedConfig(
   return next;
 }
 
-function isLegacyKiraConfig(
-  raw: LegacyComponentsConfig | null,
-  facts: MigrationFacts,
-): boolean {
-  if (!raw) return false;
-
-  const schema = raw.$schema ?? "";
-
-  return (
-    raw.style === "kira" ||
-    schema.includes("kira") ||
-    facts.hadLegacyRegistryUrl ||
-    facts.alreadyHasNamespace
-  );
-}
-
 export async function planMigration(
   options: MigrateOptions,
 ): Promise<MigrationPlan> {
-  const kiraPath = findConfigFile(options.cwd);
-  const legacyPath = kiraPath ? null : findLegacyConfigFile(options.cwd);
-  const configPath = kiraPath ?? legacyPath;
+  const loaded = loadConfig(options.cwd);
 
-  if (!configPath) {
+  if (loaded.status === "missing") {
     throw new ValidationError(
       "No kira-kit.json or legacy components.json found.",
       "Run `kira-kit init` first to generate kira-kit.json.",
     );
   }
 
-  let raw: LegacyComponentsConfig | null = null;
-
-  try {
-    // SAFETY: user-owned JSON config; validated field-by-field in configFacts.
-    raw = JSON.parse(
-      await readFile(configPath, "utf-8"),
-    ) as LegacyComponentsConfig;
-  } catch {
-    raw = null;
+  if (loaded.status === "invalid") {
+    throw formatInvalidConfigError(loaded);
   }
 
-  const facts = configFacts(raw, Boolean(legacyPath));
-  const sourceDir = resolve(options.cwd, "src");
-  let sourceDirExists = true;
+  const fromLegacyConfigFile = loaded.status === "legacy";
 
-  try {
-    await stat(sourceDir);
-  } catch {
-    sourceDirExists = false;
-  }
+  const raw: LegacyComponentsConfig =
+    loaded.status === "legacy" ? readLegacyConfig(loaded.path) : loaded.config;
 
-  const cnRewrites = sourceDirExists
-    ? await planCnRewrites(options.cwd, sourceDir)
-    : [];
+  const facts = configFacts(raw, fromLegacyConfigFile);
+  const migratedConfig = buildMigratedConfig(raw, facts);
+  const sourceRoots = resolveProjectSourceRoots(options.cwd, migratedConfig);
+  const cnRewrites = await planCnRewrites(options.cwd, sourceRoots);
 
-  return { configPath, raw, facts, cnRewrites };
+  return { configPath: loaded.path, raw, facts, cnRewrites };
 }
 
 function needsConfigUpdate(facts: MigrationFacts): boolean {
@@ -392,29 +370,25 @@ async function updateRegistryConfig(
   options: MigrateOptions,
   plan: MigrationPlan,
 ): Promise<{ configUpdated: boolean; removedLegacyConfig: boolean }> {
-  const { configPath, raw, facts } = plan;
+  const { raw, facts } = plan;
+  let configUpdated = false;
 
-  if (!needsConfigUpdate(facts)) {
-    return { configUpdated: false, removedLegacyConfig: false };
+  if (needsConfigUpdate(facts)) {
+    const migrated = buildMigratedConfig(raw, facts);
+
+    writeConfig(options.cwd, migrated);
+    configUpdated = true;
   }
 
-  const migrated = buildMigratedConfig(raw ?? {}, facts);
-  const targetPath = join(options.cwd, CONFIG_FILENAME);
-
-  await writeFile(
-    targetPath,
-    JSON.stringify(migrated, null, 2) + "\n",
-    "utf-8",
-  );
-
+  const legacyPath = findLegacyConfigFile(options.cwd);
   let removedLegacyConfig = false;
 
-  if (facts.fromLegacyConfigFile && isLegacyKiraConfig(raw, facts)) {
-    await rm(configPath, { force: true });
+  if (legacyPath) {
+    await rm(legacyPath, { force: true });
     removedLegacyConfig = true;
   }
 
-  return { configUpdated: true, removedLegacyConfig };
+  return { configUpdated, removedLegacyConfig };
 }
 
 async function applyCnRewrites(

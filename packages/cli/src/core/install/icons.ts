@@ -1,10 +1,11 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { collectSourceFiles } from "../../lib/fs-walk";
-import { updateRawConfig } from "../../lib/config";
+import { collectSourceFilesInRoots } from "../../lib/fs-walk";
+import { readConfig, updateConfig } from "../../lib/config";
 import { ValidationError } from "../../lib/errors";
 import { info, success } from "../../lib/logger";
 import { ensureNpmDeps, readConsumerPackage, type DepInstaller } from "./deps";
+import { resolveProjectSourceRoots } from "./targets";
 
 /**
  * Tabler → lucide name map. Local bindings stay `IconX` after the rewrite,
@@ -186,12 +187,18 @@ export function rewriteIconImports(content: string): string {
   return rewriteStrokeProps(injectFilledProps(rewritten), locals);
 }
 
+function projectSourceFiles(cwd: string): string[] {
+  const roots = resolveProjectSourceRoots(cwd, readConfig(cwd));
+
+  return collectSourceFilesInRoots(roots);
+}
+
 /**
- * Convert every tabler-importing source file under cwd to lucide.
+ * Convert every tabler-importing source file under the project's source roots to lucide.
  * Returns the rewritten paths relative to cwd.
  */
 export function rewriteIconSources(cwd: string): string[] {
-  const files = collectSourceFiles(cwd);
+  const files = projectSourceFiles(cwd);
 
   const rewritten: string[] = [];
 
@@ -212,7 +219,7 @@ export function rewriteIconSources(cwd: string): string[] {
 }
 
 function hasLucideImports(cwd: string): boolean {
-  return collectSourceFiles(cwd).some((file) =>
+  return projectSourceFiles(cwd).some((file) =>
     readFileSync(file, "utf-8").includes('from "lucide-react"'),
   );
 }
@@ -268,7 +275,7 @@ export async function applyIconLibrary(
   iconLibrary: string,
   options: ApplyIconOptions = {},
 ): Promise<void> {
-  updateRawConfig(cwd, { iconLibrary });
+  updateConfig(cwd, (current) => ({ ...current, iconLibrary }));
 
   if (iconLibrary === "lucide") {
     await applyLucide(cwd, options);

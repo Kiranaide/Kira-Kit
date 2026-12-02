@@ -1,11 +1,11 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  readRawConfig,
+  readConfig,
   updateThemeConfig,
-  type RawKiraConfig,
-  type RawKiraThemeConfig,
+  type KiraThemeConfig,
 } from "../../lib/config";
+import type { KiraConfig } from "../../types";
 import { ValidationError } from "../../lib/errors";
 import type { RegistryItemPayload } from "../../lib/schemas";
 import { mergeCssVars, type CssVars } from "../css/stylesheet";
@@ -87,7 +87,7 @@ export function resolveBaseColorOption(
   return trimmed;
 }
 
-function pickFontSlots(flags: ThemeFlags, theme: RawKiraThemeConfig) {
+function pickFontSlots(flags: ThemeFlags, theme: KiraThemeConfig) {
   const preset = flags.fontPreset
     ? resolveFontPreset(flags.fontPreset)
     : undefined;
@@ -104,9 +104,9 @@ function pickFontSlots(flags: ThemeFlags, theme: RawKiraThemeConfig) {
 
 function resolveTypographySelection(
   flags: ThemeFlags,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ) {
-  const theme: RawKiraThemeConfig = raw?.theme ?? {};
+  const theme: KiraThemeConfig = config?.theme ?? {};
   const slots = pickFontSlots(flags, theme);
 
   const headingTracking = Object.values(FONT_PRESETS).find(
@@ -141,12 +141,12 @@ export function resolveThemeSelection(
   cwd: string,
   flags: ThemeFlags,
 ): ResolvedThemeSelection {
-  const raw = readRawConfig(cwd);
-  const typo = resolveTypographySelection(flags, raw);
+  const config = readConfig(cwd);
+  const typo = resolveTypographySelection(flags, config);
   const baseColor = resolveBaseColorOption(flags.baseColor);
   const radius = flags.radius ? resolveRadius(flags.radius) : undefined;
   const surface = flags.surface ? resolveSurface(flags.surface) : undefined;
-  const iconChoice = firstDefined([flags.icon, raw?.iconLibrary]);
+  const iconChoice = firstDefined([flags.icon, config?.iconLibrary]);
 
   return {
     ...typo,
@@ -160,7 +160,7 @@ export function resolveThemeSelection(
 }
 
 export function attachThemeConfigFields(
-  target: RawKiraThemeConfig,
+  target: KiraThemeConfig,
   selection: ResolvedThemeSelection,
 ): void {
   if (selection.display) target.fontDisplay = selection.display.name;
@@ -183,11 +183,7 @@ export function persistThemeConfig(
   selection: ResolvedThemeSelection,
   options: PersistThemeOptions = {},
 ): void {
-  const raw = readRawConfig(cwd);
-
-  if (!raw) return;
-
-  const patch: Partial<RawKiraThemeConfig> = {};
+  const patch: Partial<KiraThemeConfig> = {};
   const nextBase = selection.baseColor ?? options.defaultBaseColor;
 
   if (options.preset) {

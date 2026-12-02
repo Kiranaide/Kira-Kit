@@ -1,13 +1,12 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
-  CONFIG_FILENAME,
   DEFAULT_REGISTRY_URL,
   KIRA_NAMESPACE,
-  readRawConfig,
+  readConfig,
   upsertKiraRegistry,
-  type RawKiraConfig,
-  type RawKiraThemeConfig,
+  writeConfig,
+  type KiraThemeConfig,
 } from "../lib/config";
 import { KIRA_CONFIG_SCHEMA_URL } from "../core/registry/build";
 import { BASE_CSS, UTILITIES_CSS } from "../generated/assets";
@@ -42,7 +41,7 @@ import {
 import { ValidationError } from "../lib/errors";
 import { info, success, warning } from "../lib/logger";
 import { select, text, confirm, type PromptContext } from "../lib/prompts";
-import type { InitOptions } from "../types";
+import type { InitOptions, KiraConfig } from "../types";
 
 /** Packages every Kira Kit consumer needs, regardless of which items they add. */
 function baseDeps(
@@ -73,7 +72,7 @@ function writeFreshConfig(
   selection: ResolvedThemeSelection,
   runtime: DetectedRuntime,
 ): void {
-  const theme: RawKiraThemeConfig = {
+  const theme: KiraThemeConfig = {
     preset: "default",
     baseColor: selection.baseColor ?? "neutral",
     font: selection.sans.name,
@@ -82,7 +81,7 @@ function writeFreshConfig(
 
   attachThemeConfigFields(theme, selection);
 
-  const config: RawKiraConfig = {
+  const config: KiraConfig = {
     $schema: KIRA_CONFIG_SCHEMA_URL,
     css,
     rsc: runtime.isNext,
@@ -92,22 +91,18 @@ function writeFreshConfig(
     registries: { [KIRA_NAMESPACE]: DEFAULT_REGISTRY_URL },
   };
 
-  writeFileSync(
-    join(cwd, CONFIG_FILENAME),
-    JSON.stringify(config, null, 2) + "\n",
-    "utf-8",
-  );
+  writeConfig(cwd, config);
   success("Created kira-kit.json (Base UI).");
 }
 
 function fillExistingConfig(
   cwd: string,
-  raw: RawKiraConfig,
+  existing: KiraConfig,
   css: string,
   selection: ResolvedThemeSelection,
 ): void {
-  const theme: RawKiraThemeConfig = {
-    ...raw.theme,
+  const theme: KiraThemeConfig = {
+    ...existing.theme,
     font: selection.sans.name,
     fontMono: selection.mono.name,
   };
@@ -118,20 +113,16 @@ function fillExistingConfig(
 
   attachThemeConfigFields(theme, selection);
 
-  const next: RawKiraConfig = {
-    ...raw,
-    $schema: raw.$schema ?? KIRA_CONFIG_SCHEMA_URL,
-    css: raw.css ?? css,
+  const next: KiraConfig = {
+    ...existing,
+    $schema: existing.$schema ?? KIRA_CONFIG_SCHEMA_URL,
+    css: existing.css ?? css,
     iconLibrary: selection.iconLibrary,
     theme,
-    aliases: { ...DEFAULT_ALIASES, ...raw.aliases },
+    aliases: { ...DEFAULT_ALIASES, ...existing.aliases },
   };
 
-  writeFileSync(
-    join(cwd, CONFIG_FILENAME),
-    JSON.stringify(next, null, 2) + "\n",
-    "utf-8",
-  );
+  writeConfig(cwd, next);
 }
 
 function ensureKiraConfig(
@@ -140,10 +131,10 @@ function ensureKiraConfig(
   runtime: DetectedRuntime,
 ): void {
   const css = detectCssPath(cwd);
-  const raw = readRawConfig(cwd);
+  const existing = readConfig(cwd);
 
-  if (raw) {
-    fillExistingConfig(cwd, raw, css, selection);
+  if (existing) {
+    fillExistingConfig(cwd, existing, css, selection);
   } else {
     writeFreshConfig(cwd, css, selection, runtime);
   }
@@ -322,11 +313,11 @@ async function applyPreset(
 async function promptFonts(
   ctx: PromptContext,
   options: InitOptions,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ): Promise<void> {
   if (options.font && options.fontMono) return;
 
-  const theme = raw?.theme;
+  const theme = config?.theme;
 
   if (!options.font) {
     options.font = await select(
@@ -356,7 +347,7 @@ async function promptFonts(
 async function promptIcon(
   ctx: PromptContext,
   options: InitOptions,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ): Promise<void> {
   if (options.icon) return;
 
@@ -367,7 +358,7 @@ async function promptIcon(
       { value: "tabler", label: "Tabler (the kit default)" },
       { value: "lucide", label: "Lucide" },
     ],
-    raw?.iconLibrary ?? "tabler",
+    config?.iconLibrary ?? "tabler",
   );
 }
 
@@ -378,11 +369,11 @@ async function interactiveTypography(
 ): Promise<void> {
   if (options.yes || !process.stdin.isTTY) return;
 
-  const raw = readRawConfig(cwd);
+  const config = readConfig(cwd);
   const ctx = { yes: options.yes };
 
-  await promptFonts(ctx, options, raw);
-  await promptIcon(ctx, options, raw);
+  await promptFonts(ctx, options, config);
+  await promptIcon(ctx, options, config);
 }
 
 /** Interactive theme choice; null means "keep the default/current theme". */
