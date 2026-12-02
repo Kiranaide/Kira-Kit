@@ -114,6 +114,8 @@ export function loadKitCss(repoRoot: string): string {
 
 function toItemMeta(item: SourceRegistryItem): ItemMeta {
   return {
+    name: item.name,
+    type: item.type,
     dependencies: item.dependencies ?? [],
     registryDependencies: item.registryDependencies ?? [],
     files: (item.files ?? []).map((file) => file.path),
@@ -122,23 +124,33 @@ function toItemMeta(item: SourceRegistryItem): ItemMeta {
   };
 }
 
+/** "@/lib/camera/types.ts" -> "camera/types" */
+export function libSubpathOf(specifier: string): string {
+  return specifier.replace(/^@\/lib\//, "").replace(/\.(tsx|ts)$/, "");
+}
+
+/** Resolve an "@/lib/*" specifier to the canonical registry:lib item name that ships it. */
+export function libItemNameFromItems(
+  specifier: string,
+  items: Map<string, ItemMeta>,
+): string | undefined {
+  const subpath = libSubpathOf(specifier);
+
+  return items.get(`lib/${subpath}`)?.name;
+}
+
 /**
- * Index all source registry items by plain name, prefixed key (`ui/button`,
+ * Index all source registry items by canonical name, prefixed key (`ui/button`,
  * `hooks/use-camera`, etc.), and shipped lib module subpath. Returns an empty
- * map when `registry.json` is absent so `kira-kit check` stays safe in consumer repos.
+ * map when `registry.json` is absent so `kira-kit check` stays safe in consumer
+ * repos, and fails fast if `registry.json` exists with invalid JSON or schema.
  */
 export function loadItemMetaMap(repoRoot: string): Map<string, ItemMeta> {
   const metaByKey = new Map<string, ItemMeta>();
 
   if (!existsSync(resolve(repoRoot, "registry.json"))) return metaByKey;
 
-  let loaded: LoadedRegistry;
-
-  try {
-    loaded = loadSourceRegistry(repoRoot);
-  } catch {
-    return metaByKey;
-  }
+  const loaded = loadSourceRegistry(repoRoot);
 
   for (const item of loaded.items) {
     const meta = toItemMeta(item);

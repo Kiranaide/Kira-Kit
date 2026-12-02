@@ -459,6 +459,7 @@ function checkFile(content: string): SourceFile {
 
 function iconMeta(): ItemMeta {
   return {
+    name: "test",
     dependencies: ["@tabler/icons-react"],
     registryDependencies: [],
     files: ["ui/test.tsx"],

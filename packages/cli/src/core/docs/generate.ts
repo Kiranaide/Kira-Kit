@@ -100,11 +100,50 @@ export function generateDocs(
   return { llmsTxt, perItem };
 }
 
+const ITEM_TYPE_LABELS: ReadonlyArray<
+  readonly [SourceRegistryItem["type"], string]
+> = [
+  ["registry:ui", "component"],
+  ["registry:hook", "hook"],
+  ["registry:lib", "lib module"],
+  ["registry:theme", "theme"],
+];
+
+function pluralize(count: number, singular: string): string {
+  return `${count} ${singular}${count === 1 ? "" : "s"}`;
+}
+
+function formatItemCounts(items: SourceRegistryItem[]): string {
+  const byType = new Map<string, number>();
+
+  for (const item of items) {
+    byType.set(item.type, (byType.get(item.type) ?? 0) + 1);
+  }
+
+  const parts: string[] = [];
+  let accounted = 0;
+
+  for (const [type, label] of ITEM_TYPE_LABELS) {
+    const count = byType.get(type) ?? 0;
+
+    if (count > 0) {
+      parts.push(pluralize(count, label));
+      accounted += count;
+    }
+  }
+
+  const remaining = items.length - accounted;
+
+  if (remaining > 0) parts.push(pluralize(remaining, "registry item"));
+
+  return parts.length > 0 ? parts.join(", ") : "0 registry items";
+}
+
 function renderLlmsTxt(items: SourceRegistryItem[], baseUrl: string): string {
   const lines: string[] = [
     "# Kira Kit",
     "",
-    `> Enterprise UI kit built on Base UI primitives, ${items.length} components and hooks.`,
+    `> Enterprise UI kit built on Base UI primitives — ${formatItemCounts(items)}.`,
     "",
     "Kira Kit is a standalone component registry with its own CLI (`kira-kit`) and `kira-kit.json` config.",
     "Install items with `npx kira-kit add <name>` or `bunx kira-kit add <name>` (or `kira-kit add @kira-kit/<name>`).",

@@ -40,12 +40,7 @@ const CHECKS = [
   libResolution,
 ];
 
-const SKIP_FILES = new Set([
-  "registry",
-  "content-keys",
-  "index",
-  "prop-guards",
-]);
+const SKIP_FILES = new Set(["registry", "index"]);
 
 export interface CheckRunOptions {
   repoRoot: string;
@@ -137,7 +132,9 @@ function collectSourceFiles(
     }
 
     for (const entry of readdirSync(dir)) {
-      if (!/\.(tsx|ts)$/.test(entry)) continue;
+      if (!/\.(tsx|ts)$/.test(entry) || /\.test\.(tsx|ts)$/.test(entry)) {
+        continue;
+      }
 
       const name = entry.replace(/\.(tsx|ts)$/, "");
 

@@ -1,5 +1,6 @@
+import { dirname, join, normalize } from "node:path/posix";
 import { packageNameOf, type LocatedImport } from "../registry/extract";
-import { libItemNameFor } from "../registry/lib-items";
+import { libItemNameFromItems } from "../registry/loader";
 import {
   BUILTIN_IMPORTS,
   getImports,
@@ -8,32 +9,57 @@ import {
   type ItemMeta,
 } from "./types";
 
-/** Support modules embedded as files rather than registry items. */
-const SUPPORT_MODULES = new Set(["prop-guards", "content-keys"]);
-
 function itemNameOf(specifier: string): string {
   return specifier
     .replace(/^@\/(components\/ui|hooks)\//, "")
     .replace(/\.(tsx|ts)$/, "");
 }
 
-/** A lib file importing a module shipped by its own item is not a dep. */
-function isSelfLibImport(fileName: string, item: string): boolean {
-  return (
-    fileName.startsWith("lib/") &&
-    libItemNameFor(fileName.slice("lib/".length)) === item
+function relativeLibDepItems(
+  fileName: string,
+  meta: ItemMeta,
+  relative: LocatedImport[],
+  items: Map<string, ItemMeta>,
+): Array<{ item: string; entry: LocatedImport }> {
+  if (!fileName.startsWith("lib/")) return [];
+
+  const ownFiles = new Set(
+    meta.files.map((path) => path.replace(/\.(tsx|ts)$/, "")),
   );
+
+  const moduleDir = dirname(fileName.slice("lib/".length));
+  const deps: Array<{ item: string; entry: LocatedImport }> = [];
+
+  for (const entry of relative) {
+    const resolved = normalize(join(moduleDir, entry.specifier)).replace(
+      /\.(tsx|ts)$/,
+      "",
+    );
+
+    if (ownFiles.has(resolved)) continue;
+
+    const target = items.get(`lib/${resolved}`);
+
+    if (target && target.name !== meta.name) {
+      deps.push({ item: target.name, entry });
+    }
+  }
+
+  return deps;
 }
 
 function undeclaredLibImports(
   fileName: string,
+  meta: ItemMeta,
   declaredRegistry: Set<string>,
   lib: LocatedImport[],
+  relativeDeps: Array<{ item: string; entry: LocatedImport }>,
+  items: Map<string, ItemMeta>,
 ): Finding[] {
   const findings: Finding[] = [];
 
   for (const entry of lib) {
-    const item = libItemNameFor(entry.specifier);
+    const item = libItemNameFromItems(entry.specifier, items);
 
     if (!item) {
       findings.push({
@@ -41,14 +67,26 @@ function undeclaredLibImports(
         severity: "error",
         file: fileName,
         line: entry.line,
-        message: `imports "${entry.specifier}" but no registry:lib item ships this module (see lib-items.ts).`,
+        message: `imports "${entry.specifier}" but no registry:lib item ships this module (check src/lib/registry.json).`,
       });
 
       continue;
     }
 
-    if (isSelfLibImport(fileName, item)) continue;
+    if (fileName.startsWith("lib/") && meta.name === item) continue;
 
+    if (declaredRegistry.has(`@kira-kit/${item}`)) continue;
+
+    findings.push({
+      checkId: "imports-deps",
+      severity: "error",
+      file: fileName,
+      line: entry.line,
+      message: `imports "${entry.specifier}" but the registry item does not declare "@kira-kit/${item}" in registryDependencies.`,
+    });
+  }
+
+  for (const { item, entry } of relativeDeps) {
     if (declaredRegistry.has(`@kira-kit/${item}`)) continue;
 
     findings.push({
@@ -69,6 +107,8 @@ function undeclaredImports(
   external: LocatedImport[],
   internal: LocatedImport[],
   lib: LocatedImport[],
+  relativeDeps: Array<{ item: string; entry: LocatedImport }>,
+  items: Map<string, ItemMeta>,
 ): Finding[] {
   const findings: Finding[] = [];
   const declared = new Set(meta.dependencies);
@@ -91,8 +131,6 @@ function undeclaredImports(
   for (const entry of internal) {
     const name = itemNameOf(entry.specifier);
 
-    if (SUPPORT_MODULES.has(name)) continue;
-
     if (declaredRegistry.has(`@kira-kit/${name}`)) continue;
 
     findings.push({
@@ -106,7 +144,14 @@ function undeclaredImports(
 
   return [
     ...findings,
-    ...undeclaredLibImports(fileName, declaredRegistry, lib),
+    ...undeclaredLibImports(
+      fileName,
+      meta,
+      declaredRegistry,
+      lib,
+      relativeDeps,
+      items,
+    ),
   ];
 }
 
@@ -116,21 +161,20 @@ function unusedDeclarations(
   external: LocatedImport[],
   internal: LocatedImport[],
   lib: LocatedImport[],
+  relativeDeps: Array<{ item: string; entry: LocatedImport }>,
+  items: Map<string, ItemMeta>,
 ): Finding[] {
   const findings: Finding[] = [];
   const imported = new Set(external.map((e) => packageNameOf(e.specifier)));
 
   const importedRegistry = new Set([
-    ...internal.flatMap((e) => {
-      const name = itemNameOf(e.specifier);
-
-      return SUPPORT_MODULES.has(name) ? [] : [name];
-    }),
+    ...internal.map((e) => itemNameOf(e.specifier)),
     ...lib.flatMap((e) => {
-      const item = libItemNameFor(e.specifier);
+      const item = libItemNameFromItems(e.specifier, items);
 
       return item ? [item] : [];
     }),
+    ...relativeDeps.map((dep) => dep.item),
   ]);
 
   for (const dep of meta.dependencies) {
@@ -171,7 +215,14 @@ export const importsMatchDeps: Check = (file, ctx) => {
 
   if (!meta) return [];
 
-  const { external, internal, lib } = getImports(file);
+  const { external, internal, lib, relative } = getImports(file);
+
+  const relativeDeps = relativeLibDepItems(
+    file.name,
+    meta,
+    relative,
+    ctx.items,
+  );
 
   // Consumers on lucide still declare tabler in registry metadata; normalize
   // so both check directions compare against the canonical dependency list.
@@ -191,7 +242,23 @@ export const importsMatchDeps: Check = (file, ctx) => {
       : external;
 
   return [
-    ...undeclaredImports(file.name, meta, normalized, internal, lib),
-    ...unusedDeclarations(file.name, meta, normalized, internal, lib),
+    ...undeclaredImports(
+      file.name,
+      meta,
+      normalized,
+      internal,
+      lib,
+      relativeDeps,
+      ctx.items,
+    ),
+    ...unusedDeclarations(
+      file.name,
+      meta,
+      normalized,
+      internal,
+      lib,
+      relativeDeps,
+      ctx.items,
+    ),
   ];
 };

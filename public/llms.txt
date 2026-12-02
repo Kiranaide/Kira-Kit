@@ -1,6 +1,6 @@
 # Kira Kit
 
-> Enterprise UI kit built on Base UI primitives, 108 components and hooks.
+> Enterprise UI kit built on Base UI primitives — 77 components, 10 hooks, 9 lib modules, 11 themes, 1 registry item.
 
 Kira Kit is a standalone component registry with its own CLI (`kira-kit`) and `kira-kit.json` config.
 Install items with `npx kira-kit add <name>` or `bunx kira-kit add <name>` (or `kira-kit add @kira-kit/<name>`).

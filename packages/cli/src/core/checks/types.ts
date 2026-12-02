@@ -25,6 +25,10 @@ export interface CheckContext {
 }
 
 export interface ItemMeta {
+  /** Canonical registry item name (e.g. "color-picker" vs "color-picker-lib"). */
+  name: string;
+  /** Registry item type (e.g. "registry:ui", "registry:lib", "registry:hook"). */
+  type?: string;
   dependencies: string[];
   registryDependencies: string[];
   /** File paths (like "ui/button.tsx") owned by the item. */
