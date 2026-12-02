@@ -1,6 +1,6 @@
 # Kira Kit
 
-> Enterprise UI kit built on Base UI primitives — 77 components, 10 hooks, 9 lib modules, 11 themes, 1 registry item.
+> Enterprise UI kit built on Base UI primitives — 77 components, 10 hooks, 10 lib modules, 11 themes, 1 registry item.
 
 Kira Kit is a standalone component registry with its own CLI (`kira-kit`) and `kira-kit.json` config.
 Install items with `npx kira-kit add <name>` or `bunx kira-kit add <name>` (or `kira-kit add @kira-kit/<name>`).
@@ -109,6 +109,7 @@ Items:
 - [Data Table Helpers](/docs/data-table-helpers.md): Sorting, filtering, and sample-data helpers used by the data table documentation demos.
 - [Responsive Layout](/docs/layout-responsive.md): Responsive class composition for layout primitives like box, flex, grid, stack, and spacer.
 - [Validated Layout Storage](/docs/layout-storage.md): Validated localStorage persistence adapter shared by resizable panel groups and split views.
+- [Theme Bootstrap Script](/docs/theme-bootstrap.md): Zero-dependency pre-paint script generator that resolves light/dark classes on documentElement before first paint, shared by ThemeProvider and the Vite boot screen plugin.
 - [View Transition Utility](/docs/view-transition.md): Reduced-motion-aware wrapper around the native View Transitions API: runs DOM updates inside document.startViewTransition when supported, and applies them instantly otherwise.
 - [Vite Boot Screen Plugin](/docs/vite-boot-screen.md): Framework-agnostic Vite plugin that injects a zero-FOUC, theme-matched cold-boot screen with composite-only motion and smooth mount handoff — without touching index.html. Works with React, Vue, Svelte, Solid, Preact, and TanStack Start.
 - [Kira Default](/docs/theme-default.md): The kit's own docs-app theme: a pink primary on neutral surfaces with a compact 0.45rem radius.

@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { IconMoon, IconSun } from "@tabler/icons-react";
 
 import { Button, type ButtonProps } from "@/components/ui/button";
+import { buildThemeBootstrapScript } from "@/lib/theme-bootstrap";
 import {
   getTransitionOrigin,
   startThemeTransition,
@@ -363,30 +364,7 @@ function useStoredThemePreference(
 function getThemeBootstrapScript(
   options: ThemeBootstrapScriptOptions = {},
 ): string {
-  const safeDefault =
-    parseThemePreference(options.defaultTheme ?? null) ?? "system";
-
-  const safeInitial = parseThemePreference(options.initialTheme ?? null);
-  const activeStorageKey = normalizeStorageKey(options.storageKey);
-
-  if (safeInitial !== null) {
-    const initialLiteral = JSON.stringify(safeInitial);
-
-    return `(function(){try{var d=document.documentElement,p=${initialLiteral},r=p==="system"?(window.matchMedia("${DARK_MEDIA_QUERY}").matches?"dark":"light"):p;d.classList.remove(r==="dark"?"light":"dark");if(!d.classList.contains(r))d.classList.add(r);}catch(e){}})();`;
-  }
-
-  const defaultLiteral = JSON.stringify(safeDefault);
-
-  if (activeStorageKey === null) {
-    return `(function(){try{var d=document.documentElement,p=${defaultLiteral},r=p==="system"?(window.matchMedia("${DARK_MEDIA_QUERY}").matches?"dark":"light"):p;d.classList.remove(r==="dark"?"light":"dark");if(!d.classList.contains(r))d.classList.add(r);}catch(e){}})();`;
-  }
-
-  const keyLiteral = JSON.stringify(activeStorageKey).replaceAll(
-    "<",
-    "\\u003c",
-  );
-
-  return `(function(){try{var d=document.documentElement,p=${defaultLiteral},s=null;try{s=window.localStorage.getItem(${keyLiteral});}catch(e){}if(s==="light"||s==="dark"||s==="system")p=s;var r=p==="system"?(window.matchMedia("${DARK_MEDIA_QUERY}").matches?"dark":"light"):p;d.classList.remove(r==="dark"?"light":"dark");if(!d.classList.contains(r))d.classList.add(r);}catch(e){}})();`;
+  return buildThemeBootstrapScript(options);
 }
 
 interface ThemeActionsConfig {

@@ -10,7 +10,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { init } from "../src/commands/init";
 import { theme } from "../src/commands/theme";
+import {
+  mergeCssVarsText,
+  parseDeclarations,
+  topLevelBlocks,
+} from "../src/core/css/stylesheet";
 import { resolveThemeSelection } from "../src/core/theme/apply";
+import { PRESETS } from "../src/core/theme/presets";
+import { generateTheme } from "../src/core/theme/theme";
 import { BASE_CSS } from "../src/generated/assets";
 import { ValidationError } from "../src/lib/errors";
 import type { DepInstaller } from "../src/core/install/deps";
@@ -116,5 +123,76 @@ describe("resolveThemeSelection & CLI consistency", () => {
     expect(updated.theme.font).toBe("inter");
     expect(updated.theme.fontDisplay).toBe("newsreader");
     expect(updated.theme.fontMono).toBe("jetbrains-mono");
+  });
+});
+
+describe("theme cascade & saved token inheritance", () => {
+  it("emits preset --radius in both @theme and :root so BASE_CSS radius is overridden", () => {
+    const phaseLine = PRESETS.find((preset) => preset.name === "phase-line");
+
+    expect(phaseLine).toBeDefined();
+
+    if (!phaseLine) return;
+
+    const generated = generateTheme(phaseLine);
+
+    expect(generated.item.cssVars?.theme?.["--radius"]).toBe("0rem");
+    expect(generated.item.cssVars?.light?.["--radius"]).toBe("0rem");
+
+    const merged = mergeCssVarsText(BASE_CSS, generated.item.cssVars ?? {});
+
+    const rootBlock = topLevelBlocks(merged).find(
+      (block) => block.selector === ":root",
+    );
+
+    expect(rootBlock).toBeDefined();
+
+    if (!rootBlock) return;
+
+    const rootVars = Object.fromEntries(
+      parseDeclarations(merged.slice(rootBlock.open + 1, rootBlock.close)),
+    );
+
+    expect(rootVars["--radius"]).toBe("0rem");
+  });
+
+  it("preserves saved baseColor, radius, and surface when running theme --primary --apply", async () => {
+    const dir = makeProject();
+
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify(
+        {
+          css: "src/index.css",
+          theme: {
+            preset: "phase-line",
+            baseColor: "slate",
+            radius: "sharp",
+            surface: "tactile",
+          },
+        },
+        null,
+        2,
+      ),
+    );
+    writeFileSync(join(dir, "src/index.css"), BASE_CSS);
+
+    const code = await theme({
+      cwd: dir,
+      primary: "#e2694a",
+      apply: true,
+      installer: noopInstaller,
+    });
+
+    expect(code).toBe(0);
+
+    const updated = JSON.parse(
+      readFileSync(join(dir, "kira-kit.json"), "utf-8"),
+    );
+
+    expect(updated.theme.primary).toBe("#e2694a");
+    expect(updated.theme.baseColor).toBe("slate");
+    expect(updated.theme.radius).toBe("sharp");
+    expect(updated.theme.surface).toBe("tactile");
   });
 });

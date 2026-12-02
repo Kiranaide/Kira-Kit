@@ -148,7 +148,11 @@ export function generateTheme(definition: ThemeDefinition): GeneratedTheme {
     description: definition.description,
     cssVars: {
       theme: { "--radius": radius.value },
-      light: { ...toCssVars(schemes.light), ...surface.light },
+      light: {
+        ...toCssVars(schemes.light),
+        ...surface.light,
+        "--radius": radius.value,
+      },
       dark: { ...toCssVars(schemes.dark), ...surface.dark },
     },
   };

@@ -16,6 +16,7 @@ kira-kit add @kira-kit/theme-provider
 ## Registry dependencies
 
 - @kira-kit/button
+- @kira-kit/theme-bootstrap
 - @kira-kit/view-transition
 
 ## Usage
