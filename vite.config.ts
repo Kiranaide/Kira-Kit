@@ -9,6 +9,7 @@ import {
   kiraBootScreen,
   type BootScreenPalette,
 } from "./src/lib/vite-boot-screen.ts";
+import { renderSitemapXml } from "./src/components/site/site-catalog-data.ts";
 import themeCatalog from "./src/themes/catalog.json" with { type: "json" };
 import themeRegistry from "./src/themes/registry.json" with { type: "json" };
 
@@ -150,10 +151,37 @@ function preloadGeistFontPlugin(): Plugin {
 // don't pay the visualizer's generateBundle cost or try to open a browser.
 const analyze = process.env.ANALYZE === "1" || process.env.ANALYZE === "true";
 
+function sitemapPlugin(): Plugin {
+  return {
+    name: "kira-sitemap",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] !== "/sitemap.xml") {
+          next();
+
+          return;
+        }
+
+        res.setHeader("Content-Type", "application/xml; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(renderSitemapXml());
+      });
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: renderSitemapXml(),
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     llmsOriginPlugin(),
+    sitemapPlugin(),
     kiraBootScreen({
       mark: "K",
       title: "Kira Kit",

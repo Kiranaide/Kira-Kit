@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
-import {
-  IconArrowUpRight,
-  IconBook,
-  IconChevronDown,
-} from "@tabler/icons-react";
+import { IconArrowUpRight, IconChevronDown } from "@tabler/icons-react";
 import { cn } from "cn";
 import {
   DocPage,
@@ -1027,12 +1023,6 @@ export default function ChangelogPage() {
       crumb="Changelog"
       description="Follow changes to the registry and CLI. Check breaking changes before updating local components."
       sections={SECTIONS}
-      previous={{ to: "/docs/form", label: "Form" }}
-      next={{
-        to: "/docs/introduction",
-        label: "Introduction",
-        icon: IconBook,
-      }}
     >
       <FilterChipsSection
         filter={filter}

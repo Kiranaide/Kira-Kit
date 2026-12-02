@@ -13,6 +13,10 @@ import {
 import { cn } from "cn";
 import { Kbd } from "@/components/ui/kbd";
 import { useTheme } from "@/components/ui/theme-provider";
+import {
+  getSectionCrumb,
+  type SiteSectionCrumb,
+} from "@/components/site/site-catalog-data";
 import { useSiteSpotlight } from "@/components/site/site-spotlight-context";
 import { presetSwatch, usePreset } from "@/lib/theme-presets";
 
@@ -336,31 +340,13 @@ export function SiteHeader({ after, className }: SiteHeaderProps) {
   );
 }
 
-type SectionCrumb = {
-  label: string;
-  to: "/components/button" | "/docs/introduction";
-};
-
-/** The crumb trail's middle stop, read off the route so no page restates it. */
-function sectionCrumb(pathname: string): SectionCrumb | null {
-  if (pathname.startsWith("/components")) {
-    return { label: "Components", to: "/components/button" };
-  }
-
-  if (pathname.startsWith("/docs")) {
-    return { label: "Documentation", to: "/docs/introduction" };
-  }
-
-  return null;
-}
-
 /** One crumb-trail stop: the link, then the separator pointing at what follows. */
 function TrailCrumb({
   to,
   label,
   className,
 }: {
-  to: "/" | SectionCrumb["to"];
+  to: "/" | SiteSectionCrumb["to"];
   label: string;
   className?: string;
 }) {
@@ -387,7 +373,7 @@ function TrailCrumb({
  */
 export function PageTopBar({ crumb }: { crumb: string }) {
   const pathname = useLocation({ select: (location) => location.pathname });
-  const section = sectionCrumb(pathname);
+  const section = getSectionCrumb(pathname);
 
   return (
     <div

@@ -489,8 +489,6 @@ export default function InstallationPage() {
     <DocPage
       title="Installation"
       description="Get Tailwind, theme tokens, and your first Kira Kit component into a React project."
-      previous={{ to: "/docs/introduction", label: "Introduction" }}
-      next={{ to: "/docs/theming", label: "Theming" }}
     >
       <DocSection id="choose-a-setup-path" title="Choose a setup path">
         <SetupPathPicker

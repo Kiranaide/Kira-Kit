@@ -22,9 +22,9 @@ import {
   componentsNavigation,
   docsNavigation,
   layoutNavigation,
+  primaryNavigation,
 } from "@/components/site/site-navigation";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
-import { IconHome, IconRuler2 } from "@tabler/icons-react";
 
 function TanStackSidebarLink({ to, disabled, ...props }: SidebarLinkProps) {
   return <Link {...props} to={to} disabled={disabled} />;
@@ -49,19 +49,17 @@ export function AppLayout() {
           <Sidebar>
             <SidebarHeader />
             <SidebarContent>
-              <SidebarItem
-                to="/overview"
-                icon={<IconHome className="w-5 h-5" />}
-              >
-                Overview
-              </SidebarItem>
-
-              <SidebarItem
-                to="/ui-preview"
-                icon={<IconRuler2 className="w-5 h-5" />}
-              >
-                UI Preview
-              </SidebarItem>
+              {primaryNavigation
+                .filter((item) => item.to !== "/")
+                .map((item) => (
+                  <SidebarItem
+                    key={item.to}
+                    to={item.to}
+                    icon={<item.icon className="w-5 h-5" />}
+                  >
+                    {item.label}
+                  </SidebarItem>
+                ))}
 
               <SidebarDivider />
 

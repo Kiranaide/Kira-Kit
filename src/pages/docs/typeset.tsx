@@ -291,8 +291,6 @@ export default function TypesetPage() {
       crumb="Typeset"
       description="Use a shared type scale for interface copy, documentation, and code. Choose sizes by reading role."
       sections={SECTIONS}
-      previous={{ to: "/docs/cli", label: "CLI" }}
-      next={{ to: "/docs/form", label: "Form" }}
     >
       <FontPresetsSection />
       <FontStackSection />

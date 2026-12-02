@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import {
   IconAdjustmentsHorizontal,
   IconAlertCircle,
@@ -69,179 +70,146 @@ import {
   IconUpload,
   IconUser,
 } from "@tabler/icons-react";
+import {
+  SITE_CATALOG,
+  type SiteCatalogEntry,
+  type SiteRouteSection,
+} from "@/components/site/site-catalog-data";
 
-export const primaryNavigation = [
-  { to: "/", icon: IconSparkles, label: "Home" },
-  { to: "/overview", icon: IconHome, label: "Overview" },
-  { to: "/ui-preview", icon: IconRuler2, label: "UI Preview" },
-] as const;
+export type NavIconComponent = ComponentType<{ className?: string }>;
 
-export const docsNavigation = [
-  { to: "/docs/introduction", icon: IconBook2, label: "Introduction" },
-  { to: "/docs/installation", icon: IconDownload, label: "Installation" },
-  { to: "/docs/theming", icon: IconPalette, label: "Theming" },
-  { to: "/docs/transitions", icon: IconSparkles, label: "Transitions" },
-  { to: "/docs/cli", icon: IconTerminal2, label: "CLI" },
-  { to: "/docs/typeset", icon: IconTypography, label: "Typeset" },
-  { to: "/docs/form", icon: IconForms, label: "Form" },
-  { to: "/docs/changelog", icon: IconHistory, label: "Changelog" },
-] as const;
+export interface SiteNavigationItem {
+  readonly to: string;
+  readonly label: string;
+  readonly icon: NavIconComponent;
+  readonly section: SiteRouteSection;
+}
 
-export const layoutNavigation = [
-  { to: "/components/box", icon: IconSquare, label: "Box" },
-  { to: "/components/center", icon: IconFocus2, label: "Center" },
-  { to: "/components/container", icon: IconBox, label: "Container" },
-  { to: "/components/flex", icon: IconLayoutColumns, label: "Flex" },
-  { to: "/components/grid", icon: IconTable, label: "Grid" },
-  { to: "/components/stack", icon: IconLayoutList, label: "Stack" },
-  {
-    to: "/components/scroll-area",
-    icon: IconChevronDown,
-    label: "Scroll Area",
-  },
-  {
-    to: "/components/layout-utilities",
-    icon: IconBoxMultiple,
-    label: "Utilities",
-  },
-] as const;
+const ROUTE_ICONS = {
+  "/": IconSparkles,
+  "/overview": IconHome,
+  "/ui-preview": IconRuler2,
+  "/docs/introduction": IconBook2,
+  "/docs/installation": IconDownload,
+  "/docs/theming": IconPalette,
+  "/docs/transitions": IconSparkles,
+  "/docs/cli": IconTerminal2,
+  "/docs/typeset": IconTypography,
+  "/docs/form": IconForms,
+  "/docs/changelog": IconHistory,
+  "/components/box": IconSquare,
+  "/components/center": IconFocus2,
+  "/components/container": IconBox,
+  "/components/flex": IconLayoutColumns,
+  "/components/grid": IconTable,
+  "/components/spacer": IconSpace,
+  "/components/stack": IconLayoutList,
+  "/components/scroll-area": IconChevronDown,
+  "/components/layout-utilities": IconBoxMultiple,
+  "/components/accordion": IconList,
+  "/components/alert": IconAlertTriangle,
+  "/components/alert-dialog": IconAlertCircle,
+  "/components/announcement-bar": IconSpeakerphone,
+  "/components/aspect-ratio": IconRectangle,
+  "/components/avatar": IconUser,
+  "/components/badge": IconBadge,
+  "/components/button": IconClick,
+  "/components/button-group": IconLayoutColumns,
+  "/components/breadcrumb": IconNavigation,
+  "/components/calendar": IconCalendar,
+  "/components/card": IconLayoutCards,
+  "/components/camera": IconCamera,
+  "/components/carousel": IconLayoutBoardSplit,
+  "/components/checkbox": IconSquareCheck,
+  "/components/collapsible": IconChevronLeft,
+  "/components/code-block": IconCode,
+  "/components/color-usage": IconPalette,
+  "/components/color-picker": IconColorPicker,
+  "/components/command": IconMenu,
+  "/components/context-menu": IconMenu2,
+  "/components/data-table": IconLayoutList,
+  "/components/date-picker": IconCalendar,
+  "/components/dialog": IconBox,
+  "/components/drawer": IconLayoutSidebar,
+  "/components/dropdown-menu": IconMenu2,
+  "/components/empty": IconInbox,
+  "/components/field": IconInputCheck,
+  "/components/file-upload": IconUpload,
+  "/components/hover-card": IconPointer,
+  "/components/image": IconPhoto,
+  "/components/input": IconForms,
+  "/components/input-group": IconLayoutList,
+  "/components/kanban": IconLayoutKanban,
+  "/components/kbd": IconKeyboard,
+  "/components/label": IconTag,
+  "/components/menubar": IconMenu,
+  "/components/modal": IconBox,
+  "/components/navigation-menu": IconNavigation,
+  "/components/pagination": IconNumbers,
+  "/components/popover": IconMessageCircle,
+  "/components/progress": IconLoader,
+  "/components/progress-indicator": IconNumbers,
+  "/components/radio-group": IconCircleDot,
+  "/components/resizable": IconLayoutBoardSplit,
+  "/components/route-loading": IconRoute,
+  "/components/route-transition": IconRoute,
+  "/components/select": IconSelector,
+  "/components/separator": IconSeparator,
+  "/components/sheet": IconLayoutSidebar,
+  "/components/skeleton": IconBoxMultiple,
+  "/components/slider": IconAdjustmentsHorizontal,
+  "/components/sidebar": IconLayoutSidebar,
+  "/components/spinner": IconLoader2,
+  "/components/split-view": IconLayoutColumns,
+  "/components/spotlight": IconMagnet,
+  "/components/stepper": IconClipboardList,
+  "/components/stats-card": IconChartBar,
+  "/components/switch": IconToggleLeft,
+  "/components/table": IconTable,
+  "/components/tabs": IconFolder,
+  "/components/textarea": IconTextCaption,
+  "/components/theme-provider": IconPalette,
+  "/components/timeline": IconTimeline,
+  "/components/time-picker": IconClock,
+  "/components/toast": IconBell,
+  "/components/toggle": IconToggleLeft,
+  "/components/toggle-group": IconToggleRight,
+  "/components/tooltip": IconTooltip,
+  "/components/tree-view": IconBinaryTree2,
+  "/components/typography": IconTypography,
+  "/components/video-player": IconPlayerPlay,
+} satisfies Record<string, NavIconComponent>;
 
-export const componentsNavigation = [
-  { to: "/components/accordion", icon: IconList, label: "Accordion" },
-  { to: "/components/alert", icon: IconAlertTriangle, label: "Alert" },
-  {
-    to: "/components/alert-dialog",
-    icon: IconAlertCircle,
-    label: "Alert Dialog",
-  },
-  {
-    to: "/components/announcement-bar",
-    icon: IconSpeakerphone,
-    label: "Announcement Bar",
-  },
-  {
-    to: "/components/aspect-ratio",
-    icon: IconRectangle,
-    label: "Aspect Ratio",
-  },
-  { to: "/components/avatar", icon: IconUser, label: "Avatar" },
-  { to: "/components/badge", icon: IconBadge, label: "Badge" },
-  { to: "/components/button", icon: IconClick, label: "Button" },
-  {
-    to: "/components/button-group",
-    icon: IconLayoutColumns,
-    label: "Button Group",
-  },
-  { to: "/components/breadcrumb", icon: IconNavigation, label: "Breadcrumb" },
-  { to: "/components/calendar", icon: IconCalendar, label: "Calendar" },
-  { to: "/components/card", icon: IconLayoutCards, label: "Card" },
-  { to: "/components/camera", icon: IconCamera, label: "Camera" },
-  { to: "/components/carousel", icon: IconLayoutBoardSplit, label: "Carousel" },
-  { to: "/components/checkbox", icon: IconSquareCheck, label: "Checkbox" },
-  {
-    to: "/components/collapsible",
-    icon: IconChevronLeft,
-    label: "Collapsible",
-  },
-  { to: "/components/code-block", icon: IconCode, label: "Code Block" },
-  { to: "/components/color-usage", icon: IconPalette, label: "Color System" },
-  {
-    to: "/components/color-picker",
-    icon: IconColorPicker,
-    label: "Color Picker",
-  },
-  { to: "/components/command", icon: IconMenu, label: "Command" },
-  { to: "/components/context-menu", icon: IconMenu2, label: "Context Menu" },
-  { to: "/components/data-table", icon: IconLayoutList, label: "Data Table" },
-  { to: "/components/date-picker", icon: IconCalendar, label: "Date Picker" },
-  { to: "/components/dialog", icon: IconBox, label: "Dialog" },
-  { to: "/components/drawer", icon: IconLayoutSidebar, label: "Drawer" },
-  { to: "/components/dropdown-menu", icon: IconMenu2, label: "Dropdown Menu" },
-  { to: "/components/empty", icon: IconInbox, label: "Empty" },
-  { to: "/components/field", icon: IconInputCheck, label: "Field" },
-  { to: "/components/file-upload", icon: IconUpload, label: "File Upload" },
-  { to: "/components/hover-card", icon: IconPointer, label: "Hover Card" },
-  { to: "/components/image", icon: IconPhoto, label: "Image" },
-  { to: "/components/input", icon: IconForms, label: "Input" },
-  { to: "/components/input-group", icon: IconLayoutList, label: "Input Group" },
-  { to: "/components/kanban", icon: IconLayoutKanban, label: "Kanban" },
-  { to: "/components/kbd", icon: IconKeyboard, label: "Kbd" },
-  { to: "/components/label", icon: IconTag, label: "Label" },
-  { to: "/components/menubar", icon: IconMenu, label: "Menubar" },
-  { to: "/components/modal", icon: IconBox, label: "Modal" },
-  {
-    to: "/components/navigation-menu",
-    icon: IconNavigation,
-    label: "Navigation Menu",
-  },
-  { to: "/components/pagination", icon: IconNumbers, label: "Pagination" },
-  { to: "/components/popover", icon: IconMessageCircle, label: "Popover" },
-  { to: "/components/progress", icon: IconLoader, label: "Progress" },
-  {
-    to: "/components/progress-indicator",
-    icon: IconNumbers,
-    label: "Progress Indicator",
-  },
-  { to: "/components/radio-group", icon: IconCircleDot, label: "Radio Group" },
-  {
-    to: "/components/resizable",
-    icon: IconLayoutBoardSplit,
-    label: "Resizable",
-  },
-  {
-    to: "/components/route-loading",
-    icon: IconRoute,
-    label: "Route Loading",
-  },
-  {
-    to: "/components/route-transition",
-    icon: IconRoute,
-    label: "Route Transition",
-  },
-  { to: "/components/select", icon: IconSelector, label: "Select" },
-  { to: "/components/separator", icon: IconSeparator, label: "Separator" },
-  { to: "/components/sheet", icon: IconLayoutSidebar, label: "Sheet" },
-  { to: "/components/skeleton", icon: IconBoxMultiple, label: "Skeleton" },
-  {
-    to: "/components/slider",
-    icon: IconAdjustmentsHorizontal,
-    label: "Slider",
-  },
-  { to: "/components/sidebar", icon: IconLayoutSidebar, label: "Sidebar" },
-  { to: "/components/spinner", icon: IconLoader2, label: "Spinner" },
-  {
-    to: "/components/split-view",
-    icon: IconLayoutColumns,
-    label: "Split View",
-  },
-  { to: "/components/spacer", icon: IconSpace, label: "Spacer" },
-  { to: "/components/spotlight", icon: IconMagnet, label: "Spotlight" },
-  { to: "/components/stepper", icon: IconClipboardList, label: "Stepper" },
-  { to: "/components/stats-card", icon: IconChartBar, label: "Stats Card" },
-  { to: "/components/switch", icon: IconToggleLeft, label: "Switch" },
-  { to: "/components/table", icon: IconTable, label: "Table" },
-  { to: "/components/tabs", icon: IconFolder, label: "Tabs" },
-  { to: "/components/textarea", icon: IconTextCaption, label: "Textarea" },
-  {
-    to: "/components/theme-provider",
-    icon: IconPalette,
-    label: "Theme Provider",
-  },
-  { to: "/components/timeline", icon: IconTimeline, label: "Timeline" },
-  { to: "/components/time-picker", icon: IconClock, label: "Time Picker" },
-  { to: "/components/toast", icon: IconBell, label: "Toast" },
-  { to: "/components/toggle", icon: IconToggleLeft, label: "Toggle" },
-  {
-    to: "/components/toggle-group",
-    icon: IconToggleRight,
-    label: "Toggle Group",
-  },
-  { to: "/components/tooltip", icon: IconTooltip, label: "Tooltip" },
-  { to: "/components/tree-view", icon: IconBinaryTree2, label: "Tree View" },
-  { to: "/components/typography", icon: IconTypography, label: "Typography" },
-  {
-    to: "/components/video-player",
-    icon: IconPlayerPlay,
-    label: "Video Player",
-  },
-] as const;
+function iconForRoute(to: string): NavIconComponent {
+  if (Object.hasOwn(ROUTE_ICONS, to)) {
+    // SAFETY: Object.hasOwn above guarantees `to` is a key of ROUTE_ICONS.
+    return ROUTE_ICONS[to as keyof typeof ROUTE_ICONS];
+  }
+
+  return IconBox;
+}
+
+function toNavigationItems(
+  section: SiteRouteSection,
+): readonly SiteNavigationItem[] {
+  return SITE_CATALOG.flatMap((entry: SiteCatalogEntry) =>
+    entry.section === section
+      ? [
+          {
+            to: entry.to,
+            label: entry.label,
+            icon: iconForRoute(entry.to),
+            section: entry.section,
+          },
+        ]
+      : [],
+  );
+}
+
+export const primaryNavigation = toNavigationItems("primary");
+
+export const docsNavigation = toNavigationItems("docs");
+
+export const layoutNavigation = toNavigationItems("layout");
+
+export const componentsNavigation = toNavigationItems("components");
