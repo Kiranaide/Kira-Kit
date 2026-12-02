@@ -1114,10 +1114,13 @@
       "name": "route-loading",
       "type": "registry:ui",
       "title": "Route Loading",
-      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations. Pairs kiraBootScreen() / getBootScreenParts() with createRouteLoading, RouteLoadingScreen, RouteLoadingOverlay, and RouteLoadingStatus.",
+      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteNavigationShell, bindNavigationLifecycle router seam, RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations.",
       "categories": ["navigation", "feedback"],
       "dependencies": ["class-variance-authority", "cn"],
-      "registryDependencies": ["@kira-kit/vite-boot-screen"],
+      "registryDependencies": [
+        "@kira-kit/route-transition",
+        "@kira-kit/vite-boot-screen"
+      ],
       "files": [
         {
           "path": "route-loading.tsx",

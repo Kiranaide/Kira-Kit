@@ -446,7 +446,7 @@ export default function RouteTransitionPage() {
       <PageHeader
         title="Route Transition"
         description="Route-change motion utilities: a keyed entrance fade, a 2px top navigation progress bar, and a reduced-motion-aware View Transitions helper. Composite-only, interruptible, and quiet enough for everyday navigation."
-        version="v2.0.1"
+        version="v2.1.0"
       />
 
       <FeatureGrid
@@ -606,7 +606,7 @@ const routeTransitionPageAPIReferenceSections = [
         type: "React.Key",
         default: "-",
         description:
-          "Change it (e.g. to the router pathname) to remount the wrapper and replay the entrance. Stable keys across search/hash changes avoid flashes.",
+          'Change it (e.g. to the router pathname) to remount the wrapper and replay the entrance. Ignored when variant="none" so native View Transitions never remount children.',
       },
       {
         prop: "variant",
@@ -629,9 +629,16 @@ const routeTransitionPageAPIReferenceSections = [
       {
         prop: "active",
         type: "boolean",
+        default: "false",
+        description:
+          "Uncontrolled mode: whether a navigation is in flight. Shows after a 120ms grace period, trickles via CSS scaleX, then completes and fades out over 320ms. Ignored when phase is provided.",
+      },
+      {
+        prop: "phase",
+        type: '"idle" | "loading" | "finishing"',
         default: "-",
         description:
-          "Whether a navigation is in flight. Shows after a 120ms grace period, trickles via CSS scaleX, then completes to full width and fades out over ~320ms.",
+          "Controlled lifecycle phase driven by createRouteLoading().getProgressPhase() so the hairline shares one timeline with slow-load escalation.",
       },
       {
         prop: "className",
@@ -690,6 +697,25 @@ const routeTransitionPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const routeTransitionPageChangelogEntries = [
+  {
+    version: "2.1.0",
+    date: "02 December 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Controlled NavigationProgress phase prop",
+        description:
+          "Added optional phase ('idle' | 'loading' | 'finishing') to NavigationProgress so RouteNavigationShell can drive the 120ms hairline and 320ms finish animation from one unified controller.",
+      },
+      {
+        type: "fixed",
+        title:
+          "Avoid subtree remounts when variant='none' and bake in reduced motion",
+        description:
+          "RouteTransition now omits key={transitionKey} when variant='none' so native View Transitions never remount <Outlet />, and NavigationProgress ships built-in motion-reduce styling.",
+      },
+    ],
+  },
   {
     version: "2.0.1",
     date: "26 November 2026",

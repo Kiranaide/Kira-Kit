@@ -5,6 +5,10 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
 import {
+  NavigationProgress,
+  type NavigationProgressPhase,
+} from "@/components/ui/route-transition";
+import {
   dismissBootScreen,
   type BootScreenVariant,
 } from "@/lib/vite-boot-screen";
@@ -30,11 +34,15 @@ export interface RouteLoadingCycle {
 }
 
 export interface RouteLoadingOptions {
-  /** Delay in milliseconds before entering the loading phase. */
+  /** Delay in milliseconds before escalating to the slow-load surface. Defaults to 3000. */
   delayMs?: number;
-  /** Minimum time in milliseconds the status stays visible once revealed. */
+  /** Minimum time in milliseconds the slow-load status stays visible once revealed. Defaults to 250. */
   minimumVisibleMs?: number;
-  /** Optional observer called whenever the phase changes. */
+  /** Delay in milliseconds before showing the top hairline progress bar. Defaults to 120. */
+  progressDelayMs?: number;
+  /** Duration in milliseconds of the hairline bar's completion transition. Defaults to 320. */
+  progressFinishMs?: number;
+  /** Optional observer called whenever the slow-load phase changes. */
   onPhaseChange?: (phase: RouteLoadingPhase) => void;
 }
 
@@ -49,10 +57,12 @@ export interface RouteLoadingController {
   finish: () => void;
   /** Abort any pending timer or active phase immediately and return to idle. */
   cancel: () => void;
-  /** Subscribe to phase or announcement changes for React.useSyncExternalStore. */
+  /** Subscribe to phase, progress-bar, or announcement changes for React.useSyncExternalStore. */
   subscribe: (listener: () => void) => () => void;
-  /** Read the current phase snapshot. */
+  /** Read the current slow-load phase snapshot. */
   getSnapshot: () => RouteLoadingPhase;
+  /** Read the current hairline progress-bar phase ("idle" | "loading" | "finishing"). */
+  getProgressPhase: () => NavigationProgressPhase;
   /**
    * Read the current announcement. Notified through `subscribe` alongside the
    * phase, so a live region can outlive the visual and still speak.
@@ -67,6 +77,8 @@ export interface RouteLoadingController {
 
 const DEFAULT_DELAY_MS = 3000;
 const DEFAULT_MINIMUM_VISIBLE_MS = 250;
+const DEFAULT_PROGRESS_DELAY_MS = 120;
+const DEFAULT_PROGRESS_FINISH_MS = 320;
 const DEFAULT_LOADING_LABEL = "Loading page";
 const DEFAULT_SETTLING_LABEL = "Page ready";
 
@@ -81,8 +93,10 @@ function normalizeDuration(
 
 interface RouteLoadingState {
   phase: RouteLoadingPhase;
+  progressPhase: NavigationProgressPhase;
   announcement: RouteLoadingAnnouncement;
   timer: ReturnType<typeof setTimeout> | null;
+  progressTimer: ReturnType<typeof setTimeout> | null;
   startedAt: number | null;
   revealedAt: number | null;
   epoch: number;
@@ -91,27 +105,40 @@ interface RouteLoadingState {
 }
 
 function clearPendingTimer(state: RouteLoadingState) {
-  if (state.timer === null) return;
-  globalThis.clearTimeout(state.timer);
-  state.timer = null;
+  if (state.timer !== null) {
+    globalThis.clearTimeout(state.timer);
+    state.timer = null;
+  }
+
+  if (state.progressTimer !== null) {
+    globalThis.clearTimeout(state.progressTimer);
+    state.progressTimer = null;
+  }
 }
 
 /**
- * Applies the phase and the announcement together and notifies subscribers
- * once, only when either actually changed. Announcement-only updates are real
- * updates: clearing a leftover "ready" leaves the phase idle, and skipping that
- * notification is what left a stale "Page ready" in the live region.
+ * Applies the slow-load phase, hairline progress phase, and announcement
+ * together and notifies subscribers once when any snapshot value changed.
  */
 function commit(
   state: RouteLoadingState,
   next: RouteLoadingPhase,
   announcement: RouteLoadingAnnouncement,
+  progressPhase: NavigationProgressPhase = state.progressPhase,
 ) {
   const phaseChanged = state.phase !== next;
+  const progressChanged = state.progressPhase !== progressPhase;
 
-  if (!phaseChanged && state.announcement === announcement) return;
+  if (
+    !phaseChanged &&
+    !progressChanged &&
+    state.announcement === announcement
+  ) {
+    return;
+  }
 
   state.phase = next;
+  state.progressPhase = progressPhase;
   state.announcement = announcement;
 
   // One clock per episode: it opens on the first `start()` and closes only
@@ -145,10 +172,61 @@ interface RouteLoadingControls {
   cancel: () => void;
 }
 
+interface CycleTimings {
+  delayMs: number;
+  minimumVisibleMs: number;
+  progressDelayMs: number;
+  progressFinishMs: number;
+}
+
+function armProgressTimer(
+  state: RouteLoadingState,
+  token: number,
+  timings: CycleTimings,
+): void {
+  if (timings.progressDelayMs >= timings.delayMs) return;
+
+  if (timings.progressDelayMs === 0) {
+    commit(state, "idle", null, "loading");
+
+    return;
+  }
+
+  state.progressTimer = globalThis.setTimeout(() => {
+    if (token !== state.epoch || state.phase !== "idle") return;
+    state.progressTimer = null;
+    commit(state, "idle", state.announcement, "loading");
+  }, timings.progressDelayMs);
+}
+
+function finishProgressHairline(
+  state: RouteLoadingState,
+  token: number,
+  finishMs: number,
+): void {
+  if (state.progressPhase !== "loading") {
+    commit(state, "idle", state.announcement, "idle");
+
+    return;
+  }
+
+  if (finishMs === 0) {
+    commit(state, "idle", state.announcement, "idle");
+
+    return;
+  }
+
+  commit(state, "idle", state.announcement, "finishing");
+  state.progressTimer = globalThis.setTimeout(() => {
+    if (token !== state.epoch) return;
+    state.progressTimer = null;
+    commit(state, "idle", state.announcement, "idle");
+  }, finishMs);
+}
+
 function createCycleControls(
   state: RouteLoadingState,
-  delayMs: number,
-  minimumVisibleMs: number,
+  timings: CycleTimings,
 ): RouteLoadingControls {
   /** Epoch-guarded pair: a stale cycle can no longer end its successor. */
   const cycleHandle = (token: number): RouteLoadingCycle => ({
@@ -166,29 +244,32 @@ function createCycleControls(
     clearPendingTimer(state);
 
     // A superseded or redirected navigation continues the visible cycle.
-    // Dropping to idle and re-arming the threshold is what made the surface
-    // flash off and back on once per redirect.
-    if (state.phase !== "idle" || delayMs === 0) {
+    if (state.phase !== "idle" || timings.delayMs === 0) {
       state.startedAt ??= performance.now();
       state.revealedAt ??= state.startedAt;
-      commit(state, "loading", "loading");
+      commit(state, "loading", "loading", "idle");
 
       return cycleHandle(token);
     }
 
-    // A new episode is not ready yet: drop the previous "ready" so the live
-    // region stops claiming the last page loaded while this one is in flight.
-    commit(state, "idle", null);
+    const nextProgress = state.progressPhase === "loading" ? "loading" : "idle";
+
+    commit(state, "idle", null, nextProgress);
 
     state.startedAt = performance.now();
     state.revealedAt = null;
+
+    if (nextProgress === "idle") {
+      armProgressTimer(state, token, timings);
+    }
 
     state.timer = globalThis.setTimeout(() => {
       if (token !== state.epoch) return;
       state.timer = null;
       state.revealedAt = performance.now();
-      commit(state, "loading", "loading");
-    }, delayMs);
+      // Handoff from 2px hairline to full slow-load surface.
+      commit(state, "loading", "loading", "idle");
+    }, timings.delayMs);
 
     return cycleHandle(token);
   };
@@ -201,21 +282,22 @@ function createCycleControls(
     clearPendingTimer(state);
 
     if (state.phase === "idle") {
-      // Nothing was revealed, so there is no visual to end and no announcement
-      // to change: the page is already ready.
       state.startedAt = null;
       state.revealedAt = null;
+      finishProgressHairline(state, token, timings.progressFinishMs);
 
       return;
     }
 
-    const remaining = remainingVisibleMs(state.revealedAt, minimumVisibleMs);
+    const remaining = remainingVisibleMs(
+      state.revealedAt,
+      timings.minimumVisibleMs,
+    );
+
     state.revealedAt = null;
 
-    // The minimum reveal only decides whether a settling pass is still owed;
-    // "ready" is announced either way.
     if (remaining <= 0) {
-      commit(state, "idle", "ready");
+      commit(state, "idle", "ready", "idle");
 
       return;
     }
@@ -223,18 +305,15 @@ function createCycleControls(
     state.timer = globalThis.setTimeout(() => {
       if (token !== state.epoch) return;
       state.timer = null;
-      commit(state, "idle", "ready");
+      commit(state, "idle", "ready", "idle");
     }, remaining);
-    commit(state, "settling", "ready");
+    commit(state, "settling", "ready", "idle");
   };
 
   const cancel = () => {
     state.epoch += 1;
     clearPendingTimer(state);
-    // Silence, not "ready": a cancelled or failed navigation must not claim the
-    // page loaded. Committed even when the phase is already idle, because the
-    // announcement change is exactly what the live region has to hear.
-    commit(state, "idle", null);
+    commit(state, "idle", null, "idle");
   };
 
   return { start, finish, cancel };
@@ -243,17 +322,28 @@ function createCycleControls(
 function createRouteLoading(
   options?: RouteLoadingOptions,
 ): RouteLoadingController {
-  const delayMs = normalizeDuration(options?.delayMs, DEFAULT_DELAY_MS);
-
-  const minimumVisibleMs = normalizeDuration(
-    options?.minimumVisibleMs,
-    DEFAULT_MINIMUM_VISIBLE_MS,
-  );
+  const timings: CycleTimings = {
+    delayMs: normalizeDuration(options?.delayMs, DEFAULT_DELAY_MS),
+    minimumVisibleMs: normalizeDuration(
+      options?.minimumVisibleMs,
+      DEFAULT_MINIMUM_VISIBLE_MS,
+    ),
+    progressDelayMs: normalizeDuration(
+      options?.progressDelayMs,
+      DEFAULT_PROGRESS_DELAY_MS,
+    ),
+    progressFinishMs: normalizeDuration(
+      options?.progressFinishMs,
+      DEFAULT_PROGRESS_FINISH_MS,
+    ),
+  };
 
   const state: RouteLoadingState = {
     phase: "idle",
+    progressPhase: "idle",
     announcement: null,
     timer: null,
+    progressTimer: null,
     startedAt: null,
     revealedAt: null,
     epoch: 0,
@@ -261,11 +351,7 @@ function createRouteLoading(
     onPhaseChange: options?.onPhaseChange,
   };
 
-  const { start, finish, cancel } = createCycleControls(
-    state,
-    delayMs,
-    minimumVisibleMs,
-  );
+  const { start, finish, cancel } = createCycleControls(state, timings);
 
   const subscribe = (listener: () => void) => {
     state.listeners.add(listener);
@@ -276,6 +362,8 @@ function createRouteLoading(
   };
 
   const getSnapshot = (): RouteLoadingPhase => state.phase;
+
+  const getProgressPhase = (): NavigationProgressPhase => state.progressPhase;
 
   const getAnnouncement = (): RouteLoadingAnnouncement => state.announcement;
 
@@ -293,9 +381,92 @@ function createRouteLoading(
     cancel,
     subscribe,
     getSnapshot,
+    getProgressPhase,
     getAnnouncement,
     getElapsedMs,
   };
+}
+
+export interface NavigationLocationLike {
+  readonly pathname: string;
+  readonly searchStr?: string;
+  readonly search?: string;
+}
+
+export interface NavigationRouterBinding {
+  /** Subscribe to before-navigation events; return an unsubscribe callback. */
+  onBeforeNavigate: (
+    listener: (event: {
+      from?: NavigationLocationLike | null;
+      to: NavigationLocationLike;
+    }) => void,
+  ) => () => void;
+  /** Subscribe to navigation-settled events; return an unsubscribe callback. */
+  onNavigateSettled: (
+    listener: (event: { superseded?: boolean; unhealthy?: boolean }) => void,
+  ) => () => void;
+}
+
+function searchOf(loc: NavigationLocationLike): string {
+  return loc.searchStr ?? loc.search ?? "";
+}
+
+/**
+ * Router-agnostic lifecycle seam: binds any router's start/settled hooks to
+ * `RouteLoadingController`, filtering out cold boot, hash-only jumps,
+ * superseded redirects, and unhealthy 404/error commits.
+ */
+function bindNavigationLifecycle(
+  controller: RouteLoadingController,
+  binding: NavigationRouterBinding,
+): () => void {
+  const unsubBefore = binding.onBeforeNavigate(({ from, to }) => {
+    if (!from) return;
+
+    if (from.pathname === to.pathname && searchOf(from) === searchOf(to)) {
+      return;
+    }
+
+    controller.start();
+  });
+
+  const unsubSettled = binding.onNavigateSettled(
+    ({ superseded, unhealthy }) => {
+      if (superseded) return;
+
+      if (unhealthy) {
+        controller.cancel();
+
+        return;
+      }
+
+      controller.finish();
+    },
+  );
+
+  return () => {
+    unsubBefore();
+    unsubSettled();
+  };
+}
+
+/**
+ * Read-only View Transition predicate: returns true only for real path changes
+ * when no slow-load surface is covering the screen and reduced motion is off.
+ */
+function shouldRunRouteViewTransition(
+  controller: RouteLoadingController,
+  context: {
+    fromLocation?: unknown;
+    pathChanged: boolean;
+    reducedMotion?: boolean;
+  },
+): boolean {
+  if (controller.getSnapshot() !== "idle") return false;
+
+  if (!context.fromLocation || !context.pathChanged) return false;
+
+  return !context.reducedMotion;
 }
 
 const routeLoadingStatusVariants = cva(
@@ -884,13 +1055,221 @@ function RouteLoadingScreen({
   );
 }
 
+export interface RouteNavigationShellProps {
+  /** Unified navigation lifecycle controller created by `createRouteLoading()`. */
+  controller: RouteLoadingController;
+  children: React.ReactNode;
+  /** Monogram shown in the slow-load screen emblem. Defaults to `"K"`. */
+  mark?: string;
+  /** Heading shown on the slow-load screen. Defaults to `"Loading"`. */
+  title?: string;
+  /** Visual variant matching `kiraBootScreen()`. Defaults to `"branded"`. */
+  variant?: BootScreenVariant;
+  /** Subtitle and screen-reader announcement during slow loads. */
+  loadingLabel?: string;
+  /** Settling pill text and screen-reader completion announcement. */
+  settlingLabel?: string;
+  /** Show the 120ms-debounced 2px top progress bar. Defaults to `true`. */
+  showProgress?: boolean;
+  /** Extra classes for the top progress hairline. */
+  progressClassName?: string;
+}
+
+function useLastFocusedWithin(
+  contentRef: React.RefObject<HTMLElement | null>,
+): React.RefObject<HTMLElement | null> {
+  const lastFocusedRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    const node = contentRef.current;
+
+    if (node === null) return undefined;
+
+    const record = (event: FocusEvent) => {
+      if (event.target instanceof HTMLElement) {
+        lastFocusedRef.current = event.target;
+      }
+    };
+
+    node.addEventListener("focusin", record);
+
+    return () => node.removeEventListener("focusin", record);
+  }, [contentRef]);
+
+  return lastFocusedRef;
+}
+
+function useRestoreFocusWhenIdle(
+  busy: boolean,
+  lastFocusedRef: React.RefObject<HTMLElement | null>,
+): void {
+  React.useEffect(() => {
+    if (busy) return;
+
+    const target = lastFocusedRef.current;
+    lastFocusedRef.current = null;
+
+    if (target === null || !target.isConnected) return;
+
+    const current = document.activeElement;
+
+    if (current !== null && current !== document.body) return;
+
+    target.focus({ preventScroll: true });
+  }, [busy, lastFocusedRef]);
+}
+
+function getIdlePhase(): RouteLoadingPhase {
+  return "idle";
+}
+
+function getIdleProgress(): NavigationProgressPhase {
+  return "idle";
+}
+
+function getNullAnnouncement(): RouteLoadingAnnouncement {
+  return null;
+}
+
+function announcementCopy(
+  announcement: RouteLoadingAnnouncement,
+  loadingLabel: string,
+  settlingLabel: string,
+): string {
+  if (announcement === "loading") return loadingLabel;
+
+  if (announcement === "ready") return settlingLabel;
+
+  return "";
+}
+
+function RouteNavigationOverlays({
+  phase,
+  controller,
+  variant,
+  mark,
+  title,
+  loadingLabel,
+  settlingLabel,
+}: {
+  phase: RouteLoadingPhase;
+  controller: RouteLoadingController;
+  variant: BootScreenVariant;
+  mark: string;
+  title: string;
+  loadingLabel: string;
+  settlingLabel: string;
+}) {
+  if (phase === "loading") {
+    return (
+      <RouteLoadingScreen
+        phase={phase}
+        variant={variant}
+        mark={mark}
+        title={title}
+        subtitle={loadingLabel}
+        announce={false}
+      />
+    );
+  }
+
+  if (phase === "settling") {
+    return (
+      <RouteLoadingStatus
+        phase={phase}
+        label={loadingLabel}
+        settlingLabel={settlingLabel}
+        getElapsedMs={controller.getElapsedMs}
+        announce={false}
+      />
+    );
+  }
+
+  return null;
+}
+
+/**
+ * Unified client navigation shell: drives the 120ms hairline, 3s slow-load
+ * screen, settling pill, `inert` subtree lock, focus restoration, and polite
+ * live-region announcements from one `RouteLoadingController`.
+ */
+function RouteNavigationShell({
+  controller,
+  children,
+  mark = "K",
+  title = "Loading",
+  variant = "branded",
+  loadingLabel = "Loading page…",
+  settlingLabel = DEFAULT_SETTLING_LABEL,
+  showProgress = true,
+  progressClassName,
+}: RouteNavigationShellProps) {
+  const phase = React.useSyncExternalStore<RouteLoadingPhase>(
+    controller.subscribe,
+    controller.getSnapshot,
+    getIdlePhase,
+  );
+
+  const progressPhase = React.useSyncExternalStore<NavigationProgressPhase>(
+    controller.subscribe,
+    controller.getProgressPhase,
+    getIdleProgress,
+  );
+
+  const announcement = React.useSyncExternalStore<RouteLoadingAnnouncement>(
+    controller.subscribe,
+    controller.getAnnouncement,
+    getNullAnnouncement,
+  );
+
+  const contentRef = React.useRef<HTMLDivElement>(null);
+  const lastFocusedRef = useLastFocusedWithin(contentRef);
+  const busy = phase === "loading";
+
+  useRestoreFocusWhenIdle(busy, lastFocusedRef);
+
+  return (
+    <>
+      <div
+        ref={contentRef}
+        data-slot="route-content"
+        aria-busy={busy || undefined}
+        inert={busy}
+      >
+        {children}
+      </div>
+      {showProgress && (
+        <NavigationProgress
+          phase={progressPhase}
+          className={progressClassName}
+        />
+      )}
+      <output aria-live="polite" aria-atomic="true" className="sr-only">
+        {announcementCopy(announcement, loadingLabel, settlingLabel)}
+      </output>
+      <RouteNavigationOverlays
+        phase={phase}
+        controller={controller}
+        variant={variant}
+        mark={mark}
+        title={title}
+        loadingLabel={loadingLabel}
+        settlingLabel={settlingLabel}
+      />
+    </>
+  );
+}
+
 export {
+  bindNavigationLifecycle,
   createRouteLoading,
   dismissBootScreen,
   RouteLoadingOverlay,
   RouteLoadingScreen,
   RouteLoadingStatus,
+  RouteNavigationShell,
   routeLoadingOverlayVariants,
   routeLoadingScreenVariants,
   routeLoadingStatusVariants,
+  shouldRunRouteViewTransition,
 };

@@ -57,6 +57,7 @@ import {
   themeProviderRootCode,
   themeProviderUsageCode,
   toastChecklist,
+  toastOptimisticAddCommand,
   toastOptimisticCode,
   toastRootCode,
   toastUsageCode,
@@ -568,13 +569,16 @@ function ToastPanel({ cli }: { cli: string }) {
             number: 3,
             title: "Connect optimistic rollbacks (recommended)",
             description:
-              "Wrap your root with OptimisticFeedbackProvider so failed async commits on KiraButton, CheckboxCard, Switch, Toggle, and ToggleGroup surface automatically.",
+              "Install the optional use-optimistic-commit hook and wrap your root with OptimisticFeedbackProvider so failed async commits on KiraButton, CheckboxCard, Switch, Toggle, and ToggleGroup surface automatically.",
             children: (
-              <CodeBlock
-                code={toastOptimisticCode}
-                language="tsx"
-                showLineNumbers
-              />
+              <div className="flex flex-col gap-3">
+                <CliCommand command={toastOptimisticAddCommand} cli={cli} />
+                <CodeBlock
+                  code={toastOptimisticCode}
+                  language="tsx"
+                  showLineNumbers
+                />
+              </div>
             ),
           },
           {

@@ -13,6 +13,10 @@ import {
 } from "@/components/site/site-catalog-data";
 import { routeLoading } from "@/components/route/route-pending";
 import { RouteError } from "@/components/route/route-error";
+import {
+  bindNavigationLifecycle,
+  shouldRunRouteViewTransition,
+} from "@/components/ui/route-loading";
 import { prefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
 
@@ -83,64 +87,61 @@ export const router = createRouter({
   // before the commit, so finishing a cycle here would race the owner below.
   defaultViewTransition: supportsViewTransitionTypes() && {
     types: ({ fromLocation, pathChanged }) =>
-      routeLoading.getSnapshot() === "idle" &&
-      Boolean(fromLocation) &&
-      pathChanged &&
-      !prefersReducedMotion()
+      shouldRunRouteViewTransition(routeLoading, {
+        fromLocation,
+        pathChanged,
+        reducedMotion: prefersReducedMotion(),
+      })
         ? ["route-change"]
         : false,
   },
 });
 
-/**
- * The one route-loading lifecycle. A real location change opens a cycle; the
- * navigation that commits closes it — `finish` on success, `cancel` on
- * unhealthy matches, so a failure never announces "page ready".
- */
-router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
-  // Cold boot has no prior resolved location and preloads never commit one, so
-  // only a real location swap can open a cycle.
-  if (!fromLocation) return;
-
-  // Compare path and search rather than href: a hash-only jump is scroll work
-  // that loads nothing, while a search-only change (`?audit=1`) still fetches.
-  if (
-    fromLocation.pathname === toLocation.pathname &&
-    fromLocation.searchStr === toLocation.searchStr
-  ) {
-    return;
-  }
-
-  routeLoading.start();
-});
-
-router.subscribe("onResolved", ({ toLocation }) => {
-  const state = router.state;
-
-  // Superseded (newer load in flight, or redirected): the cycle belongs to
-  // whichever navigation commits.
-  if (state.isLoading || toLocation.href !== state.location.href) return;
-
-  // A 404 is not a load success. `notFound` covers a thrown `notFound()`; the
-  // `_notFound` match flag is how this version marks a global (unmatched) 404.
-  const unhealthy = state.matches.some(
+function hasUnhealthyMatch(
+  matches: ReadonlyArray<{
+    status?: string;
+    _notFound?: boolean;
+  }>,
+): boolean {
+  return matches.some(
     (match) =>
       match.status === "error" ||
       match.status === "notFound" ||
       match._notFound === true,
   );
+}
 
-  if (typeof document !== "undefined") {
-    applyDocumentMeta(document, toLocation.pathname, !unhealthy);
-  }
+bindNavigationLifecycle(routeLoading, {
+  onBeforeNavigate: (listener) =>
+    router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+      listener({
+        from: fromLocation
+          ? {
+              pathname: fromLocation.pathname,
+              searchStr: fromLocation.searchStr,
+            }
+          : null,
+        to: {
+          pathname: toLocation.pathname,
+          searchStr: toLocation.searchStr,
+        },
+      });
+    }),
+  onNavigateSettled: (listener) =>
+    router.subscribe("onResolved", ({ toLocation }) => {
+      const state = router.state;
 
-  if (unhealthy) {
-    routeLoading.cancel();
+      const superseded =
+        state.isLoading || toLocation.href !== state.location.href;
 
-    return;
-  }
+      const unhealthy = hasUnhealthyMatch(state.matches);
 
-  routeLoading.finish();
+      listener({ superseded, unhealthy });
+
+      if (!superseded && typeof document !== "undefined") {
+        applyDocumentMeta(document, toLocation.pathname, !unhealthy);
+      }
+    }),
 });
 
 // Type declaration for router

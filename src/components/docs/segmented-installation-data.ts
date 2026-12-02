@@ -27,15 +27,45 @@ export const routeTransitionRouters = [
 
 export type RouteTransitionRouter = (typeof routeTransitionRouters)[number];
 
+export function formatAddCommand(items: readonly string[]): string {
+  return `{runner} kira-kit add ${items.join(" ")}`;
+}
+
 export interface ModuleSegmentMeta {
   id: ModuleSegment;
   label: string;
   shortLabel: string;
   tagline: string;
+  /** Registry items installed by this segment's command. */
+  items: readonly string[];
   command: string;
   depsLabel: string;
   scope: string;
 }
+
+const SEGMENT_ITEMS: Record<ModuleSegment, readonly string[]> = {
+  "theme-provider": ["theme-provider"],
+  tooltip: ["tooltip"],
+  sidebar: ["sidebar"],
+  toast: ["toast"],
+  "route-transition": ["route-transition", "view-transition"],
+  "route-loading": ["route-loading"],
+  "full-stack": [
+    "theme-provider",
+    "tooltip",
+    "sidebar",
+    "toast",
+    "use-optimistic-commit",
+    "route-transition",
+    "route-loading",
+  ],
+};
+
+export const TOAST_OPTIMISTIC_EXTRA_ITEMS = ["use-optimistic-commit"] as const;
+
+export const toastOptimisticAddCommand = formatAddCommand(
+  TOAST_OPTIMISTIC_EXTRA_ITEMS,
+);
 
 export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
   "theme-provider": {
@@ -44,7 +74,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Theme",
     tagline:
       "SSR-safe light, dark, and system theme context with live OS tracking, controlled cookie support, pre-paint bootstrap script, and ThemeToggle.",
-    command: "{runner} kira-kit add theme-provider",
+    items: SEGMENT_ITEMS["theme-provider"],
+    command: formatAddCommand(SEGMENT_ITEMS["theme-provider"]),
     depsLabel: "1 UI dep · button",
     scope: "App root",
   },
@@ -54,7 +85,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Tooltip",
     tagline:
       "Root Base UI Tooltip.Provider that coordinates delay grouping, 400ms skip windows, keyboard shortcut keycaps, and shared toolbar tooltips across the app.",
-    command: "{runner} kira-kit add tooltip",
+    items: SEGMENT_ITEMS.tooltip,
+    command: formatAddCommand(SEGMENT_ITEMS.tooltip),
     depsLabel: "Base UI Tooltip · 0 UI deps",
     scope: "App root",
   },
@@ -64,7 +96,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Sidebar",
     tagline:
       "Responsive navigation shell with collapsible icon rail, mobile Base UI drawer, keyboard shortcut, and a router-agnostic adapter seam.",
-    command: "{runner} kira-kit add sidebar",
+    items: SEGMENT_ITEMS.sidebar,
+    command: formatAddCommand(SEGMENT_ITEMS.sidebar),
     depsLabel: "Zero router lock-in",
     scope: "App shell",
   },
@@ -74,7 +107,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Toast",
     tagline:
       "Base UI stacked and trigger-anchored notifications with swipe-to-dismiss, promise tracking, and optional optimistic-commit error wiring.",
-    command: "{runner} kira-kit add toast",
+    items: SEGMENT_ITEMS.toast,
+    command: formatAddCommand(SEGMENT_ITEMS.toast),
     depsLabel: "Base UI Toast · 0 Sonner",
     scope: "App root",
   },
@@ -84,7 +118,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Routes",
     tagline:
       "Composite-only route entrances, a 120ms-debounced 2px navigation progress bar, and a reduced-motion-aware View Transitions helper.",
-    command: "{runner} kira-kit add route-transition",
+    items: SEGMENT_ITEMS["route-transition"],
+    command: formatAddCommand(SEGMENT_ITEMS["route-transition"]),
     depsLabel: "Zero router lock-in",
     scope: "App shell",
   },
@@ -93,8 +128,9 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     label: "Route Loading",
     shortLabel: "Loading",
     tagline:
-      "Framework-agnostic Vite cold-boot plugin plus delayed slow-navigation overlay, progress hairline, and polite status announcements.",
-    command: "{runner} kira-kit add route-loading",
+      "Framework-agnostic Vite cold-boot plugin plus unified RouteNavigationShell, router adapter seam, progress hairline, and polite status announcements.",
+    items: SEGMENT_ITEMS["route-loading"],
+    command: formatAddCommand(SEGMENT_ITEMS["route-loading"]),
     depsLabel: "Vite plugin + UI · 0 router lock-in",
     scope: "Vite + App shell",
   },
@@ -103,9 +139,9 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     label: "Full Stack",
     shortLabel: "Stack",
     tagline:
-      "Compose theme, tooltips, toast, sidebar, route transitions, and slow-navigation feedback in one app shell.",
-    command:
-      "{runner} kira-kit add theme-provider tooltip sidebar toast route-transition route-loading",
+      "Compose theme, tooltips, toast, optimistic feedback, sidebar, route transitions, and slow-navigation feedback in one app shell.",
+    items: SEGMENT_ITEMS["full-stack"],
+    command: formatAddCommand(SEGMENT_ITEMS["full-stack"]),
     depsLabel: "Complete shell",
     scope: "Root + Shell",
   },
@@ -188,8 +224,7 @@ export function Root({ children }: { children: React.ReactNode }) {
   );
 }`;
 
-export const tooltipProviderUsageCode = `import { Button } from "@/components/ui/button";
-import {
+export const tooltipProviderUsageCode = `import {
   SharedTooltip,
   SharedTooltipTrigger,
   SimpleTooltip,
@@ -199,7 +234,9 @@ import {
 
 // 1. Everyday trigger — inherits provider delay grouping automatically
 <SimpleTooltip content="Save changes" shortcut={["⌘", "S"]}>
-  <Button variant="outline">Save</Button>
+  <button type="button" className="rounded-md border border-border px-3 py-1.5 text-sm">
+    Save
+  </button>
 </SimpleTooltip>;
 
 // 2. Shared toolbar popup — one instance glides across buttons
@@ -213,7 +250,7 @@ export function FormattingToolbar() {
         label="Bold"
         shortcut={["⌘", "B"]}
         aria-keyshortcuts="Meta+B"
-        render={<Button size="icon" variant="ghost" />}
+        render={<button type="button" className="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent" />}
       >
         <BoldIcon aria-hidden />
       </SharedTooltipTrigger>
@@ -591,21 +628,15 @@ export const routeTransitionChecklist = [
   },
 ] as const;
 
-export const fullStackCode = `import { useSyncExternalStore } from "react";
-import { ThemeProvider, ThemeToggle } from "@/components/ui/theme-provider";
+export const fullStackCode = `import { ThemeProvider, ThemeToggle } from "@/components/ui/theme-provider";
 import { KiraToastProvider, toast } from "@/components/ui/toast";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { OptimisticFeedbackProvider } from "@/hooks/use-optimistic-commit";
 import {
-  RouteLoadingOverlay,
-  RouteLoadingStatus,
+  RouteNavigationShell,
   type RouteLoadingController,
-  type RouteLoadingPhase,
 } from "@/components/ui/route-loading";
-import {
-  NavigationProgress,
-  RouteTransition,
-} from "@/components/ui/route-transition";
+import { RouteTransition } from "@/components/ui/route-transition";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
 import {
   Sidebar,
@@ -617,7 +648,13 @@ import {
   SidebarRouterProvider,
 } from "@/components/ui/sidebar";
 
-export function RootProviders({ children }: { children: React.ReactNode }) {
+export function RootProviders({
+  routeLoading,
+  children,
+}: {
+  routeLoading: RouteLoadingController;
+  children: React.ReactNode;
+}) {
   return (
     <ThemeProvider>
       <OptimisticFeedbackProvider
@@ -627,7 +664,9 @@ export function RootProviders({ children }: { children: React.ReactNode }) {
       >
         <TooltipProvider>
           <KiraToastProvider />
-          {children}
+          <RouteNavigationShell controller={routeLoading} mark="K" title="My App">
+            {children}
+          </RouteNavigationShell>
         </TooltipProvider>
       </OptimisticFeedbackProvider>
     </ThemeProvider>
@@ -636,26 +675,15 @@ export function RootProviders({ children }: { children: React.ReactNode }) {
 
 export function AppShell({
   pathname,
-  isLoading,
-  routeLoading,
   children,
 }: {
   pathname: string;
-  isLoading: boolean;
-  routeLoading: RouteLoadingController;
   children: React.ReactNode;
 }) {
-  const phase = useSyncExternalStore<RouteLoadingPhase>(
-    routeLoading.subscribe,
-    routeLoading.getSnapshot,
-    () => "idle",
-  );
-
   return (
     <SidebarRouterProvider adapter={yourRouterAdapter}>
       <SidebarProvider>
-        {phase === "idle" && <NavigationProgress active={isLoading} />}
-        <div className="flex h-dvh overflow-hidden" aria-busy={phase === "loading"}>
+        <div className="flex h-dvh overflow-hidden">
           <Sidebar>
             <SidebarHeader />
             <SidebarContent>
@@ -674,8 +702,6 @@ export function AppShell({
             </RouteTransition>
           </main>
         </div>
-        <RouteLoadingOverlay phase={phase} />
-        <RouteLoadingStatus phase={phase} />
       </SidebarProvider>
     </SidebarRouterProvider>
   );
@@ -733,8 +759,11 @@ import {
   useRouter,
 } from "@tanstack/react-router";
 import type { ReactNode } from "react";
-import type { RouteLoadingController } from "@/components/ui/route-loading";
-import { getThemeBootstrapScript } from "@/components/ui/theme-provider";
+import {
+  RouteNavigationShell,
+  type RouteLoadingController,
+} from "@/components/ui/route-loading";
+import { buildThemeBootstrapScript } from "@/lib/theme-bootstrap";
 
 export const Route = createRootRouteWithContext<{ routeLoading: RouteLoadingController }>()({
   component: RootContent,
@@ -742,7 +771,8 @@ export const Route = createRootRouteWithContext<{ routeLoading: RouteLoadingCont
 });
 
 function RootContent() {
-  const isShell = useRouter().isShell();
+  const router = useRouter();
+  const isShell = router.isShell();
 
   if (isShell) {
     return (
@@ -757,14 +787,18 @@ function RootContent() {
     );
   }
 
-  return <Outlet />;
+  return (
+    <RouteNavigationShell controller={router.options.context.routeLoading} mark="K" title="Kira Kit">
+      <Outlet />
+    </RouteNavigationShell>
+  );
 }
 
 function RootDocument({ children }: { children: ReactNode }) {
   return (
     <html lang="en" suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: getThemeBootstrapScript() }} />
+        <script dangerouslySetInnerHTML={{ __html: buildThemeBootstrapScript() }} />
         <HeadContent />
       </head>
       <body>
@@ -777,7 +811,11 @@ function RootDocument({ children }: { children: ReactNode }) {
 
 export const routeLoadingTanStackCode = `// src/router.tsx
 import { createRouter } from "@tanstack/react-router";
-import { createRouteLoading } from "@/components/ui/route-loading";
+import {
+  bindNavigationLifecycle,
+  createRouteLoading,
+  shouldRunRouteViewTransition,
+} from "@/components/ui/route-loading";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
@@ -785,61 +823,50 @@ export function getRouter() {
   const router = createRouter({
     routeTree,
     context: { routeLoading },
-    // Read-only: a revealed loading surface owns the screen, so no crossfade.
     defaultViewTransition:
       typeof CSS !== "undefined" &&
       CSS.supports("selector(:active-view-transition-type(route-change))") && {
         types: ({ fromLocation, pathChanged }) =>
-          routeLoading.getSnapshot() === "idle" &&
-          Boolean(fromLocation) &&
-          pathChanged &&
-          !matchMedia("(prefers-reduced-motion: reduce)").matches
+          shouldRunRouteViewTransition(routeLoading, {
+            fromLocation,
+            pathChanged,
+            reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          })
             ? ["route-change"]
             : false,
       },
   });
 
-  // One lifecycle owner. A real location change opens a cycle; the navigation
-  // that commits closes it — finish on success, cancel when the route errored
-  // or 404'd, so a failure never announces "page ready".
-  router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
-    // Cold boot and preloads have no prior resolved location to compare with.
-    if (!fromLocation) return;
+  bindNavigationLifecycle(routeLoading, {
+    onBeforeNavigate: (listener) =>
+      router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+        listener({
+          from: fromLocation
+            ? {
+                pathname: fromLocation.pathname,
+                searchStr: fromLocation.searchStr,
+              }
+            : null,
+          to: {
+            pathname: toLocation.pathname,
+            searchStr: toLocation.searchStr,
+          },
+        });
+      }),
+    onNavigateSettled: (listener) =>
+      router.subscribe("onResolved", ({ toLocation }) => {
+        const state = router.state;
+        const superseded =
+          state.isLoading || toLocation.href !== state.location.href;
+        const unhealthy = state.matches.some(
+          (match) =>
+            match.status === "error" ||
+            match.status === "notFound" ||
+            match._notFound === true,
+        );
 
-    // Path or search, not href: a hash-only jump loads nothing, while a
-    // search-only change (\`?audit=1\`) still fetches.
-    if (
-      fromLocation.pathname === toLocation.pathname &&
-      fromLocation.searchStr === toLocation.searchStr
-    ) {
-      return;
-    }
-
-    routeLoading.start();
-  });
-
-  router.subscribe("onResolved", ({ toLocation }) => {
-    const state = router.state;
-
-    // Superseded (newer load in flight, or redirected): the cycle belongs to
-    // whichever navigation commits.
-    if (state.isLoading || toLocation.href !== state.location.href) return;
-
-    // A 404 is not a load success: notFound, error, or a global _notFound match.
-    const unhealthy = state.matches.some(
-      (match) =>
-        match.status === "error" ||
-        match.status === "notFound" ||
-        match._notFound === true,
-    );
-
-    if (unhealthy) {
-      routeLoading.cancel();
-
-      return;
-    }
-
-    routeLoading.finish();
+        listener({ superseded, unhealthy });
+      }),
   });
 
   return router;
