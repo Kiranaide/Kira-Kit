@@ -38,7 +38,7 @@ const inputVariants = cva(
 );
 
 const inputShellVariants = cva(
-  "dark:bg-input/30 border-input has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-ring has-[>input:focus-visible]:ring-[3px] has-[>input[aria-invalid=true]]:ring-destructive/20 dark:has-[>input[aria-invalid=true]]:ring-destructive/40 has-[>input[aria-invalid=true]]:border-destructive dark:has-[>input[aria-invalid=true]]:border-destructive/50 has-[>input[aria-invalid=true]]:ring-[3px] has-[>input:disabled]:bg-input/50 dark:has-[>input:disabled]:bg-input/80 has-[>input:disabled]:pointer-events-none has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:opacity-50 relative flex w-full min-w-0 cursor-text items-center rounded-lg border bg-transparent outline-none",
+  "dark:bg-input/30 border-input has-[>input:autofill:not(:disabled)]:bg-accent/40 dark:has-[>input:autofill:not(:disabled)]:bg-accent/30 has-[>input:-webkit-autofill:not(:disabled)]:bg-accent/40 dark:has-[>input:-webkit-autofill:not(:disabled)]:bg-accent/30 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-ring has-[>input:focus-visible]:ring-[3px] has-[>input[aria-invalid=true]]:ring-destructive/20 dark:has-[>input[aria-invalid=true]]:ring-destructive/40 has-[>input[aria-invalid=true]]:border-destructive dark:has-[>input[aria-invalid=true]]:border-destructive/50 has-[>input[aria-invalid=true]]:ring-[3px] has-[>input:disabled]:bg-input/50 dark:has-[>input:disabled]:bg-input/80 has-[>input:disabled]:pointer-events-none has-[>input:disabled]:cursor-not-allowed has-[>input:disabled]:opacity-50 relative flex w-full min-w-0 cursor-text items-center rounded-lg border bg-transparent outline-none",
   {
     variants: {
       size: {
@@ -189,6 +189,11 @@ const FILE_CONTROL_SIZE = {
 
 const FILE_INPUT_CLASSES =
   "h-auto cursor-pointer py-0 text-muted-foreground file:inline-flex file:cursor-pointer file:items-center file:justify-center file:rounded-md file:border file:border-border dark:file:border-input file:bg-muted dark:file:bg-input/50 file:font-medium file:text-foreground hover:file:bg-accent hover:file:text-accent-foreground dark:hover:file:bg-input/70 hover:file:border-ring/50";
+
+// Self-contained autofill reset so registry consumers without the kit's base
+// CSS still keep the inner <input> transparent under the tinted input-shell.
+const INPUT_AUTOFILL_CLASSES =
+  "autofill:bg-clip-text autofill:caret-foreground autofill:filter-none autofill:[-webkit-text-fill-color:var(--foreground)] autofill:[transition:background-color_1ms_600000s,color_1ms_600000s] [&:-webkit-autofill]:bg-clip-text [&:-webkit-autofill]:caret-foreground [&:-webkit-autofill]:[-webkit-text-fill-color:var(--foreground)] [&:-webkit-autofill]:[transition:background-color_1ms_600000s,color_1ms_600000s] forced-colors:autofill:bg-clip-border forced-colors:autofill:[-webkit-text-fill-color:FieldText] forced-colors:autofill:transition-none forced-colors:[&:-webkit-autofill]:bg-clip-border forced-colors:[&:-webkit-autofill]:[-webkit-text-fill-color:FieldText] forced-colors:[&:-webkit-autofill]:transition-none";
 
 const ACTION_ICON_SIZE = {
   xs: "size-3",
@@ -433,6 +438,7 @@ function createInputElement(
       data-slot="input"
       className={cn(
         "h-full w-full min-w-0 flex-1 bg-transparent text-inherit outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
+        INPUT_AUTOFILL_CLASSES,
         isFile
           ? [
               FILE_INPUT_CLASSES,

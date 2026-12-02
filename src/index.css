@@ -288,6 +288,29 @@
     font-family: var(--font-display, var(--font-sans));
     letter-spacing: var(--tracking-kira-heading, inherit);
   }
+
+  /* Browser autofill: prevent harsh UA paint from breaking dark/light themes or
+     splitting composite input shells. Uses transition-delay (not duration) so
+     the global prefers-reduced-motion duration clamp does not undo it, and clips
+     transparent shell-hosted inputs to text so pre-paint autofill never flashes. */
+  input:autofill,
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  input:-webkit-autofill:active {
+    -webkit-text-fill-color: var(--foreground);
+    caret-color: var(--foreground);
+    filter: none;
+    transition:
+      background-color 1ms 600000s,
+      color 1ms 600000s;
+  }
+
+  :where([data-slot="input-shell"], [data-slot="input-group"])
+    > input:is(:autofill, :-webkit-autofill) {
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
 }
 
 /* Hide scrollbars while keeping scrollability (carousel/stack rails) */
@@ -368,6 +391,17 @@
     }
     ::-webkit-scrollbar-track {
       background: Canvas;
+    }
+    input:autofill,
+    input:-webkit-autofill,
+    input:-webkit-autofill:hover,
+    input:-webkit-autofill:focus,
+    input:-webkit-autofill:active {
+      -webkit-background-clip: border-box;
+      background-clip: border-box;
+      -webkit-text-fill-color: FieldText;
+      caret-color: FieldText;
+      transition: none;
     }
   }
 }
