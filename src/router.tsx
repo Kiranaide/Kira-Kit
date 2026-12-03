@@ -1,10 +1,10 @@
-import type { ComponentType } from "react";
 import {
   createRouter,
   createRoute,
   createRootRoute,
-  lazyRouteComponent,
+  LazyRoute,
   type ErrorComponentProps,
+  type RouteComponent,
 } from "@tanstack/react-router";
 import { RootProviders } from "@/components/site/root-providers";
 import {
@@ -20,9 +20,9 @@ import {
 import { prefersReducedMotion } from "@/hooks/use-reduced-motion";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
 
-type PageModuleLoader = () => Promise<{ default: ComponentType }>;
+type PageModuleLoader = () => Promise<{ default: RouteComponent }>;
 
-const PAGE_LOADERS = import.meta.glob<{ default: ComponentType }>(
+const PAGE_LOADERS = import.meta.glob<{ default: RouteComponent }>(
   "./pages/**/*.tsx",
 );
 
@@ -47,17 +47,20 @@ const rootRoute = createRootRoute({
 const landingRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  component: lazyRouteComponent(resolvePageLoader("landing")),
+}).lazy(async () => {
+  const { default: component } = await resolvePageLoader("landing")();
+
+  return new LazyRoute({ id: "/", component });
 });
 
 // App shell: sidebar + scrolling content area for docs and component pages.
 const appRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: "_app",
-  component: lazyRouteComponent(
-    () => import("@/components/site/app-layout"),
-    "AppLayout",
-  ),
+}).lazy(async () => {
+  const { AppLayout } = await import("@/components/site/app-layout");
+
+  return new LazyRoute({ id: "/_app", component: AppLayout });
 });
 
 const appChildRoutes = SITE_CATALOG.flatMap((entry) =>
@@ -67,7 +70,12 @@ const appChildRoutes = SITE_CATALOG.flatMap((entry) =>
         createRoute({
           getParentRoute: () => appRoute,
           path: entry.to,
-          component: lazyRouteComponent(resolvePageLoader(entry.pageFile)),
+        }).lazy(async () => {
+          const { default: component } = await resolvePageLoader(
+            entry.pageFile,
+          )();
+
+          return new LazyRoute({ id: `/_app${entry.to}`, component });
         }),
       ],
 );

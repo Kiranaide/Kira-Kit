@@ -1,7 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import {
   bindNavigationLifecycle,
   createRouteLoading,
+  RouteLoadingScreen,
+  RouteLoadingStatus,
   shouldRunRouteViewTransition,
   type NavigationLocationLike,
 } from "@/components/ui/route-loading";
@@ -67,14 +71,17 @@ describe("createRouteLoading unified timeline", () => {
     expect(controller.getSnapshot()).toBe("loading");
     expect(controller.getProgressPhase()).toBe("idle");
     expect(controller.getAnnouncement()).toBe("loading");
+    expect(controller.getElapsedMs()).toBeGreaterThanOrEqual(35);
 
     controller.finish();
     expect(controller.getSnapshot()).toBe("settling");
     expect(controller.getAnnouncement()).toBe("ready");
+    expect(controller.getElapsedMs()).toBeGreaterThanOrEqual(35);
 
     await wait(45);
     expect(controller.getSnapshot()).toBe("idle");
     expect(controller.getAnnouncement()).toBe("ready");
+    expect(controller.getElapsedMs()).toBe(0);
   });
 
   it("cancels silently on error/404 without announcing ready", async () => {
@@ -91,6 +98,26 @@ describe("createRouteLoading unified timeline", () => {
     expect(controller.getSnapshot()).toBe("idle");
     expect(controller.getProgressPhase()).toBe("idle");
     expect(controller.getAnnouncement()).toBeNull();
+  });
+});
+
+describe("RouteLoading empty label announcements", () => {
+  it("announces loading and completion when the visible labels are empty", () => {
+    const loading = renderToStaticMarkup(
+      createElement(RouteLoadingStatus, { phase: "loading", label: "" }),
+    );
+
+    const settling = renderToStaticMarkup(
+      createElement(RouteLoadingScreen, {
+        phase: "settling",
+        settlingSubtitle: "",
+      }),
+    );
+
+    expect(loading).toContain(">Loading page</output>");
+    expect(loading).not.toContain('data-slot="route-loading-label"');
+    expect(settling).toContain(">Page ready</output>");
+    expect(settling).not.toContain(">Page ready</p>");
   });
 });
 

@@ -132,14 +132,38 @@ const BASE_BOOT_DEFAULTS: Omit<
   colorPreferences: [],
 };
 
+function resolveBootIdentity(options: KiraBootScreenOptions) {
+  return {
+    mark: options.mark ?? BASE_BOOT_DEFAULTS.mark,
+    logoSvg: options.logoSvg ?? BASE_BOOT_DEFAULTS.logoSvg,
+    title: options.title ?? BASE_BOOT_DEFAULTS.title,
+    subtitle: options.subtitle ?? BASE_BOOT_DEFAULTS.subtitle,
+    variant: options.variant ?? BASE_BOOT_DEFAULTS.variant,
+  };
+}
+
+function resolveBootBehavior(options: KiraBootScreenOptions) {
+  return {
+    mountSelector: options.mountSelector ?? BASE_BOOT_DEFAULTS.mountSelector,
+    themeStorageKey:
+      options.themeStorageKey === undefined
+        ? BASE_BOOT_DEFAULTS.themeStorageKey
+        : options.themeStorageKey,
+    defaultTheme: options.defaultTheme ?? BASE_BOOT_DEFAULTS.defaultTheme,
+    autoDismiss: options.autoDismiss ?? BASE_BOOT_DEFAULTS.autoDismiss,
+    colorPreferences:
+      options.colorPreferences ?? BASE_BOOT_DEFAULTS.colorPreferences,
+  };
+}
+
 function resolveBootOptions(
   options: KiraBootScreenOptions = {},
 ): ResolvedBootOptions {
-  const { colors, exitDurationMs, safetyTimeoutMs, ...rest } = options;
+  const { colors, exitDurationMs, safetyTimeoutMs } = options;
 
   return {
-    ...BASE_BOOT_DEFAULTS,
-    ...rest,
+    ...resolveBootIdentity(options),
+    ...resolveBootBehavior(options),
     exitDurationMs: clampMs(exitDurationMs, 200),
     safetyTimeoutMs: clampMs(safetyTimeoutMs, 12_000),
     light: { ...DEFAULT_LIGHT_PALETTE, ...colors?.light },
@@ -356,39 +380,56 @@ function buildBootKeyframes(): string {
 }`;
 }
 
-function buildDismissScript(opts: ResolvedBootOptions): string {
+function buildDismissScript(
+  opts: ResolvedBootOptions,
+  removeOnDismiss: boolean,
+): string {
   const selector = JSON.stringify(opts.mountSelector);
   const auto = opts.autoDismiss ? "true" : "false";
+
+  const cleanup = removeOnDismiss
+    ? "boot.remove();"
+    : "delete boot.dataset.state;";
 
   return `{
   const boot = document.getElementById("kira-boot");
   if (boot) {
     let done = false;
     const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const hasMounted = (el) => {
+      for (const n of el.childNodes) {
+        if (n.nodeType === 1 || (n.nodeType === 3 && /\\S/.test(n.textContent || ""))) {
+          return true;
+        }
+      }
+      return false;
+    };
     const dismiss = () => {
       if (done) return;
       done = true;
-      boot.dataset.state = "exiting";
-      const remove = () => {
-        boot.remove();
+      const finish = () => {
+        ${cleanup}
         delete document.documentElement.dataset.kiraBoot;
       };
-      if (reduced || ${opts.exitDurationMs} === 0) remove();
-      else setTimeout(remove, ${opts.exitDurationMs} + 24);
+      if (reduced || ${opts.exitDurationMs} === 0) finish();
+      else {
+        boot.dataset.state = "exiting";
+        setTimeout(finish, ${opts.exitDurationMs} + 24);
+      }
     };
     globalThis.__kiraBootDismiss = dismiss;
     if (${auto}) {
       const target = document.querySelector(${selector});
-      if (target && target.childNodes.length > 0) {
+      if (target && hasMounted(target)) {
         dismiss();
       } else if (target) {
         const obs = new MutationObserver(() => {
-          if (target.childNodes.length > 0) {
+          if (hasMounted(target)) {
             obs.disconnect();
             dismiss();
           }
         });
-        obs.observe(target, { childList: true });
+        obs.observe(target, { childList: true, subtree: true, characterData: true });
       }
     }
     if (${opts.safetyTimeoutMs} > 0) {
@@ -411,12 +452,9 @@ export interface BootScreenParts {
   variant: BootScreenVariant;
 }
 
-/**
- * Returns the raw boot screen parts for non-Vite / SSR frameworks (Next.js App
- * Router, Astro SSR, Remix, Nuxt) that render their own document shell.
- */
-export function getBootScreenParts(
-  options?: KiraBootScreenOptions,
+function buildBootScreenParts(
+  options: KiraBootScreenOptions | undefined,
+  removeOnDismiss: boolean,
 ): BootScreenParts {
   const opts = resolveBootOptions(options);
 
@@ -424,9 +462,19 @@ export function getBootScreenParts(
     themeScript: buildThemeBootstrapScript(opts),
     styles: `${buildBootBaseStyles(opts)}\n${buildBootVisualStyles(opts)}\n${buildBootKeyframes()}`,
     markup: buildBootMarkup(opts),
-    dismissScript: buildDismissScript(opts),
+    dismissScript: buildDismissScript(opts, removeOnDismiss),
     variant: opts.variant,
   };
+}
+
+/**
+ * Returns the raw boot screen parts for non-Vite / SSR frameworks (Next.js App
+ * Router, Astro SSR, Remix, Nuxt) that render their own document shell.
+ */
+export function getBootScreenParts(
+  options?: KiraBootScreenOptions,
+): BootScreenParts {
+  return buildBootScreenParts(options, false);
 }
 
 /**
@@ -437,7 +485,7 @@ export function getBootScreenParts(
 export function kiraBootScreen(
   options?: KiraBootScreenOptions,
 ): KiraBootScreenPlugin {
-  const parts = getBootScreenParts(options);
+  const parts = buildBootScreenParts(options, true);
 
   return {
     name: "kira-boot-screen",

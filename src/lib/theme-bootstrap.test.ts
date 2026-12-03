@@ -1,6 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { bootScreenFrameworkMeta } from "@/components/docs/segmented-installation-data";
 import { buildThemeBootstrapScript } from "@/lib/theme-bootstrap";
-import { getBootScreenParts } from "@/lib/vite-boot-screen";
+import {
+  getBootScreenParts,
+  kiraBootScreen,
+  type KiraBootScreenOptions,
+} from "@/lib/vite-boot-screen";
 import {
   composeThemeCss,
   resolveThemeTokens,
@@ -58,6 +63,87 @@ function runBootstrapScript(
   return { classes, dataset, appendedStyles };
 }
 
+interface StubBootNode {
+  nodeType: number;
+  textContent?: string;
+}
+
+interface StubBootTarget {
+  childNodes: StubBootNode[];
+}
+
+interface StubGlobalScope {
+  __kiraBootDismiss?: () => void;
+}
+
+function noop(): void {
+  // Intentional no-op for stubbed callbacks.
+}
+
+function reducedMotionMatchMedia() {
+  return { matches: true };
+}
+
+function runDismissScript(script: string, childNodes: StubBootNode[]) {
+  const documentElement = { dataset: { kiraBoot: "active" } };
+  let removed = false;
+  const bootDataset: Record<string, string | undefined> = {};
+
+  const boot = {
+    dataset: bootDataset,
+    remove: () => {
+      removed = true;
+    },
+  };
+
+  let notify: () => void = noop;
+  let observedOptions: MutationObserverInit | undefined;
+
+  class Observer {
+    constructor(callback: () => void) {
+      notify = callback;
+    }
+    observe(_target: StubBootTarget, opts?: MutationObserverInit) {
+      observedOptions = opts;
+    }
+    disconnect() {
+      return undefined;
+    }
+  }
+
+  const document = {
+    documentElement,
+    getElementById: () => boot,
+    querySelector: () => ({ childNodes }),
+  };
+
+  // SAFETY: evaluates the generated dismiss script with document and timer APIs stubbed.
+  const run = new Function(
+    "document",
+    "matchMedia",
+    "MutationObserver",
+    "globalThis",
+    "setTimeout",
+    script,
+  ) as (
+    doc: typeof document,
+    media: typeof reducedMotionMatchMedia,
+    observer: typeof Observer,
+    scope: StubGlobalScope,
+    timer: () => void,
+  ) => void;
+
+  run(document, reducedMotionMatchMedia, Observer, {}, noop);
+
+  return {
+    notify: () => notify(),
+    isActive: () => documentElement.dataset.kiraBoot === "active",
+    wasRemoved: () => removed,
+    getObservedOptions: () => observedOptions,
+    getBootState: () => bootDataset.state,
+  };
+}
+
 describe("theme bootstrap & boot screen parity", () => {
   it("removes the opposite class before adding the active theme class", () => {
     const script = buildThemeBootstrapScript({
@@ -101,6 +187,58 @@ describe("theme bootstrap & boot screen parity", () => {
     expect([...result.classes]).toEqual(["dark"]);
     expect(result.dataset.kiraBoot).toBe("active");
     expect(result.appendedStyles[0]).toContain("oklch(0.7 0.1 200)");
+  });
+
+  it("initializes when an optional palette setting is forwarded unset", () => {
+    const config: Pick<KiraBootScreenOptions, "colorPreferences"> = {};
+
+    expect(
+      kiraBootScreen({ colorPreferences: config.colorPreferences }).name,
+    ).toBe("kira-boot-screen");
+  });
+});
+
+describe("boot screen dismissal & theme tokens", () => {
+  it("keeps the Vite boot screen through placeholders until text mounts", () => {
+    const plugin = kiraBootScreen({ safetyTimeoutMs: 0 });
+
+    const script = plugin.transformIndexHtml
+      .handler()
+      .find((tag) => tag.tag === "script" && tag.injectTo === "body");
+
+    const whitespaceNode = { nodeType: 3, textContent: "\n " };
+
+    const children = [
+      whitespaceNode,
+      { nodeType: 8, textContent: "SSR outlet" },
+    ];
+
+    const result = runDismissScript(script?.children ?? "", children);
+
+    expect(result.isActive()).toBe(true);
+    expect(result.wasRemoved()).toBe(false);
+    expect(result.getObservedOptions()).toEqual({
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+
+    whitespaceNode.textContent = "Mounted";
+    result.notify();
+    expect(result.isActive()).toBe(false);
+    expect(result.wasRemoved()).toBe(true);
+  });
+
+  it("hides the SSR boot screen without removing the server-rendered node", () => {
+    const parts = getBootScreenParts({ safetyTimeoutMs: 0 });
+    const result = runDismissScript(parts.dismissScript, [{ nodeType: 1 }]);
+
+    expect(result.isActive()).toBe(false);
+    expect(result.wasRemoved()).toBe(false);
+    expect(result.getBootState()).toBeUndefined();
+    expect(bootScreenFrameworkMeta.nextjs.code).toContain(
+      "suppressHydrationWarning",
+    );
   });
 
   it("resolves theme tokens and composes :root/.dark CSS cleanly", () => {
