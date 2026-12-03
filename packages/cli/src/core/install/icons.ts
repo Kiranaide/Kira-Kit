@@ -4,6 +4,7 @@ import { collectSourceFilesInRoots } from "../../lib/fs-walk";
 import { readConfig, updateConfig } from "../../lib/config";
 import { ValidationError } from "../../lib/errors";
 import { info, success } from "../../lib/logger";
+import { extractImports } from "../registry/extract";
 import { ensureNpmDeps, readConsumerPackage, type DepInstaller } from "./deps";
 import { resolveProjectSourceRoots } from "./targets";
 
@@ -190,7 +191,7 @@ export function rewriteIconImports(content: string): string {
 function projectSourceFiles(cwd: string): string[] {
   const roots = resolveProjectSourceRoots(cwd, readConfig(cwd));
 
-  return collectSourceFilesInRoots(roots);
+  return collectSourceFilesInRoots([cwd, ...roots]);
 }
 
 /**
@@ -216,6 +217,22 @@ export function rewriteIconSources(cwd: string): string[] {
   }
 
   return rewritten;
+}
+
+const TABLER_REQUIRE_RE = /\brequire\s*\(\s*(["'])@tabler\/icons-react\1\s*\)/;
+
+function hasTablerImports(cwd: string): boolean {
+  return projectSourceFiles(cwd).some((file) => {
+    const content = readFileSync(file, "utf-8");
+
+    if (!content.includes("@tabler/icons-react")) return false;
+
+    if (TABLER_REQUIRE_RE.test(content)) return true;
+
+    return extractImports(content, file).external.some(
+      (imp) => imp.specifier === "@tabler/icons-react",
+    );
+  });
 }
 
 function hasLucideImports(cwd: string): boolean {
@@ -262,10 +279,21 @@ async function applyLucide(
     success(`Rewrote ${rewritten.length} source file(s) to lucide-react.`);
   }
 
-  if (pkg.dependencies?.["@tabler/icons-react"]) {
-    info(
-      "@tabler/icons-react is no longer imported — you can remove it from package.json.",
-    );
+  const hasTablerDep = Boolean(
+    pkg.dependencies?.["@tabler/icons-react"] ||
+    pkg.devDependencies?.["@tabler/icons-react"],
+  );
+
+  if (hasTablerDep) {
+    if (hasTablerImports(cwd)) {
+      info(
+        "@tabler/icons-react is still imported in some files — keep it in package.json until remaining imports are updated.",
+      );
+    } else {
+      info(
+        "@tabler/icons-react is no longer imported — you can remove it from package.json.",
+      );
+    }
   }
 }
 
