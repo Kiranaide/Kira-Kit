@@ -875,7 +875,7 @@ export default function RouteLoadingPage() {
       <PageHeader
         title="Route Loading"
         description="Framework-agnostic Vite cold-boot plugin plus unified RouteNavigationShell, bindNavigationLifecycle router seam, delayed loading controller, passive scrim overlay, and status indicator for slow navigations."
-        version="v1.4.0"
+        version="v1.4.1"
       />
 
       <FeatureGrid
@@ -1434,14 +1434,14 @@ const routeLoadingAPISections = [
         type: "string",
         default: '"Loading page"',
         description:
-          "Copy shown in the pill and announced by the polite live region during the loading phase.",
+          "Loading copy for the pill and live region. Pass an empty string for an icon-only pill with the default announcement.",
       },
       {
         prop: "settlingLabel",
         type: "string",
         default: '"Page ready"',
         description:
-          "Copy shown in the pill and announced during settling so stale loading text is not announced after route readiness.",
+          "Completion copy for the pill and live region. Pass an empty string to keep only the icon and default announcement.",
       },
       {
         prop: "variant",
@@ -1640,6 +1640,24 @@ const routeLoadingAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const routeLoadingChangelogEntries = [
+  {
+    version: "1.4.1",
+    date: "03 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Elapsed time and loading announcements",
+        description:
+          "The elapsed counter keeps running when the progress bar hands off to the loading screen. Empty labels hide visual copy and keep default announcements. A failed page import clears the loading status.",
+      },
+      {
+        type: "fixed",
+        title: "Boot screen dismissal",
+        description:
+          "Whitespace and placeholder comments no longer dismiss the boot screen. Next.js keeps its server-rendered boot markup through hydration. Omitted color preferences use the default palette.",
+      },
+    ],
+  },
   {
     version: "1.4.0",
     date: "02 December 2026",

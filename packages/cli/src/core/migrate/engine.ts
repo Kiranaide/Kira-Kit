@@ -5,11 +5,11 @@ import { collectSourceFilesInRoots } from "../../lib/fs-walk";
 import {
   DEFAULT_REGISTRY_URL,
   KIRA_NAMESPACE,
-  findLegacyConfigFile,
   formatInvalidConfigError,
   loadConfig,
   readConfig,
   readLegacyConfig,
+  validateMigrationConfig,
   writeConfig,
   type KiraThemeConfig,
   type LegacyComponentsConfig,
@@ -60,7 +60,7 @@ export interface MigrationFacts {
 
 export interface MigrationPlan {
   configPath: string;
-  raw: LegacyComponentsConfig;
+  nextConfig: KiraConfig | null;
   facts: MigrationFacts;
   cnRewrites: ImportRewrite[];
 }
@@ -348,11 +348,15 @@ export async function planMigration(
     loaded.status === "legacy" ? readLegacyConfig(loaded.path) : loaded.config;
 
   const facts = configFacts(raw, fromLegacyConfigFile);
-  const migratedConfig = buildMigratedConfig(raw, facts);
-  const sourceRoots = resolveProjectSourceRoots(options.cwd, migratedConfig);
+
+  const nextConfig = needsConfigUpdate(facts)
+    ? validateMigrationConfig(loaded.path, buildMigratedConfig(raw, facts))
+    : null;
+
+  const sourceRoots = resolveProjectSourceRoots(options.cwd, nextConfig ?? raw);
   const cnRewrites = await planCnRewrites(options.cwd, sourceRoots);
 
-  return { configPath: loaded.path, raw, facts, cnRewrites };
+  return { configPath: loaded.path, nextConfig, facts, cnRewrites };
 }
 
 function needsConfigUpdate(facts: MigrationFacts): boolean {
@@ -366,29 +370,21 @@ function needsConfigUpdate(facts: MigrationFacts): boolean {
   );
 }
 
-async function updateRegistryConfig(
-  options: MigrateOptions,
+async function applyMigrationConfig(
+  cwd: string,
   plan: MigrationPlan,
 ): Promise<{ configUpdated: boolean; removedLegacyConfig: boolean }> {
-  const { raw, facts } = plan;
-  let configUpdated = false;
-
-  if (needsConfigUpdate(facts)) {
-    const migrated = buildMigratedConfig(raw, facts);
-
-    writeConfig(options.cwd, migrated);
-    configUpdated = true;
+  if (!plan.nextConfig) {
+    return { configUpdated: false, removedLegacyConfig: false };
   }
 
-  const legacyPath = findLegacyConfigFile(options.cwd);
-  let removedLegacyConfig = false;
+  writeConfig(cwd, plan.nextConfig);
 
-  if (legacyPath) {
-    await rm(legacyPath, { force: true });
-    removedLegacyConfig = true;
-  }
+  const removedLegacyConfig = plan.facts.fromLegacyConfigFile;
 
-  return { configUpdated, removedLegacyConfig };
+  if (removedLegacyConfig) await rm(plan.configPath, { force: true });
+
+  return { configUpdated: true, removedLegacyConfig };
 }
 
 async function applyCnRewrites(
@@ -396,13 +392,6 @@ async function applyCnRewrites(
   cnRewrites: ImportRewrite[],
 ): Promise<{ rewrittenFiles: number; installedCn: boolean }> {
   const uniqueFiles = [...new Set(cnRewrites.map((r) => r.file))];
-
-  for (const relPath of uniqueFiles) {
-    const fullPath = resolve(options.cwd, relPath);
-    const content = await readFile(fullPath, "utf-8");
-
-    await writeFile(fullPath, migrateCnSource(content), "utf-8");
-  }
 
   if (uniqueFiles.length === 0) {
     return { rewrittenFiles: 0, installedCn: false };
@@ -414,6 +403,13 @@ async function applyCnRewrites(
     { yes: options.yes },
     options.installer,
   );
+
+  for (const relPath of uniqueFiles) {
+    const fullPath = resolve(options.cwd, relPath);
+    const content = await readFile(fullPath, "utf-8");
+
+    await writeFile(fullPath, migrateCnSource(content), "utf-8");
+  }
 
   return { rewrittenFiles: uniqueFiles.length, installedCn };
 }
@@ -435,14 +431,14 @@ export async function runMigration(
     };
   }
 
-  const { configUpdated, removedLegacyConfig } = await updateRegistryConfig(
-    options,
-    plan,
-  );
-
   const { rewrittenFiles, installedCn } = await applyCnRewrites(
     options,
     plan.cnRewrites,
+  );
+
+  const { configUpdated, removedLegacyConfig } = await applyMigrationConfig(
+    options.cwd,
+    plan,
   );
 
   const divergent = options.yes ? [] : await findDivergentComponents(options);

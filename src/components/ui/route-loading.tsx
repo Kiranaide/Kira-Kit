@@ -141,13 +141,6 @@ function commit(
   state.progressPhase = progressPhase;
   state.announcement = announcement;
 
-  // One clock per episode: it opens on the first `start()` and closes only
-  // when the surface is gone, so settling time is part of the reading.
-  if (next === "idle") {
-    state.startedAt = null;
-    state.revealedAt = null;
-  }
-
   // `onPhaseChange` stays a phase observer: clearing "ready" while already idle
   // is not a transition and must not be reported as one.
   if (phaseChanged) state.onPhaseChange?.(next);
@@ -297,6 +290,7 @@ function createCycleControls(
     state.revealedAt = null;
 
     if (remaining <= 0) {
+      state.startedAt = null;
       commit(state, "idle", "ready", "idle");
 
       return;
@@ -305,6 +299,7 @@ function createCycleControls(
     state.timer = globalThis.setTimeout(() => {
       if (token !== state.epoch) return;
       state.timer = null;
+      state.startedAt = null;
       commit(state, "idle", "ready", "idle");
     }, remaining);
     commit(state, "settling", "ready", "idle");
@@ -313,6 +308,8 @@ function createCycleControls(
   const cancel = () => {
     state.epoch += 1;
     clearPendingTimer(state);
+    state.startedAt = null;
+    state.revealedAt = null;
     commit(state, "idle", null, "idle");
   };
 
@@ -722,14 +719,22 @@ function PhaseLiveRegion({
   );
 }
 
+function resolveVisibleCopy(
+  phase: RouteLoadingPhase,
+  loadingCopy: string,
+  settlingCopy: string,
+): string {
+  return phase === "settling" ? settlingCopy : loadingCopy;
+}
+
 function StatusDefaultContent({
   phase,
-  announcement,
+  label,
   showElapsed,
   elapsedSeconds,
 }: {
   phase: Exclude<RouteLoadingPhase, "idle">;
-  announcement: string;
+  label: string;
   showElapsed: boolean;
   elapsedSeconds: number;
 }) {
@@ -738,9 +743,9 @@ function StatusDefaultContent({
   return (
     <>
       <StatusGlyph phase={phase} />
-      {announcement.length > 0 && (
+      {label.length > 0 && (
         <span data-slot="route-loading-label" className="min-w-0 truncate">
-          {announcement}
+          {label}
         </span>
       )}
       {displayElapsed && (
@@ -815,7 +820,7 @@ function RouteLoadingStatus({
           {children ?? (
             <StatusDefaultContent
               phase={phase}
-              announcement={announcement}
+              label={resolveVisibleCopy(phase, label, settlingLabel)}
               showElapsed={showElapsed}
               elapsedSeconds={elapsedSeconds}
             />
@@ -1011,6 +1016,8 @@ function RouteLoadingScreen({
     settlingSubtitle,
   );
 
+  const visibleSubtitle = resolveVisibleCopy(phase, subtitle, settlingSubtitle);
+
   return (
     <>
       <PhaseLiveRegion
@@ -1043,8 +1050,10 @@ function RouteLoadingScreen({
               >
                 {title}
               </p>
-              {announcement.length > 0 && (
-                <p className="text-xs text-muted-foreground">{announcement}</p>
+              {visibleSubtitle.length > 0 && (
+                <p className="text-xs text-muted-foreground">
+                  {visibleSubtitle}
+                </p>
               )}
             </div>
             <BootScreenTrack variant={variant} phase={phase} />
@@ -1136,11 +1145,7 @@ function announcementCopy(
   loadingLabel: string,
   settlingLabel: string,
 ): string {
-  if (announcement === "loading") return loadingLabel;
-
-  if (announcement === "ready") return settlingLabel;
-
-  return "";
+  return resolveAnnouncement("idle", announcement, loadingLabel, settlingLabel);
 }
 
 function RouteNavigationOverlays({

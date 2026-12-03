@@ -50,6 +50,7 @@ const THEME_CURTAIN_DURATION = 360;
  * the attribute the newer transition still needs.
  */
 let activeThemeTransitionId = 0;
+let activeThemeTransition: ViewTransition | undefined;
 
 function supportsViewTransitions(): boolean {
   return (
@@ -229,8 +230,26 @@ function runReveal(
 
 function clearThemeTransition(root: HTMLElement, transitionId: number): void {
   if (transitionId === activeThemeTransitionId) {
+    activeThemeTransition = undefined;
     delete root.dataset.themeTransition;
   }
+}
+
+/**
+ * Cancels any in-flight theme View Transition and clears its root attribute so
+ * a newer synchronous theme commit is never visually overwritten by an older
+ * queued snapshot.
+ */
+function cancelThemeTransition(): void {
+  activeThemeTransitionId += 1;
+  const transition = activeThemeTransition;
+  activeThemeTransition = undefined;
+
+  if (typeof document !== "undefined") {
+    delete document.documentElement.dataset.themeTransition;
+  }
+
+  transition?.skipTransition();
 }
 
 /**
@@ -245,6 +264,7 @@ function startThemeTransition(
   const variant = options?.variant ?? "circle";
 
   if (!canRunThemeTransition(variant)) {
+    cancelThemeTransition();
     void update();
 
     return undefined;
@@ -270,7 +290,11 @@ function startThemeTransition(
     return undefined;
   }
 
-  if (revealSpec !== undefined) {
+  activeThemeTransition = transition;
+
+  if (revealSpec === undefined) {
+    void transition.ready.catch(() => undefined);
+  } else {
     runReveal(transition, revealSpec, transitionId);
   }
 
@@ -302,6 +326,7 @@ function startViewTransition(
 }
 
 export {
+  cancelThemeTransition,
   getTransitionOrigin,
   startThemeTransition,
   startViewTransition,

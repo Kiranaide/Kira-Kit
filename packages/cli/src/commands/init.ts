@@ -294,6 +294,8 @@ async function applyPreset(
     persistThemeConfig(cwd, selection, {
       preset: preset.name,
       defaultBaseColor: preset.baseColor,
+      defaultRadius: preset.radius,
+      defaultSurface: preset.surface,
     });
     success(`Theme preset "${preset.name}" applied.`);
 

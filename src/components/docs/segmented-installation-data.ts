@@ -1030,6 +1030,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           data-kira-boot={boot.variant}
           role="status"
           aria-live="polite"
+          suppressHydrationWarning
           dangerouslySetInnerHTML={{ __html: boot.markup }}
         />
         <div id="app-root">{children}</div>

@@ -1502,7 +1502,7 @@ export default function ToggleGroupPage() {
       <PageHeader
         title="Toggle Group"
         description="A group of toggle buttons where one or multiple items can be selected. Three ARIA models (aria-current, radiogroup, aria-pressed), a sliding indicator, one-selected-always, form-field semantics, and full keyboard accessibility."
-        version="v2.2.3"
+        version="v2.2.4"
       />
 
       <FeatureGrid
@@ -2139,6 +2139,18 @@ const toggleGroupPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const toggleGroupPageChangelogEntries = [
+  {
+    version: "2.2.4",
+    date: "03 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Tab entry when a selected radio is disabled",
+        description:
+          "Tab enters a radio group on the first enabled item when the checked item is disabled or loading.",
+      },
+    ],
+  },
   {
     version: "2.2.3",
     date: "01 December 2026",

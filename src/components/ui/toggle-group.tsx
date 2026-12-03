@@ -743,14 +743,26 @@ function useRadioTabStop(
     if (!enabled || !container) return undefined;
 
     const sync = () => {
-      const items = [...container.querySelectorAll<HTMLElement>(ITEM_SELECTOR)];
+      const items = [
+        ...container.querySelectorAll<HTMLElement>(ITEM_SELECTOR),
+      ].filter((item) => item.closest(GROUP_SELECTOR) === container);
 
-      if (!items.some((item) => item.getAttribute("aria-checked") === "true")) {
-        return;
-      }
+      const enabledItems = items.filter(
+        (item) => !item.matches(":disabled, [aria-disabled='true']"),
+      );
+
+      const checked = items.find(
+        (item) => item.getAttribute("aria-checked") === "true",
+      );
+
+      if (!checked) return;
+
+      const tabStop = enabledItems.includes(checked)
+        ? checked
+        : enabledItems[0];
 
       for (const item of items) {
-        const stop = item.getAttribute("aria-checked") === "true" ? 0 : -1;
+        const stop = item === tabStop ? 0 : -1;
 
         if (item.tabIndex !== stop) item.tabIndex = stop;
       }
@@ -763,7 +775,13 @@ function useRadioTabStop(
     const observer = new MutationObserver(sync);
     observer.observe(container, {
       attributes: true,
-      attributeFilter: ["tabindex", "aria-checked"],
+      attributeFilter: [
+        "tabindex",
+        "aria-checked",
+        "disabled",
+        "aria-disabled",
+      ],
+      childList: true,
       subtree: true,
     });
 

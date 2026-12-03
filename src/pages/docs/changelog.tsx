@@ -54,7 +54,7 @@ const RELEASES: readonly Release[] = [
         type: "changed",
         title: "Unified CLI configuration store & migrate cleanup",
         description:
-          "Replaced readRawConfig/RawKiraConfig with a discriminated config loader (valid | missing | legacy | invalid) that fails fast on malformed kira-kit.json or components.json across every command, restricts kira-kit.json creation to init and migrate, always removes components.json on non-dry-run kira-kit migrate, and shares alias-aware source-root discovery across migrate and icon rewrites.",
+          "Replaced readRawConfig/RawKiraConfig with a discriminated config loader (valid | missing | legacy | invalid) that fails fast on malformed kira-kit.json or components.json across every command, restricts kira-kit.json creation to init and migrate, validates migrated configs before writing or deleting (preserving a separate components.json when kira-kit.json already exists and deleting components.json only after it was consumed and cn rewrites/install succeed), and shares alias-aware source-root discovery across migrate and icon rewrites.",
       },
       {
         type: "changed",
@@ -66,7 +66,13 @@ const RELEASES: readonly Release[] = [
         type: "fixed",
         title: "CLI --radius cascade and saved theme preservation",
         description:
-          "generateTheme() now emits --radius in both cssVars.theme and cssVars.light so preset radii override :root, and kira-kit theme --primary --apply inherits saved baseColor, radius, and surface from kira-kit.json unless overridden by flags.",
+          "generateTheme() now emits --radius in both cssVars.theme and cssVars.light so preset radii override :root, kira-kit init --preset persists the applied preset's radius and surface geometry to kira-kit.json, and kira-kit theme --primary --apply inherits saved baseColor, radius, and surface from kira-kit.json unless overridden by flags.",
+      },
+      {
+        type: "fixed",
+        title: "CLI relocated lib imports and icon conversion scanning",
+        description:
+          "kira-kit add now rewrites relative imports between installed registry:lib items to match explicit target locations, and kira-kit theme --icon lucide --apply scans live root and sibling feature directories alongside configured roots while only advising removal of @tabler/icons-react when no imports remain.",
       },
       {
         type: "fixed",

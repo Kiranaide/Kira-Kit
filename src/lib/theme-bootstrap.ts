@@ -55,7 +55,7 @@ export function buildThemeBootstrapScript(
   const safeDefault = parsePreference(options.defaultTheme) ?? "system";
   const safeInitial = parsePreference(options.initialTheme);
   const activeStorageKey = normalizeStorageKey(options.storageKey);
-  const extra = options.afterApply ? `${options.afterApply}` : "";
+  const extra = options.afterApply ?? "";
 
   const applyTail = `var resolved=p==="system"?(window.matchMedia("${DARK_MEDIA_QUERY}").matches?"dark":"light"):p;var isDark=resolved==="dark";el.classList.remove(isDark?"light":"dark");if(!el.classList.contains(resolved))el.classList.add(resolved);${extra}`;
 

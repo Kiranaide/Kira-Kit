@@ -226,6 +226,82 @@ describe("installItems", () => {
   });
 });
 
+describe("installItems (relocated lib dependencies)", () => {
+  it("rewrites relative registry:lib imports when a dependency uses an explicit file target", async () => {
+    const dir = tempConsumer();
+
+    const helper: RegistryItemPayload = {
+      name: "helper",
+      type: "registry:lib",
+      files: [
+        {
+          path: "src/lib/helper.ts",
+          target: "src/shared/helper.ts",
+          content: 'export const helper = "works";\n',
+        },
+      ],
+    };
+
+    const entry: RegistryItemPayload = {
+      name: "entry",
+      type: "registry:lib",
+      registryDependencies: ["@kira-kit/helper"],
+      files: [
+        {
+          path: "src/lib/entry.ts",
+          content: 'import { helper } from "./helper";\nexport { helper };\n',
+        },
+      ],
+    };
+
+    await installItems(
+      { items: [helper, entry] },
+      { cwd: dir, yes: true, installer: fakeInstaller },
+    );
+
+    expect(existsSync(join(dir, "src/shared/helper.ts"))).toBe(true);
+
+    const entryContent = readFileSync(join(dir, "src/lib/entry.ts"), "utf-8");
+
+    expect(entryContent).toContain(
+      'import { helper } from "../shared/helper";',
+    );
+  });
+
+  it("keeps an extensionless import pointed at the file before the directory index", async () => {
+    const dir = tempConsumer();
+
+    const item: RegistryItemPayload = {
+      name: "entry",
+      type: "registry:lib",
+      files: [
+        {
+          path: "src/lib/entry.ts",
+          content: 'export { helper } from "./helper";\n',
+        },
+        {
+          path: "src/lib/helper.ts",
+          content: 'export const helper = "file";\n',
+        },
+        {
+          path: "src/lib/helper/index.ts",
+          target: "src/shared/index.ts",
+          content: 'export const helper = "directory";\n',
+        },
+      ],
+    };
+
+    await installItems(
+      { items: [item] },
+      { cwd: dir, yes: true, installer: fakeInstaller },
+    );
+
+    expect(readFileSync(join(dir, "src/lib/entry.ts"), "utf-8")).toContain(
+      'export { helper } from "./helper";',
+    );
+  });
+});
+
 describe("installItems (css and config)", () => {
   it("merges theme cssVars into the consumer CSS", async () => {
     const dir = tempConsumer();

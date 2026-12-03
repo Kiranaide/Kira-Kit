@@ -219,6 +219,8 @@ export function attachThemeConfigFields(
 
 export interface PersistThemeOptions {
   defaultBaseColor?: BaseColorName;
+  defaultRadius?: string;
+  defaultSurface?: string;
   preset?: string;
   primary?: string;
 }
@@ -236,11 +238,10 @@ function resolvePersistedBaseColor(
   return options.defaultBaseColor;
 }
 
-export function persistThemeConfig(
-  cwd: string,
+function buildThemePatch(
   selection: ResolvedThemeSelection,
-  options: PersistThemeOptions = {},
-): void {
+  options: PersistThemeOptions,
+): Partial<KiraThemeConfig> {
   const patch: Partial<KiraThemeConfig> = {};
   const nextBase = resolvePersistedBaseColor(selection, options);
 
@@ -254,9 +255,22 @@ export function persistThemeConfig(
 
   if (nextBase) patch.baseColor = nextBase;
 
-  if (selection.radius) patch.radius = selection.radius.name;
+  const nextRadius = selection.radius?.name ?? options.defaultRadius;
+  const nextSurface = selection.surface?.name ?? options.defaultSurface;
 
-  if (selection.surface) patch.surface = selection.surface.name;
+  if (nextRadius) patch.radius = nextRadius;
+
+  if (nextSurface) patch.surface = nextSurface;
+
+  return patch;
+}
+
+export function persistThemeConfig(
+  cwd: string,
+  selection: ResolvedThemeSelection,
+  options: PersistThemeOptions = {},
+): void {
+  const patch = buildThemePatch(selection, options);
 
   if (Object.keys(patch).length > 0) {
     updateThemeConfig(cwd, patch);

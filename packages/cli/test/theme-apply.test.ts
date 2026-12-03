@@ -196,3 +196,71 @@ describe("theme cascade & saved token inheritance", () => {
     expect(updated.theme.surface).toBe("tactile");
   });
 });
+
+describe("init --preset geometry persistence", () => {
+  it("persists preset geometry on init --preset so subsequent --primary recolor preserves it", async () => {
+    const dir = makeProject();
+
+    await init({ cwd: dir, yes: true, skipDeps: true, force: true });
+    await theme({
+      cwd: dir,
+      apply: true,
+      radius: "sharp",
+      surface: "elevated",
+      installer: noopInstaller,
+    });
+    await init({
+      cwd: dir,
+      yes: true,
+      skipDeps: true,
+      force: true,
+      preset: "cryostat",
+    });
+
+    const readRootVars = () => {
+      const config = JSON.parse(
+        readFileSync(join(dir, "kira-kit.json"), "utf-8"),
+      );
+
+      const css = readFileSync(join(dir, config.css), "utf-8");
+
+      const rootBlock = topLevelBlocks(css).find(
+        (block) => block.selector === ":root",
+      );
+
+      expect(rootBlock).toBeDefined();
+
+      return {
+        config,
+        vars: Object.fromEntries(
+          parseDeclarations(
+            css.slice((rootBlock?.open ?? 0) + 1, rootBlock?.close ?? 0),
+          ),
+        ),
+      };
+    };
+
+    const afterPreset = readRootVars();
+
+    expect(afterPreset.config.theme.preset).toBe("cryostat");
+    expect(afterPreset.config.theme.radius).toBe("crisp");
+    expect(afterPreset.config.theme.surface).toBe("tactile");
+
+    await theme({
+      cwd: dir,
+      apply: true,
+      primary: "#e2694a",
+      installer: noopInstaller,
+    });
+
+    const afterRecolor = readRootVars();
+
+    expect(afterRecolor.config.theme.primary).toBe("#e2694a");
+    expect(afterRecolor.config.theme.radius).toBe("crisp");
+    expect(afterRecolor.config.theme.surface).toBe("tactile");
+    expect(afterRecolor.vars["--radius"]).toBe(afterPreset.vars["--radius"]);
+    expect(afterRecolor.vars["--shadow-card"]).toBe(
+      afterPreset.vars["--shadow-card"],
+    );
+  });
+});

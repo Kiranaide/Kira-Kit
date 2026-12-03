@@ -33,18 +33,75 @@ const ERROR_MESSAGES = {
   { title: string; description: string; badge: string }
 >;
 
-function getErrorInfo(error: Pick<Error, "name" | "message">) {
-  const { name, message } = error;
+const CHUNK_LOAD_PATTERNS = [
+  "Failed to fetch dynamically imported module",
+  "Importing a module script failed",
+  "error loading dynamically imported module",
+  "Loading chunk",
+  "Unable to preload CSS",
+] as const;
 
-  if (name.includes("ChunkLoadError") || message.includes("Loading chunk")) {
+function isChunkLoadError(error: Error): boolean {
+  return (
+    error.name.includes("ChunkLoadError") ||
+    CHUNK_LOAD_PATTERNS.some((pattern) => error.message.includes(pattern))
+  );
+}
+
+function tryReloadForStaleChunk(error: Error): boolean {
+  if (typeof window === "undefined" || typeof sessionStorage === "undefined") {
+    return false;
+  }
+
+  const storageKey = `kira_router_reload:${error.message}`;
+
+  try {
+    if (sessionStorage.getItem(storageKey) !== null) {
+      return false;
+    }
+
+    sessionStorage.setItem(storageKey, "1");
+  } catch {
+    return false;
+  }
+
+  window.location.reload();
+
+  return true;
+}
+
+function getErrorInfo(error: Error) {
+  if (isChunkLoadError(error)) {
     return ERROR_MESSAGES.ChunkLoadError;
   }
 
-  if (name.includes("NotFound") || message.includes("404")) {
+  if (error.name.includes("NotFound") || error.message.includes("404")) {
     return ERROR_MESSAGES.NotFound;
   }
 
   return ERROR_MESSAGES.default;
+}
+
+function retryRouteLoad(
+  router: ReturnType<typeof useRouter>,
+  reset: () => void,
+  wasChunkError: boolean,
+): void {
+  reset();
+  void router.invalidate().then(() => {
+    if (!wasChunkError) return;
+
+    const failedChunk = router.state.matches.find(
+      (match) =>
+        match.status === "error" &&
+        match.error instanceof Error &&
+        isChunkLoadError(match.error),
+    );
+
+    if (failedChunk?.error instanceof Error) {
+      tryReloadForStaleChunk(failedChunk.error);
+    }
+  });
 }
 
 export function RouteError({ error, reset }: ErrorComponentProps) {
@@ -52,9 +109,10 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   const [showDetails, setShowDetails] = useState(false);
   const retryButtonRef = useRef<HTMLButtonElement>(null);
 
-  const errorInfo = getErrorInfo(
-    error instanceof Error ? error : { name: "", message: "" },
-  );
+  const normalizedError =
+    error instanceof Error ? error : new Error(String(error));
+
+  const errorInfo = getErrorInfo(normalizedError);
 
   useEffect(() => {
     retryButtonRef.current?.focus();
@@ -73,7 +131,7 @@ export function RouteError({ error, reset }: ErrorComponentProps) {
   }, [router]);
 
   const handleRetry = () => {
-    reset();
+    retryRouteLoad(router, reset, isChunkLoadError(normalizedError));
   };
 
   const handleGoHome = () => {

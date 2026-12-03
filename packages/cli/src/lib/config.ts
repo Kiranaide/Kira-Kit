@@ -178,17 +178,22 @@ export function readLegacyConfig(filePath: string): LegacyComponentsConfig {
     );
   }
 
-  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- JSON.parse returns unknown; verify top-level JSON value is an object before reading legacy fields
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
-    throw new ValidationError(
-      `Invalid configuration in ${filePath}: expected a JSON object.`,
-      `Fix ${filePath} so its root value is a JSON object, then retry 'kira-kit migrate'.`,
-    );
-  }
+  return validateMigrationConfig(filePath, parsed);
+}
 
-  // SAFETY: guarded above to be a non-null non-array object; legacy fields are
-  // inspected defensively in migrate/engine.ts.
-  return parsed as LegacyComponentsConfig;
+export function validateMigrationConfig(
+  filePath: string,
+  // oxlint-disable-next-line anti-slop/no-unknown-parameters -- migration reads user JSON and checks the fields carried over to kira-kit.json
+  input: unknown,
+): KiraConfig {
+  const parsed = kiraConfigSchema.safeParse(input);
+
+  if (parsed.success) return parsed.data;
+
+  throw new ValidationError(
+    `Cannot migrate ${filePath}: ${formatZodIssue(parsed.error.issues[0])}`,
+    `Fix the invalid field in ${filePath}, then retry 'kira-kit migrate'.`,
+  );
 }
 
 /** Serialize and write `kira-kit.json` (used by `init`, `migrate`, and store updaters). */

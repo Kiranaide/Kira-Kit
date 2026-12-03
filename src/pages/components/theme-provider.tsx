@@ -424,7 +424,7 @@ export default function ThemeProviderPage() {
     <ComponentPage>
       <PageHeader
         title="Theme Provider"
-        version="v1.2.0"
+        version="v1.2.1"
         description="SSR-safe light, dark, and system theme context with live OS change tracking, controlled cookie support, a pre-paint bootstrap script helper, and five GPU-composited View Transition variants for theme swaps."
       />
 
@@ -777,6 +777,19 @@ const themeProviderApi = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const themeProviderChangelog = [
+  {
+    version: "1.2.1",
+    date: "03 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Latest theme write and rapid double toggles win over queued transitions",
+        description:
+          "Sequential setTheme calls and rapid toggleTheme clicks now supersede older queued View Transition snapshots in controlled, uncontrolled, and reduced-motion modes.",
+      },
+    ],
+  },
   {
     version: "1.2.0",
     date: "30 November 2026",
