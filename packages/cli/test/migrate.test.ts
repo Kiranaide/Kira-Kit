@@ -182,7 +182,7 @@ describe("migrateProject config & codemod", () => {
 });
 
 describe("migrateProject safety & alias-aware discovery", () => {
-  it("removes leftover components.json when kira-kit.json already exists (non-dry-run only)", async () => {
+  it("preserves a separate components.json when kira-kit.json already exists", async () => {
     const dir = makeTempProject();
 
     writeFileSync(
@@ -205,8 +205,32 @@ describe("migrateProject safety & alias-aware discovery", () => {
     expect(existsSync(join(dir, "components.json"))).toBe(true);
 
     const applied = await runMigration({ cwd: dir, dryRun: false, yes: true });
-    expect(applied.removedLegacyConfig).toBe(true);
-    expect(existsSync(join(dir, "components.json"))).toBe(false);
+    expect(applied.removedLegacyConfig).toBe(false);
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+  });
+
+  it("rejects invalid object-valued registry entries before writing or deleting components.json", async () => {
+    const dir = makeTempProject();
+
+    writeFileSync(
+      join(dir, "components.json"),
+      JSON.stringify({
+        $schema: "https://ui.shadcn.com/schema.json",
+        tailwind: { css: "src/index.css" },
+        registries: {
+          "@store": {
+            url: "https://example.invalid/{name}.json",
+            headers: { "X-Team": "frontend" },
+          },
+        },
+      }),
+    );
+
+    await expect(
+      runMigration({ cwd: dir, dryRun: false, yes: true }),
+    ).rejects.toThrow(ValidationError);
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
   });
 
   it("fails fast without overwriting corrupt kira-kit.json or components.json", async () => {
@@ -225,6 +249,34 @@ describe("migrateProject safety & alias-aware discovery", () => {
       runMigration({ cwd: legacyDir, dryRun: false, yes: true }),
     ).rejects.toThrow(ValidationError);
     expect(existsSync(join(legacyDir, "kira-kit.json"))).toBe(false);
+  });
+});
+
+describe("migrateProject atomic ordering", () => {
+  it("keeps components.json and source files intact if installing cn fails", async () => {
+    const dir = makeTempProject();
+    writeLegacyProjectFixture(dir);
+
+    const failingInstaller: DepInstaller = {
+      async install() {
+        throw new Error("install failed");
+      },
+    };
+
+    await expect(
+      runMigration({
+        cwd: dir,
+        dryRun: false,
+        yes: true,
+        installer: failingInstaller,
+      }),
+    ).rejects.toThrow("install failed");
+
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
+    expect(readFileSync(join(dir, "src", "button.tsx"), "utf-8")).toContain(
+      'from "clsx"',
+    );
   });
 });
 
