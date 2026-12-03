@@ -7,6 +7,7 @@ import { IconMoon, IconSun } from "@tabler/icons-react";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import { buildThemeBootstrapScript } from "@/lib/theme-bootstrap";
 import {
+  cancelThemeTransition,
   getTransitionOrigin,
   startThemeTransition,
   type ThemeTransitionVariant,
@@ -392,6 +393,104 @@ function resolveEffectiveVariant(
   return options?.variant ?? transitionVariant;
 }
 
+function useThemeCommitRefs(resolvedTheme: ResolvedTheme) {
+  const commitSeqRef = React.useRef(0);
+  const pendingTransitionSeqRef = React.useRef<number | null>(null);
+  const committedResolvedRef = React.useRef<ResolvedTheme>(resolvedTheme);
+  const latestResolvedRef = React.useRef<ResolvedTheme>(resolvedTheme);
+
+  useIsomorphicLayoutEffect(() => {
+    committedResolvedRef.current = resolvedTheme;
+
+    if (pendingTransitionSeqRef.current === null) {
+      latestResolvedRef.current = resolvedTheme;
+    }
+  });
+
+  React.useEffect(
+    () => () => {
+      if (pendingTransitionSeqRef.current !== null) {
+        commitSeqRef.current += 1;
+        pendingTransitionSeqRef.current = null;
+        cancelThemeTransition();
+      }
+    },
+    [],
+  );
+
+  return React.useMemo(
+    () => ({
+      commitSeqRef,
+      pendingTransitionSeqRef,
+      committedResolvedRef,
+      latestResolvedRef,
+    }),
+    [],
+  );
+}
+
+interface ThemeCommitRefs {
+  commitSeqRef: React.RefObject<number>;
+  pendingTransitionSeqRef: React.RefObject<number | null>;
+  committedResolvedRef: React.RefObject<ResolvedTheme>;
+  latestResolvedRef: React.RefObject<ResolvedTheme>;
+}
+
+function runThemeUpdate(
+  nextPreference: ThemePreference,
+  options: ThemeChangeOptions | undefined,
+  config: Omit<ThemeActionsConfig, "resolvedTheme">,
+  refs: ThemeCommitRefs,
+): void {
+  const seq = (refs.commitSeqRef.current += 1);
+
+  const nextResolved = resolveTheme(nextPreference, getSystemThemeSnapshot());
+
+  refs.latestResolvedRef.current = nextResolved;
+
+  // One closure so the animated and instant paths cannot drift.
+  const commit = () => {
+    commitPreferenceChange(nextPreference, nextResolved, config);
+  };
+
+  const effectiveVariant = resolveEffectiveVariant(
+    config.disableTransition,
+    options,
+    config.transitionVariant,
+  );
+
+  if (
+    effectiveVariant === "none" ||
+    nextResolved === refs.committedResolvedRef.current
+  ) {
+    if (refs.pendingTransitionSeqRef.current !== null) {
+      refs.pendingTransitionSeqRef.current = null;
+      cancelThemeTransition();
+    }
+
+    commit();
+
+    return;
+  }
+
+  refs.pendingTransitionSeqRef.current = seq;
+
+  startThemeTransition(
+    () => {
+      if (seq !== refs.commitSeqRef.current) {
+        return;
+      }
+
+      refs.pendingTransitionSeqRef.current = null;
+      flushSync(commit);
+    },
+    {
+      origin: options?.origin ?? getTransitionOrigin(options?.event),
+      variant: effectiveVariant,
+    },
+  );
+}
+
 /**
  * Builds the `setTheme` / `toggleTheme` pair. Animated commits are wrapped in
  * `flushSync` so the React tree and `<html>`'s class both land before the
@@ -406,50 +505,29 @@ function useThemeActions({
   disableTransition,
   transitionVariant,
 }: ThemeActionsConfig): Pick<ThemeContextValue, "setTheme" | "toggleTheme"> {
+  const refs = useThemeCommitRefs(resolvedTheme);
+
   const setTheme = React.useCallback(
     (nextPreference: ThemePreference, options?: ThemeChangeOptions) => {
-      const nextResolved = resolveTheme(
+      runThemeUpdate(
         nextPreference,
-        getSystemThemeSnapshot(),
-      );
-
-      // One closure so the animated and instant paths cannot drift.
-      const commit = () => {
-        commitPreferenceChange(nextPreference, nextResolved, {
+        options,
+        {
           isControlled,
           storageKey,
           setLocalOverride,
           onThemeChange,
-        });
-      };
-
-      const effectiveVariant = resolveEffectiveVariant(
-        disableTransition,
-        options,
-        transitionVariant,
-      );
-
-      if (effectiveVariant === "none" || nextResolved === resolvedTheme) {
-        commit();
-
-        return;
-      }
-
-      startThemeTransition(
-        () => {
-          flushSync(commit);
+          disableTransition,
+          transitionVariant,
         },
-        {
-          origin: options?.origin ?? getTransitionOrigin(options?.event),
-          variant: effectiveVariant,
-        },
+        refs,
       );
     },
     [
       disableTransition,
       isControlled,
       onThemeChange,
-      resolvedTheme,
+      refs,
       setLocalOverride,
       storageKey,
       transitionVariant,
@@ -459,11 +537,11 @@ function useThemeActions({
   const toggleTheme = React.useCallback(
     (trigger?: ThemeToggleTrigger) => {
       setTheme(
-        resolvedTheme === "light" ? "dark" : "light",
+        refs.latestResolvedRef.current === "light" ? "dark" : "light",
         toThemeChangeOptions(trigger),
       );
     },
-    [resolvedTheme, setTheme],
+    [refs, setTheme],
   );
 
   return { setTheme, toggleTheme };
