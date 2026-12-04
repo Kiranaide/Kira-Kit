@@ -46,6 +46,12 @@ const RELEASES: readonly Release[] = [
       },
       {
         type: "changed",
+        title: "Single stylesheet on fresh CLI setup",
+        description:
+          "kira-kit init writes base styles, shared utilities, and theme tokens to the app's global stylesheet.",
+      },
+      {
+        type: "changed",
         title: "Consolidated site route catalog & Vite-generated sitemap.xml",
         description:
           "Unified all 92 site routes, sidebar navigation, section breadcrumbs, Overview metrics, doc previous/next links, Open Graph metadata, and build-time dist/sitemap.xml generation behind src/components/site/site-catalog-data.ts (deleting tracked public/sitemap.xml), moved /components/spacer into Layout, and updated kira-kit build to report per-type item counts in public/llms.txt.",

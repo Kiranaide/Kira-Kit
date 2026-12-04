@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
   DEFAULT_REGISTRY_URL,
   KIRA_NAMESPACE,
@@ -9,10 +9,15 @@ import {
   type KiraThemeConfig,
 } from "../lib/config";
 import { KIRA_CONFIG_SCHEMA_URL } from "../core/registry/build";
-import { BASE_CSS, UTILITIES_CSS } from "../generated/assets";
+import {
+  BASE_CSS,
+  USE_REDUCED_MOTION_HOOK,
+  UTILITIES_CSS,
+} from "../generated/assets";
 import { ensureNpmDeps, readConsumerPackage } from "../core/install/deps";
 import { installItems } from "../core/install/engine";
-import { DEFAULT_ALIASES } from "../core/install/targets";
+import { DEFAULT_ALIASES, resolveAliasRoots } from "../core/install/targets";
+import { prependUseClient } from "../core/install/transform";
 import { applyFontToCss, detectCssPath } from "../core/install/apply-fonts";
 import { applyIconLibrary } from "../core/install/icons";
 import {
@@ -20,7 +25,6 @@ import {
   type DetectedRuntime,
 } from "../core/init/detect-runtime";
 import { setupProjectRuntime } from "../core/init/setup";
-import { buildBaseCss } from "../core/css/stylesheet";
 import { generateTheme, themePayload } from "../core/theme/theme";
 import {
   applyStandaloneTokens,
@@ -228,20 +232,40 @@ function writeBaseCss(
     return;
   }
 
+  const base = applyFontToCss(
+    BASE_CSS.replace('@import "./kira-utilities.css";\n', ""),
+    typo.sans,
+    typo.mono,
+    typo.display,
+    typo.headingTracking,
+  );
+
   mkdirSync(dirname(cssPath), { recursive: true });
-  writeFileSync(
-    cssPath,
-    buildBaseCss(BASE_CSS, "./kira-utilities.css", typo),
-    "utf-8",
-  );
-  writeFileSync(
-    join(dirname(cssPath), "kira-utilities.css"),
-    UTILITIES_CSS,
-    "utf-8",
-  );
-  success(
-    `Wrote the Kira base stylesheet to ${cssRel} (+ kira-utilities.css).`,
-  );
+  // The CLI edits the first @theme block, which belongs to the app stylesheet.
+  writeFileSync(cssPath, `${base.trimEnd()}\n\n${UTILITIES_CSS}`, "utf-8");
+  success(`Wrote the Kira stylesheet to ${cssRel}.`);
+}
+
+function writeDefaultHooks(cwd: string, options: InitOptions): void {
+  const config = readConfig(cwd);
+  const roots = resolveAliasRoots(cwd, config, { quiet: true });
+  const hookPath = join(roots.hooks, "use-reduced-motion.ts");
+  const hookRel = relative(cwd, hookPath).replaceAll("\\", "/");
+
+  if (existsSync(hookPath) && !options.force) {
+    info(`${hookRel} already exists — leaving it untouched.`);
+
+    return;
+  }
+
+  const content =
+    config?.rsc === true
+      ? prependUseClient(USE_REDUCED_MOTION_HOOK)
+      : USE_REDUCED_MOTION_HOOK;
+
+  mkdirSync(dirname(hookPath), { recursive: true });
+  writeFileSync(hookPath, content, "utf-8");
+  success(`Wrote default hook to ${hookRel}.`);
 }
 
 async function installBaseDeps(
@@ -455,6 +479,7 @@ export async function init(options: InitOptions): Promise<number> {
   ensureKiraConfig(cwd, selection, runtime);
   writeBaseCss(cwd, options, selection, selection.hasRequestedFonts);
   applyProjectSetup(cwd, runtime);
+  writeDefaultHooks(cwd, options);
 
   if (!options.skipDeps) {
     await installBaseDeps(cwd, options, selection, runtime);

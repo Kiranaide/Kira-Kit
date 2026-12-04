@@ -22,8 +22,8 @@ project scaffolding, and building this registry itself — no other CLI needed.
 ## Quick start
 
 Requires React 19.2+ and Tailwind CSS v4. Register the registry once (the
-`kira-kit init` command does this for you, and installs the kit's base CSS and
-default theme):
+`kira-kit init` command does this for you, and installs the kit's base CSS,
+default theme, and `use-reduced-motion` hook):
 
 ```json
 // kira-kit.json
@@ -38,7 +38,7 @@ Then install anything from it:
 
 ```bash
 npx kira-kit add button
-npx kira-kit add use-reduced-motion   # a hook
+npx kira-kit add use-announce         # a hook
 npx kira-kit add theme-ember-press    # a theme
 ```
 

@@ -91,9 +91,9 @@ const configuredRows: Record<
         "Vite resolves @ to src/ and already loads the React and Tailwind plugins.",
     },
     {
-      title: "Kira registry & styles",
+      title: "Kira registry, styles & hooks",
       description:
-        "kira-kit.json, base CSS, and Kira utility styles are in place.",
+        "kira-kit.json, base CSS, Kira utility styles, and the default use-reduced-motion hook are in place.",
     },
   ],
   existing: [
@@ -113,9 +113,9 @@ const configuredRows: Record<
         "Match Vite’s resolve.alias to the TypeScript path and keep existing Vite plugins and settings.",
     },
     {
-      title: "Kira registry & styles",
+      title: "Kira registry, styles & hooks",
       description:
-        "Update kira-kit.json and add Kira’s base styles while preserving existing theme CSS where possible.",
+        "Update kira-kit.json, add Kira’s base styles while preserving existing theme CSS where possible, and scaffold the default use-reduced-motion hook.",
     },
   ],
 };
