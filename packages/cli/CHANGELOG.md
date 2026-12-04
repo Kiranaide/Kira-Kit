@@ -1,5 +1,25 @@
 # kira-kit
 
+## 0.9.0
+
+### Minor Changes
+
+- Registry release with `KiraChart` Apache ECharts line and bar charts (zoom, dashboard selection, paginated data inspection); the registry checker now validates dependencies across every file a UI item ships.
+- Unified client navigation lifecycle: `RouteNavigationShell`, `bindNavigationLifecycle`, `shouldRunRouteViewTransition`, and 120ms hairline progress timing in `@kira-kit/route-loading`, plus a controlled `phase` prop on `NavigationProgress`.
+- Route Loading & Vite Boot Screen: `kiraBootScreen()` Vite plugin, `getBootScreenParts()` SSR helper, `RouteLoadingScreen`, `RouteLoadingOverlay`, and enhanced `RouteLoadingStatus` (`kira-kit add route-loading`).
+- Canonical zero-dependency `@kira-kit/theme-bootstrap` lib shared by `ThemeProvider` and `kiraBootScreen()`.
+- `kira-kit init` writes base styles, shared utilities, and theme tokens to a single global stylesheet.
+- Unified CLI configuration store (`valid | missing | legacy | invalid` loader) and item-driven installation recipes indexed from the registry graph.
+
+### Patch Changes
+
+- Fixed `--radius` cascade and saved-theme preservation across `init` and `theme`.
+- `kira-kit add` rewrites relocated `registry:lib` imports; icon conversion scans live root and sibling feature directories.
+- Pre-paint theme bootstrap removes the cold-boot preset flash; the boot screen injects its theme script after the UTF-8 declaration.
+- Fixed registry graph collisions, `RouteTransition` remounts, 404 metadata sync, and missing installation-recipe imports.
+- ToggleGroup preserves selection on cancel, restores radio focus on re-entry, and tracks the indicator across option changes, reorder, and resize.
+- Route loading covers slow path/query changes, redirects, and stale completions.
+
 ## 0.8.0
 
 ### Minor Changes

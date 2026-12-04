@@ -6,7 +6,7 @@ components are source files you own, so entries describe the registry surface
 you install, not a published package's dependency tree. The CLI is versioned
 with Changesets; per-component history lives on each component's docs page.
 
-## Unreleased
+## 0.9.0 — December 4, 2026
 
 ### Added
 

@@ -28,8 +28,8 @@ const COMMIT_HISTORY_URL = "https://github.com/Kiranaide/Kira-Kit/commits/main";
 
 const RELEASES: readonly Release[] = [
   {
-    version: "Unreleased",
-    date: "In development",
+    version: "0.9.0",
+    date: "December 4, 2026",
     changes: [
       {
         type: "added",
