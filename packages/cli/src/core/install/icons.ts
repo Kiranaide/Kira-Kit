@@ -104,6 +104,7 @@ export const TABLER_TO_LUCIDE = {
   IconStarFilled: "Star",
   IconStarHalfFilled: "StarHalf",
   IconSun: "Sun",
+  IconTable: "Table",
   IconTrash: "Trash2",
   IconTrendingDown: "TrendingDown",
   IconTrendingUp: "TrendingUp",
