@@ -1,10 +1,6 @@
 import { useEffect, useState } from "react";
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
-import {
-  IconArrowUpRight,
-  IconBook,
-  IconChevronDown,
-} from "@tabler/icons-react";
+import { IconArrowUpRight, IconChevronDown } from "@tabler/icons-react";
 import { cn } from "cn";
 import {
   DocPage,
@@ -31,6 +27,116 @@ interface Release {
 const COMMIT_HISTORY_URL = "https://github.com/Kiranaide/Kira-Kit/commits/main";
 
 const RELEASES: readonly Release[] = [
+  {
+    version: "0.9.0",
+    date: "December 4, 2026",
+    changes: [
+      {
+        type: "added",
+        title: "KiraChart",
+        description:
+          "Added Apache ECharts line and bar charts with zoom, dashboard selection, and paginated data inspection. The registry checker validates dependencies across the files shipped by a UI item.",
+      },
+      {
+        type: "added",
+        title:
+          "Unified client navigation lifecycle (RouteNavigationShell & bindNavigationLifecycle)",
+        description:
+          "Added RouteNavigationShell, bindNavigationLifecycle, shouldRunRouteViewTransition, and unified 120ms hairline progress timing (getProgressPhase, progressDelayMs, progressFinishMs) to @kira-kit/route-loading, plus a controlled phase prop on NavigationProgress.",
+      },
+      {
+        type: "added",
+        title: "Canonical @kira-kit/theme-bootstrap lib & root test suite",
+        description:
+          "Extracted zero-dependency src/lib/theme-bootstrap.ts (@kira-kit/theme-bootstrap) shared by ThemeProvider and kiraBootScreen(), and added root bun run test suites covering site catalog bijection, theme bootstrap parity, installation recipe import closures, and the navigation lifecycle timeline.",
+      },
+      {
+        type: "changed",
+        title: "Single stylesheet on fresh CLI setup",
+        description:
+          "kira-kit init writes base styles, shared utilities, and theme tokens to the app's global stylesheet.",
+      },
+      {
+        type: "changed",
+        title: "Consolidated site route catalog & Vite-generated sitemap.xml",
+        description:
+          "Unified all 92 site routes, sidebar navigation, section breadcrumbs, Overview metrics, doc previous/next links, Open Graph metadata, and build-time dist/sitemap.xml generation behind src/components/site/site-catalog-data.ts (deleting tracked public/sitemap.xml), moved /components/spacer into Layout, and updated kira-kit build to report per-type item counts in public/llms.txt.",
+      },
+      {
+        type: "changed",
+        title: "Unified CLI configuration store & migrate cleanup",
+        description:
+          "Replaced readRawConfig/RawKiraConfig with a discriminated config loader (valid | missing | legacy | invalid) that fails fast on malformed kira-kit.json or components.json across every command, restricts kira-kit.json creation to init and migrate, validates migrated configs before writing or deleting (preserving a separate components.json when kira-kit.json already exists and deleting components.json only after it was consumed and cn rewrites/install succeed), and shares alias-aware source-root discovery across migrate and icon rewrites.",
+      },
+      {
+        type: "changed",
+        title: "Deepened CLI registry graph & item-driven installation recipes",
+        description:
+          "Deleted the hand-maintained lib-items.ts map and legacy SUPPORT_MODULES, indexing registry:lib modules directly from registry.json (failing fast on invalid source registries and validating sibling registry:lib relative imports), and drove all /docs/installation add commands from structured items lists.",
+      },
+      {
+        type: "fixed",
+        title: "CLI --radius cascade and saved theme preservation",
+        description:
+          "generateTheme() now emits --radius in both cssVars.theme and cssVars.light so preset radii override :root, kira-kit init --preset persists the applied preset's radius and surface geometry to kira-kit.json, and kira-kit theme --primary --apply inherits saved baseColor, radius, and surface from kira-kit.json unless overridden by flags.",
+      },
+      {
+        type: "fixed",
+        title: "CLI relocated lib imports and icon conversion scanning",
+        description:
+          "kira-kit add now rewrites relative imports between installed registry:lib items to match explicit target locations, and kira-kit theme --icon lucide --apply scans live root and sibling feature directories alongside configured roots while only advising removal of @tabler/icons-react when no imports remain.",
+      },
+      {
+        type: "fixed",
+        title: "Pre-paint theme bootstrap & cold-boot preset flash",
+        description:
+          "vite-boot-screen now removes the opposite .light/.dark class via @kira-kit/theme-bootstrap, hydrateThemeStudio() applies saved preset, token, and font styles synchronously before createRoot(...) (with PresetProvider syncing in useLayoutEffect), and dead kira-font* storage fallbacks were removed.",
+      },
+      {
+        type: "fixed",
+        title:
+          "Registry graph collisions, RouteTransition remounts, 404 metadata, and install recipes",
+        description:
+          "Keyed cycle detection by canonical item name so lib/color-picker no longer shadows ui/color-picker; omitted key={transitionKey} in RouteTransition when variant='none' and baked reduced-motion styles into NavigationProgress; guarded document metadata sync against writing 404 canonical URLs; and fixed missing view-transition, use-optimistic-commit, and standalone tooltip imports in /docs/installation.",
+      },
+      {
+        type: "added",
+        title: "Route Loading & Vite Boot Screen",
+        description:
+          "Added the framework-agnostic kiraBootScreen() Vite plugin and getBootScreenParts() SSR helper (React, Vue, Svelte, Solid, TanStack Start, Next.js, Astro), unified RouteLoadingScreen for slow page-to-page transitions, RouteLoadingOverlay, and enhanced RouteLoadingStatus (pill, bar, minimal variants, progress hairline, elapsed counter). Install with kira-kit add route-loading.",
+      },
+      {
+        type: "added",
+        title: "TooltipProvider installation guide",
+        description:
+          "Added a dedicated Tooltip Provider segment with a live delay-group preview to /docs/installation, wired TooltipProvider into the full-stack RootProviders architecture and install command, and added TooltipProviderInstallationCard to /components/tooltip.",
+      },
+      {
+        type: "fixed",
+        title: "ToggleGroup selection and indicator",
+        description:
+          "Cancelled changes preserve the selected and submitted values. Tab enters radio groups on the checked item. The pill tracks the selection when options arrive, reorder, resize, or move during an animation.",
+      },
+      {
+        type: "fixed",
+        title: "Vite boot screen encoding",
+        description:
+          "The boot screen injects its theme script after the UTF-8 declaration so the declaration stays within the first 1024 bytes of the HTML.",
+      },
+      {
+        type: "fixed",
+        title: "Cold-boot theme colors",
+        description:
+          "The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.",
+      },
+      {
+        type: "fixed",
+        title: "Route loading and completion",
+        description:
+          "Slow path and query changes show the loading screen. A visible screen stays up through redirects and replacement navigations and protects covered controls from pointer and keyboard input. Successful loads announce readiness after commit, and errors and not-found pages clear the status. Use the handle returned by start() to guard against stale completions.",
+      },
+    ],
+  },
   {
     version: "0.8.0",
     date: "November 28, 2026",
@@ -674,8 +780,10 @@ const CHANGE_BADGE_STYLES: Record<
 
 const SECTIONS: readonly TocEntry[] = [
   { id: "releases", label: "Releases" },
-  { id: "0.5.0", label: "0.5.0" },
-  { id: "0.4.0", label: "0.4.0" },
+  ...LATEST_RELEASES.map((release) => ({
+    id: releaseAnchorId(release.version),
+    label: release.version,
+  })),
   { id: "earlier-releases", label: "Earlier releases" },
   { id: "how-we-version", label: "How we version" },
 ];
@@ -985,12 +1093,6 @@ export default function ChangelogPage() {
       crumb="Changelog"
       description="Follow changes to the registry and CLI. Check breaking changes before updating local components."
       sections={SECTIONS}
-      previous={{ to: "/docs/form", label: "Form" }}
-      next={{
-        to: "/docs/introduction",
-        label: "Introduction",
-        icon: IconBook,
-      }}
     >
       <FilterChipsSection
         filter={filter}

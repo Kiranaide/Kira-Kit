@@ -1,4 +1,5 @@
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -10,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import * as lucide from "lucide-react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   TABLER_TO_LUCIDE,
   applyIconLibrary,
@@ -306,6 +307,33 @@ describe("rewriteIconSources", () => {
       TABLER_SOURCE,
     );
   });
+  it("scans live root files and sibling feature directories alongside src/", () => {
+    const dir = tempDir();
+
+    writeSource(dir, "src/button.tsx", TABLER_SOURCE);
+    writeSource(dir, "App.tsx", TABLER_SOURCE);
+    writeSource(dir, "features/billing/panel.tsx", TABLER_SOURCE);
+    writeSource(dir, "dist/bundle.tsx", TABLER_SOURCE);
+
+    const rewritten = rewriteIconSources(dir)
+      .map((path) => path.replaceAll("\\", "/"))
+      .sort();
+
+    expect(rewritten).toEqual([
+      "App.tsx",
+      "features/billing/panel.tsx",
+      "src/button.tsx",
+    ]);
+    expect(readFileSync(join(dir, "App.tsx"), "utf-8")).toContain(
+      'from "lucide-react"',
+    );
+    expect(
+      readFileSync(join(dir, "features/billing/panel.tsx"), "utf-8"),
+    ).toContain('from "lucide-react"');
+    expect(readFileSync(join(dir, "dist/bundle.tsx"), "utf-8")).toBe(
+      TABLER_SOURCE,
+    );
+  });
 });
 
 describe("applyIconLibrary", () => {
@@ -317,6 +345,11 @@ describe("applyIconLibrary", () => {
       JSON.stringify({
         dependencies: { "@tabler/icons-react": "^3.0.0" },
       }),
+      "utf-8",
+    );
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "tabler" }),
       "utf-8",
     );
     writeSource(dir, "src/welcome.tsx", TABLER_SOURCE);
@@ -345,6 +378,69 @@ describe("applyIconLibrary", () => {
     expect(pkg.dependencies["@tabler/icons-react"]).toBe("^3.0.0");
   });
 
+  it("does not synthesize a partial kira-kit.json when missing", async () => {
+    const dir = tempDir();
+
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ dependencies: { "lucide-react": "^1.76.0" } }),
+      "utf-8",
+    );
+
+    await applyIconLibrary(dir, "lucide", {
+      yes: true,
+      installer: fakeInstaller([]),
+    });
+
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
+  });
+});
+
+describe("applyIconLibrary (dependency-removal guidance)", () => {
+  it("reports honestly when @tabler/icons-react is still referenced after conversion", async () => {
+    const dir = tempDir();
+
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({
+        dependencies: {
+          "lucide-react": "^1.76.0",
+          "@tabler/icons-react": "^3.0.0",
+        },
+      }),
+      "utf-8",
+    );
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "tabler" }),
+      "utf-8",
+    );
+    writeSource(dir, "src/button.tsx", TABLER_SOURCE);
+    writeSource(
+      dir,
+      "App.tsx",
+      'import * as Tabler from "@tabler/icons-react";\nexport const ns = Tabler;\n',
+    );
+
+    const logSpy = vi.spyOn(console, "log").mockImplementation(() => {});
+
+    try {
+      await applyIconLibrary(dir, "lucide", {
+        yes: true,
+        installer: fakeInstaller([]),
+      });
+
+      const logged = logSpy.mock.calls.flat().join("\n");
+
+      expect(logged).toContain("still imported");
+      expect(logged).not.toContain("no longer imported");
+    } finally {
+      logSpy.mockRestore();
+    }
+  });
+});
+
+describe("applyIconLibrary (idempotence & tabler switch)", () => {
   it("skips the install when lucide-react is already present", async () => {
     const dir = tempDir();
 
@@ -367,6 +463,11 @@ describe("applyIconLibrary", () => {
   it("switching back to tabler records config without rewriting sources", async () => {
     const dir = tempDir();
 
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({ css: "src/index.css", iconLibrary: "lucide" }),
+      "utf-8",
+    );
     writeSource(
       dir,
       "src/a.tsx",
@@ -429,6 +530,7 @@ function checkFile(content: string): SourceFile {
 
 function iconMeta(): ItemMeta {
   return {
+    name: "test",
     dependencies: ["@tabler/icons-react"],
     registryDependencies: [],
     files: ["ui/test.tsx"],

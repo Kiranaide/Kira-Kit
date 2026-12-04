@@ -1502,7 +1502,7 @@ export default function ToggleGroupPage() {
       <PageHeader
         title="Toggle Group"
         description="A group of toggle buttons where one or multiple items can be selected. Three ARIA models (aria-current, radiogroup, aria-pressed), a sliding indicator, one-selected-always, form-field semantics, and full keyboard accessibility."
-        version="v2.2.1"
+        version="v2.2.4"
       />
 
       <FeatureGrid
@@ -2139,6 +2139,48 @@ const toggleGroupPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const toggleGroupPageChangelogEntries = [
+  {
+    version: "2.2.4",
+    date: "03 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Tab entry when a selected radio is disabled",
+        description:
+          "Tab enters a radio group on the first enabled item when the checked item is disabled or loading.",
+      },
+    ],
+  },
+  {
+    version: "2.2.3",
+    date: "01 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Selection, focus, and form values",
+        description:
+          "Cancelled changes preserve the selected item and form value. Tab enters a radio group on its checked item, and selecting another radio moves both the checked state and pill. Current mode exposes a group with aria-current on its selected item.",
+      },
+      {
+        type: "fixed",
+        title: "Pill alignment as items move",
+        description:
+          "The pill follows the selected item when options arrive or reorder, labels change width, or layout changes during a slide. Positioned wrappers and independently scaled axes preserve alignment.",
+      },
+    ],
+  },
+  {
+    version: "2.2.2",
+    date: "30 November 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Controlled slidingIndicator active pill visibility",
+        description:
+          "Removed the inline style={{ opacity: 0 }} and useGSAP revert cycle that hid the active pill on controlled initial values and parent re-renders. ToggleGroupIndicator now measures layout offsets via useLayoutEffect + ResizeObserver and matches data-pressed, aria-current, and aria-checked across all semantics modes.",
+      },
+    ],
+  },
   {
     version: "2.2.1",
     date: "26 November 2026",

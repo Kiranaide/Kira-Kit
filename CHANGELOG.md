@@ -6,6 +6,38 @@ components are source files you own, so entries describe the registry surface
 you install, not a published package's dependency tree. The CLI is versioned
 with Changesets; per-component history lives on each component's docs page.
 
+## 0.9.0 — December 4, 2026
+
+### Added
+
+- **KiraChart.** Added Apache ECharts line and bar charts with zoom, dashboard selection, and paginated data inspection. The registry checker validates dependencies across the files shipped by a UI item.
+- **Unified client navigation lifecycle (`RouteNavigationShell` & `bindNavigationLifecycle`).** Added `RouteNavigationShell`, `bindNavigationLifecycle`, `shouldRunRouteViewTransition`, and unified 120ms hairline progress timing (`getProgressPhase`, `progressDelayMs`, `progressFinishMs`) to `@kira-kit/route-loading`, plus a controlled `phase` prop on `NavigationProgress` (`@kira-kit/route-transition`).
+- **Canonical `@kira-kit/theme-bootstrap` lib & root test suite.** Extracted zero-dependency `src/lib/theme-bootstrap.ts` (`@kira-kit/theme-bootstrap`) shared by `ThemeProvider` and `kiraBootScreen()`, and added root `bun run test` suites verifying site catalog bijection, theme bootstrap parity, installation recipe import closures, and the navigation lifecycle timeline.
+- **Route Loading & Vite Boot Screen.** Added a framework-agnostic Vite cold-boot plugin (`kiraBootScreen()` in `src/lib/vite-boot-screen.ts`) plus `getBootScreenParts()` for non-Vite SSR frameworks (Next.js App Router, Astro) so zero-FOUC, theme-matched boot screens run without touching `index.html`. Added `RouteLoadingScreen` (unified boot-screen visuals for slow page-to-page navigation), `RouteLoadingOverlay`, enhanced `RouteLoadingStatus` (`pill`, `bar`, `minimal` variants, progress hairline, elapsed counter), and `dismissBootScreen()`. Install with `kira-kit add route-loading`.
+- **TooltipProvider installation guide.** Added a dedicated Tooltip Provider segment with a live delay-group preview to `/docs/installation`, wired `TooltipProvider` into the full-stack `RootProviders` architecture and install command, and added `TooltipProviderInstallationCard` to `/components/tooltip`.
+
+### Changed
+
+- **Single stylesheet on fresh CLI setup.** `kira-kit init` writes base styles, shared utilities, and theme tokens to the app's global stylesheet.
+
+- **Consolidated site route catalog & Vite-generated `sitemap.xml`.** Unified all 92 site routes, sidebar navigation, section breadcrumbs, Overview metrics, doc `previous`/`next` links, Open Graph metadata, and build-time `dist/sitemap.xml` generation behind `src/components/site/site-catalog-data.ts` (deleting tracked `public/sitemap.xml`), moved `/components/spacer` into Layout, and updated `kira-kit build` to report per-type item counts in `public/llms.txt`.
+- **Unified CLI configuration store & `migrate` cleanup.** Replaced `readRawConfig`/`RawKiraConfig` with a discriminated config loader (`valid | missing | legacy | invalid`) that fails fast on malformed `kira-kit.json` or `components.json` across every command, restricts `kira-kit.json` creation to `init` and `migrate`, validates migrated configs before writing or deleting (preserving a separate `components.json` when `kira-kit.json` already exists and deleting `components.json` only after it was consumed and `cn` rewrites/install succeed), and shares alias-aware source-root discovery (`resolveProjectSourceRoots` plus expanded ignore directories) across `migrate` and icon rewrites.
+- **Deepened CLI registry graph & item-driven installation recipes.** Deleted the hand-maintained `lib-items.ts` map and legacy `SUPPORT_MODULES`, indexing `registry:lib` modules directly from `registry.json` (failing fast on invalid source registries and supporting sibling `registry:lib` relative imports), and drove all `/docs/installation` add commands from structured `items` lists.
+
+### Fixed
+
+- **CLI `--radius` cascade and saved theme preservation.** `generateTheme()` now emits `--radius` in both `cssVars.theme` and `cssVars.light` so preset radii override `:root`, `kira-kit init --preset` persists the applied preset's `radius` and `surface` geometry to `kira-kit.json`, and `kira-kit theme --primary --apply` inherits saved `baseColor`, `radius`, and `surface` from `kira-kit.json` unless overridden by flags.
+- **CLI relocated lib imports and icon conversion scanning.** `kira-kit add` now rewrites relative imports between installed `registry:lib` items to match explicit `target` locations, and `kira-kit theme --icon lucide --apply` scans live root and sibling feature directories alongside configured roots while only advising removal of `@tabler/icons-react` when no imports remain.
+- **Pre-paint theme bootstrap & cold-boot preset flash.** `vite-boot-screen` now removes the opposite `.light`/`.dark` class via `@kira-kit/theme-bootstrap`, `hydrateThemeStudio()` applies saved preset, token, and font styles synchronously before `createRoot(...)` (with `PresetProvider` syncing in `useLayoutEffect`), and dead `kira-font*` storage fallbacks were removed.
+- **Registry graph collisions, `RouteTransition` remounts, 404 metadata, and install recipes.** Keyed cycle detection by canonical item name so `lib/color-picker` no longer shadows `ui/color-picker`; omitted `key={transitionKey}` in `RouteTransition` when `variant="none"` and baked reduced-motion styles into `NavigationProgress`; guarded document metadata sync against writing 404 canonical URLs; and fixed missing `view-transition`, `use-optimistic-commit`, and standalone `tooltip` imports in `/docs/installation`.
+
+- **Vite boot screen encoding.** The boot screen injects its theme script after the UTF-8 declaration so the declaration stays within the first 1024 bytes of Kira Kit's HTML.
+
+- **Cold-boot theme colors.** The kit applies the saved preset, base color, and surface to the boot screen before mounting. The cold-boot demo uses the same route-loading component as the kit.
+
+- **ToggleGroup selection and indicator.** Cancelled changes preserve the selected and submitted values. Tab enters radio groups on the checked item. The pill tracks the selection when options arrive, reorder, resize, or move during an animation.
+- **Route loading and completion.** Slow path and query changes show the loading screen. A visible screen stays up through redirects and replacement navigations and protects covered controls from pointer and keyboard input. Successful loads announce readiness after commit, and errors and not-found pages clear the status. Async adapters can use the handle returned by `start()` to guard against stale completions.
+
 ## 0.8.0 — November 28, 2026
 
 ### Added

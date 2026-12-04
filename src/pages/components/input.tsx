@@ -1306,7 +1306,7 @@ export default function InputPage() {
     <ComponentPage>
       <PageHeader
         title="Input"
-        version="v3.0.1"
+        version="v3.0.2"
         description="A comprehensive collection of input components for forms and data entry. Includes basic inputs, numeric inputs, formatted inputs, OTP, ratings, password fields, tag inputs, and composable patterns."
       />
 
@@ -2083,6 +2083,18 @@ const inputPageAPISections = [
 
 // Static demo metadata stays co-located and follows its source constants.
 const inputPageChangelogEntries = [
+  {
+    version: "3.0.2",
+    date: "02 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Full-shell theme-aware browser autofill styling",
+        description:
+          "Neutralized the inner <input> UA autofill box (preserving foreground text/caret contrast, prefers-reduced-motion safety, and forced-colors fallback) and lifted the autofill surface tint onto the entire rounded input-shell (bg-accent/40 light, dark:bg-accent/30 dark) so prefix, text, and suffix share one seamless, theme-harmonious wash.",
+      },
+    ],
+  },
   {
     version: "3.0.1",
     date: "28 November 2026",

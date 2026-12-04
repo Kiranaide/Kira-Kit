@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import gsap from "gsap";
-import { useGSAP } from "@gsap/react";
 import { ToggleGroup as ToggleGroupPrimitive } from "@base-ui/react/toggle-group";
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -313,59 +312,169 @@ function useSegmentCapWarning(
   }, [variant, count]);
 }
 
+const ACTIVE_ITEM_SELECTOR =
+  '[data-slot="toggle-group-item"][data-pressed], [data-slot="toggle-group-item"][aria-current="true"], [data-slot="toggle-group-item"][aria-checked="true"]';
+
+const ITEM_SELECTOR = '[data-slot="toggle-group-item"]';
+const GROUP_SELECTOR = '[data-slot="toggle-group"]';
+
+/**
+ * The pill sits at `left-0 top-0` in the group's padding box, so the target is
+ * expressed there: client rects, minus the border, divided by any ancestor
+ * scale, plus the group's scroll. Rects beat `offsetLeft`/`offsetTop` when the
+ * item's offsetParent is a wrapper or a transform sits above the group.
+ */
+function measureActiveSegment(container: HTMLDivElement) {
+  const active = container.querySelector<HTMLElement>(ACTIVE_ITEM_SELECTOR);
+
+  if (!active) return null;
+
+  const containerBox = container.getBoundingClientRect();
+  const itemBox = active.getBoundingClientRect();
+
+  if (itemBox.width === 0 || itemBox.height === 0) return null;
+
+  // An ancestor `scale(0.8, 1.3)` unscales each axis by a different factor, so
+  // the ratios are kept apart instead of sharing the width ratio.
+  const scaleX =
+    container.offsetWidth > 0 ? containerBox.width / container.offsetWidth : 1;
+
+  const scaleY =
+    container.offsetHeight > 0
+      ? containerBox.height / container.offsetHeight
+      : 1;
+
+  const safeX = scaleX > 0 ? scaleX : 1;
+  const safeY = scaleY > 0 ? scaleY : 1;
+
+  return {
+    x:
+      (itemBox.left - containerBox.left) / safeX -
+      container.clientLeft +
+      container.scrollLeft,
+    y:
+      (itemBox.top - containerBox.top) / safeY -
+      container.clientTop +
+      container.scrollTop,
+    width: itemBox.width / safeX,
+    height: itemBox.height / safeY,
+    autoAlpha: 1,
+  };
+}
+
+/**
+ * Items change geometry while the group's box stays put (late option, reorder,
+ * icon or font swap, narrowing parent), so items are observed too. `class` is
+ * the only attribute watched: gsap writes the indicator's inline style every
+ * frame, and observing `style` would feed this observer.
+ */
+function useIndicatorResync(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  syncPosition: (animate: boolean) => void,
+) {
+  React.useEffect(() => {
+    const container = containerRef.current;
+
+    if (!container || typeof ResizeObserver === "undefined") return;
+
+    const observed = new Set<Element>();
+    const observer = new ResizeObserver(() => syncPosition(false));
+
+    const observeItems = () => {
+      observer.observe(container);
+
+      const current = new Set(container.querySelectorAll(ITEM_SELECTOR));
+
+      for (const item of observed) {
+        if (current.has(item)) continue;
+
+        observed.delete(item);
+        observer.unobserve(item);
+      }
+
+      for (const item of current) {
+        if (observed.has(item)) continue;
+
+        observed.add(item);
+        observer.observe(item);
+      }
+    };
+
+    observeItems();
+
+    const mutations =
+      typeof MutationObserver === "undefined"
+        ? null
+        : new MutationObserver(() => {
+            observeItems();
+            syncPosition(false);
+          });
+
+    mutations?.observe(container, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributeFilter: ["class"],
+    });
+
+    return () => {
+      observer.disconnect();
+      mutations?.disconnect();
+    };
+  }, [containerRef, syncPosition]);
+}
+
 /**
  * Sliding pill behind the active item — the defining 2026 segmented-control
- * affordance. Position is measured from the pressed item rather than guessed
- * from an index, so it survives per-item width differences and wrapping.
+ * affordance. Position is measured from the active item's layout offset rather
+ * than guessed from an index, so it survives uneven widths, ancestor
+ * transforms, controlled initial values, re-renders, and font/resize shifts.
  */
 function ToggleGroupIndicator({
   containerRef,
   activeKey,
-  orientation,
   radius,
 }: {
   containerRef: React.RefObject<HTMLDivElement | null>;
   activeKey: string;
-  orientation: "horizontal" | "vertical";
   radius: "default" | "pill";
 }) {
   const indicatorRef = React.useRef<HTMLSpanElement>(null);
   const reducedMotion = useReducedMotion();
-  // Nothing to slide to until the first pressed item is measured.
   const hasPositioned = React.useRef(false);
+  const prevActiveKey = React.useRef<string>(activeKey);
 
-  useGSAP(
-    () => {
+  const lastTarget = React.useRef("");
+
+  const syncPosition = React.useCallback(
+    (animate: boolean) => {
       const container = containerRef.current;
       const indicator = indicatorRef.current;
 
       if (!container || !indicator) return;
 
-      const active = container.querySelector<HTMLElement>(
-        '[data-slot="toggle-group-item"][data-pressed]',
-      );
+      const next = measureActiveSegment(container);
 
-      if (!active) {
+      if (!next) {
         gsap.set(indicator, { autoAlpha: 0 });
         hasPositioned.current = false;
+        lastTarget.current = "";
 
         return;
       }
 
-      const box = active.getBoundingClientRect();
-      const parent = container.getBoundingClientRect();
+      const signature = `${next.x}|${next.y}|${next.width}|${next.height}`;
 
-      const next = {
-        x: box.left - parent.left,
-        y: box.top - parent.top,
-        width: box.width,
-        height: box.height,
-        autoAlpha: 1,
-      };
+      if (!animate && hasPositioned.current && signature === lastTarget.current)
+        return;
 
-      // Jump into place the first time (and whenever motion is reduced);
-      // slide only for subsequent selection changes.
-      if (!hasPositioned.current || reducedMotion) {
+      lastTarget.current = signature;
+
+      if (!animate || !hasPositioned.current || reducedMotion) {
+        // A layout change can land mid-tween (responsive parent, late item,
+        // spinner swap). A zero-duration set would be overwritten by the
+        // running tween, so kill it and snap to the measured geometry.
+        gsap.killTweensOf(indicator);
         hasPositioned.current = true;
         gsap.set(indicator, next);
 
@@ -379,11 +488,27 @@ function ToggleGroupIndicator({
         overwrite: "auto",
       });
     },
-    {
-      dependencies: [activeKey, orientation, reducedMotion],
-      scope: containerRef,
-    },
+    [containerRef, reducedMotion],
   );
+
+  React.useLayoutEffect(() => {
+    const keyChanged = prevActiveKey.current !== activeKey;
+    prevActiveKey.current = activeKey;
+    syncPosition(keyChanged);
+  });
+
+  // Separate from the sync so a re-measure on every commit cannot cancel the
+  // tween it just started.
+  React.useLayoutEffect(
+    () => () => {
+      const indicator = indicatorRef.current;
+
+      if (indicator) gsap.killTweensOf(indicator);
+    },
+    [],
+  );
+
+  useIndicatorResync(containerRef, syncPosition);
 
   return (
     <span
@@ -394,7 +519,6 @@ function ToggleGroupIndicator({
         "pointer-events-none absolute left-0 top-0 z-0 bg-background shadow-sm",
         radius === "pill" ? "rounded-full" : "rounded-md",
       )}
-      style={{ opacity: 0 }}
     />
   );
 }
@@ -525,8 +649,14 @@ function useToggleGroupState({
       return;
     }
 
-    if (!isControlled) setInternalValue(next);
     onValueChange?.(next, eventDetails);
+
+    // `resolvedValue` is the single authority Base UI, the pill, the hidden
+    // inputs, and the ARIA state all read, so a cancelled change must not
+    // commit here either — mirroring Base UI's own ordering.
+    if (eventDetails.isCanceled) return;
+
+    if (!isControlled) setInternalValue(next);
   };
 
   // Radio mode's selection-follows-focus needs to *set* a value, not toggle it.
@@ -587,8 +717,6 @@ interface GroupRenderArgs {
   multiple: boolean;
   loopFocus: boolean;
   disabled: boolean | undefined;
-  value: readonly string[] | undefined;
-  defaultValue: readonly string[] | undefined;
   handleValueChange: NonNullable<ToggleGroupPrimitive.Props["onValueChange"]>;
   describedBy: string | undefined;
   name: string | undefined;
@@ -599,35 +727,93 @@ interface GroupRenderArgs {
   props: GroupSeamArgs["rest"];
 }
 
-/** Context + primitive wrapper for the group; owns the describedBy wiring. */
-function GroupContextProvider(args: GroupRenderArgs) {
-  const {
-    contextValue,
-    containerRef,
-    isRadio,
-    required,
-    invalid,
-    errorMessage,
-    errorId,
-    variant,
-    orientation,
-    radius,
-    overflowMode,
-    slide,
-    className,
-    multiple,
-    loopFocus,
-    disabled,
-    value,
-    defaultValue,
-    handleValueChange,
-    describedBy,
-    name,
-    resolvedValue,
-    children,
-    props,
-  } = args;
+/**
+ * One Tab stop per radio group, on the checked item, so Tab lands on the
+ * selection instead of changing it. Base UI's composite writes `tabindex` from
+ * its own highlight index after the render props, so a render-prop `tabIndex`
+ * never reaches the DOM — the observer re-asserts the stop after its writes.
+ */
+function useRadioTabStop(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  enabled: boolean,
+) {
+  React.useEffect(() => {
+    const container = containerRef.current;
 
+    if (!enabled || !container) return undefined;
+
+    const sync = () => {
+      const items = [
+        ...container.querySelectorAll<HTMLElement>(ITEM_SELECTOR),
+      ].filter((item) => item.closest(GROUP_SELECTOR) === container);
+
+      const enabledItems = items.filter(
+        (item) => !item.matches(":disabled, [aria-disabled='true']"),
+      );
+
+      const checked = items.find(
+        (item) => item.getAttribute("aria-checked") === "true",
+      );
+
+      if (!checked) return;
+
+      const tabStop = enabledItems.includes(checked)
+        ? checked
+        : enabledItems[0];
+
+      for (const item of items) {
+        const stop = item === tabStop ? 0 : -1;
+
+        if (item.tabIndex !== stop) item.tabIndex = stop;
+      }
+    };
+
+    sync();
+
+    if (typeof MutationObserver === "undefined") return undefined;
+
+    const observer = new MutationObserver(sync);
+    observer.observe(container, {
+      attributes: true,
+      attributeFilter: [
+        "tabindex",
+        "aria-checked",
+        "disabled",
+        "aria-disabled",
+      ],
+      childList: true,
+      subtree: true,
+    });
+
+    return () => observer.disconnect();
+  }, [containerRef, enabled]);
+}
+
+/** Context + primitive wrapper for the group; owns the describedBy wiring. */
+function GroupContextProvider({
+  contextValue,
+  containerRef,
+  isRadio,
+  required,
+  invalid,
+  errorMessage,
+  errorId,
+  variant,
+  orientation,
+  radius,
+  overflowMode,
+  slide,
+  className,
+  multiple,
+  loopFocus,
+  disabled,
+  handleValueChange,
+  describedBy,
+  name,
+  resolvedValue,
+  children,
+  props,
+}: GroupRenderArgs) {
   return (
     <GroupErrorWrapper
       invalid={invalid}
@@ -642,7 +828,12 @@ function GroupContextProvider(args: GroupRenderArgs) {
           // ARIA17: "For a group of radio buttons, one should use
           // `role="radiogroup"` instead of `role="group"`." Base UI hard-codes
           // `role="group"`; `render`'s props merge last, so this overrides it.
-          render={isRadio ? <div role="radiogroup" /> : undefined}
+          // A caller-supplied `role` wins — `toolbar` is a legitimate override.
+          render={
+            isRadio && props.role === undefined ? (
+              <div role="radiogroup" />
+            ) : undefined
+          }
           aria-required={required || undefined}
           aria-invalid={invalid || undefined}
           className={(state) =>
@@ -661,8 +852,10 @@ function GroupContextProvider(args: GroupRenderArgs) {
           loopFocus={loopFocus}
           disabled={disabled}
           orientation={orientation ?? "horizontal"}
-          value={value}
-          defaultValue={defaultValue}
+          // Base UI is driven by the same resolved value the pill, the hidden
+          // inputs, and the ARIA state read, so a cancelled or vetoed change
+          // cannot leave one of them ahead of the others.
+          value={resolvedValue}
           onValueChange={handleValueChange}
           {...props}
           aria-describedby={describedBy}
@@ -676,7 +869,6 @@ function GroupContextProvider(args: GroupRenderArgs) {
             <ToggleGroupIndicator
               containerRef={containerRef}
               activeKey={resolvedValue.join("|")}
-              orientation={orientation ?? "horizontal"}
               radius={radius ?? "default"}
             />
           )}
@@ -836,8 +1028,6 @@ interface GroupSeamArgs {
   errorId: string;
   className: ToggleGroupProps["className"];
   loopFocus: boolean;
-  value: readonly string[] | undefined;
-  defaultValue: readonly string[] | undefined;
   handleValueChange: NonNullable<ToggleGroupPrimitive.Props["onValueChange"]>;
   name: string | undefined;
   describedByUser: string | undefined;
@@ -903,8 +1093,6 @@ function GroupSeam(args: GroupSeamArgs) {
       multiple={args.multiple}
       loopFocus={args.loopFocus}
       disabled={args.disabled}
-      value={args.value}
-      defaultValue={args.defaultValue}
       handleValueChange={args.handleValueChange}
       describedBy={useGroupDescribedBy(
         args.describedByUser,
@@ -957,8 +1145,10 @@ function ToggleGroup(props: ToggleGroupProps) {
     { value, defaultValue, multiple, allowEmpty, onValueChange },
   );
 
-  const isRadio = semantics !== "toggle" && !multiple;
+  const isRadio = semantics === "radio" && !multiple;
   const slide = slidingIndicator && !multiple;
+
+  useRadioTabStop(containerRef, isRadio);
 
   // Render seam: everything ToggleGroup derived, forwarded to the provider.
   return (
@@ -984,8 +1174,6 @@ function ToggleGroup(props: ToggleGroupProps) {
       errorId={errorId}
       className={className}
       loopFocus={loopFocus}
-      value={value}
-      defaultValue={defaultValue}
       handleValueChange={handleValueChange}
       name={name}
       describedByUser={rest["aria-describedby"]}
@@ -1080,6 +1268,16 @@ function ItemTooltip({
 }
 
 /** Item focus/click/press handlers (radio-mode selection + press bounce). */
+/** True when focus came from an item inside the same group (an arrow key). */
+function isFocusFromItem(event: React.FocusEvent<HTMLButtonElement>) {
+  const { currentTarget, relatedTarget } = event;
+
+  return (
+    relatedTarget instanceof Node &&
+    currentTarget.closest(GROUP_SELECTOR)?.contains(relatedTarget) === true
+  );
+}
+
 function useToggleGroupItemHandlers({
   isDisabled,
   isSelected,
@@ -1107,10 +1305,9 @@ function useToggleGroupItemHandlers({
 }) {
   const pressBounce = usePressBounce(itemRef, bounceEnabled);
 
-  // M3 Expressive selection spring: fires when this item becomes selected.
-  // Render stays pure — the flip is detected with the render-time
-  // previous-value pattern (playbook §4); the tween runs from the effect and
-  // is interruptible (`overwrite: "auto"`) + reduced-motion gated.
+  // M3 Expressive selection spring: render stays pure — the flip is detected
+  // with the render-time previous-value pattern (playbook §4) and the tween
+  // runs from the effect, interruptible and reduced-motion gated.
   const [prevSelected, setPrevSelected] = React.useState(isSelected);
   const justSelected = isSelected && !prevSelected;
 
@@ -1133,10 +1330,10 @@ function useToggleGroupItemHandlers({
   }, [justSelected, springEnabled, reducedMotion, itemRef]);
 
   /**
-   * Selection-follows-focus, the APG radio-group behaviour. Base UI's composite
-   * already owns roving tabindex and arrow-key focus movement, so selection
-   * only has to follow the focus it produces. Guarded on `isSelected` so the
-   * commit is idempotent, and on `disabled` so a skipped item can't select.
+   * Selection-follows-focus (APG): Base UI owns arrow-key focus movement, so
+   * selection only follows it — guarded on `isSelected` for idempotence and on
+   * `disabled` so a skipped item cannot select. Focus arriving from outside the
+   * group is a Tab entry and must not change the value.
    */
   const handleFocus: NonNullable<TogglePrimitive.Props["onFocus"]> = (
     event,
@@ -1144,6 +1341,9 @@ function useToggleGroupItemHandlers({
     props.onFocus?.(event);
 
     if (!useRadio || isSelected || isDisabled) return;
+
+    if (!isFocusFromItem(event)) return;
+
     selectValue(value, event.nativeEvent, event.currentTarget);
   };
 
@@ -1175,9 +1375,9 @@ function useToggleGroupItemHandlers({
   };
 
   // `aria-current` and `aria-pressed` are never both present (§3 seam note).
-  // SAFETY: aria-pressed/aria-current/role/aria-checked are valid button
-  // attributes; the casts exist because mergeProps' generic rejects a bare
-  // literal (playbook §3 pattern).
+  // The radio group's Tab stop is owned by `useRadioTabStop`.
+  // SAFETY: aria-* and role are valid button attributes; the casts exist
+  // because mergeProps' generic rejects a bare literal (playbook §3).
   const renderState = mergeProps<"button">(
     {
       "aria-pressed": useCurrent || useRadio ? undefined : isSelected,

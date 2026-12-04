@@ -159,7 +159,6 @@
       "categories": ["data-display", "form"],
       "dependencies": [
         "@base-ui/react",
-        "@gsap/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",
@@ -361,6 +360,30 @@
       "files": [
         {
           "path": "center.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
+      "name": "chart",
+      "type": "registry:ui",
+      "title": "Chart",
+      "description": "Responsive Apache ECharts covering Cartesian, pie, financial, and matrix plots with interactive legends, linked time viewports, exact data tables, annotations, and bounded dense-data rendering.",
+      "categories": ["data-display"],
+      "dependencies": [
+        "@tabler/icons-react",
+        "class-variance-authority",
+        "cn",
+        "echarts"
+      ],
+      "registryDependencies": [
+        "@kira-kit/button",
+        "@kira-kit/skeleton",
+        "@kira-kit/use-reduced-motion"
+      ],
+      "files": [
+        {
+          "path": "chart.tsx",
           "type": "registry:ui"
         }
       ]
@@ -1112,6 +1135,25 @@
       ]
     },
     {
+      "name": "route-loading",
+      "type": "registry:ui",
+      "title": "Route Loading",
+      "description": "Framework-agnostic Vite cold-boot plugin & SSR helpers plus unified RouteNavigationShell, bindNavigationLifecycle router seam, RouteLoadingScreen, passive scrim overlay, and status indicator for slow navigations.",
+      "categories": ["navigation", "feedback"],
+      "dependencies": ["class-variance-authority", "cn"],
+      "registryDependencies": [
+        "@kira-kit/route-transition",
+        "@kira-kit/vite-boot-screen"
+      ],
+      "files": [
+        {
+          "path": "route-loading.tsx",
+          "type": "registry:ui"
+        }
+      ],
+      "css": "@theme inline {\n  --animate-shimmer: shimmer 2s infinite;\n}\n\n@keyframes shimmer {\n  0% { transform: translateX(-100%); }\n  100% { transform: translateX(100%); }\n}"
+    },
+    {
       "name": "route-transition",
       "type": "registry:ui",
       "title": "Route Transition",
@@ -1385,17 +1427,17 @@
       "name": "stats-card",
       "type": "registry:ui",
       "title": "Stats Card",
-      "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Recharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
+      "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Apache ECharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
       "categories": ["data-display", "animation"],
       "dependencies": [
         "@base-ui/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",
-        "gsap",
-        "recharts"
+        "gsap"
       ],
       "registryDependencies": [
+        "@kira-kit/chart",
         "@kira-kit/component-utils",
         "@kira-kit/drawer",
         "@kira-kit/use-reduced-motion"
@@ -1521,16 +1563,21 @@
       "name": "theme-provider",
       "type": "registry:ui",
       "title": "Theme Provider",
-      "description": "Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell.",
+      "description": "Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell. Theme swaps run inside a GPU-composited View Transition with five curated variants — circle, fade, wipe, curtain, and none — plus an interruptible sun/moon icon morph.",
       "categories": ["theme", "utility"],
       "dependencies": ["@tabler/icons-react", "cn"],
-      "registryDependencies": ["@kira-kit/button"],
+      "registryDependencies": [
+        "@kira-kit/button",
+        "@kira-kit/theme-bootstrap",
+        "@kira-kit/view-transition"
+      ],
       "files": [
         {
           "path": "theme-provider.tsx",
           "type": "registry:ui"
         }
-      ]
+      ],
+      "css": "/* Theme swap: per-element colour transitions are suspended so chrome snaps to the new tokens inside the View Transition snapshot instead of lagging behind it. The toggle icon stays exempt so its sun/moon morph keeps running. */\n:root[data-theme-transition]\n  *:not([data-slot=\"theme-toggle-icon\"]):not([data-slot=\"theme-toggle-icon\"] *),\n:root[data-theme-transition] *::before,\n:root[data-theme-transition] *::after {\n  transition-duration: 0s !important;\n}\n\n/* Origin-aware reveal: the old frame stays flat underneath while the new frame is clipped open by a WAAPI circle (see @kira-kit/view-transition). */\n:root[data-theme-transition=\"reveal\"]::view-transition-image-pair(root) {\n  isolation: auto;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-old(root),\n:root[data-theme-transition=\"reveal\"]::view-transition-new(root) {\n  animation: none;\n  mix-blend-mode: normal;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-old(root) {\n  z-index: 1;\n}\n\n:root[data-theme-transition=\"reveal\"]::view-transition-new(root) {\n  z-index: 2;\n}\n\n/* Unanchored swap (programmatic setTheme, command palettes): one short crossfade instead of a bloom from an arbitrary corner. */\n:root[data-theme-transition=\"fade\"]::view-transition-old(root),\n:root[data-theme-transition=\"fade\"]::view-transition-new(root) {\n  animation-duration: 180ms;\n  animation-timing-function: cubic-bezier(0.23, 1, 0.32, 1);\n}\n\n@media (prefers-reduced-motion: reduce) {\n  ::view-transition-old(root),\n  ::view-transition-new(root) {\n    animation-duration: 0.01ms !important;\n  }\n}"
     },
     {
       "name": "time-picker",
@@ -1631,7 +1678,6 @@
       "categories": ["form", "animation"],
       "dependencies": [
         "@base-ui/react",
-        "@gsap/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",

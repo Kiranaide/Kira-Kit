@@ -229,8 +229,6 @@ export default function CliPage() {
     <DocPage
       title="CLI"
       description="Create projects, install source files, inspect the registry, and run quality checks."
-      previous={{ to: "/docs/transitions", label: "Transitions" }}
-      next={{ to: "/docs/typeset", label: "Typeset" }}
     >
       <DocSection
         id="run-the-cli"

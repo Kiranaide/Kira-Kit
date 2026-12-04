@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useGSAP } from "@gsap/react";
+import { Link } from "@tanstack/react-router";
 import {
   IconCheck,
   IconFolderCode,
@@ -90,9 +91,9 @@ const configuredRows: Record<
         "Vite resolves @ to src/ and already loads the React and Tailwind plugins.",
     },
     {
-      title: "Kira registry & styles",
+      title: "Kira registry, styles & hooks",
       description:
-        "kira-kit.json, base CSS, and Kira utility styles are in place.",
+        "kira-kit.json, base CSS, Kira utility styles, and the default use-reduced-motion hook are in place.",
     },
   ],
   existing: [
@@ -112,9 +113,9 @@ const configuredRows: Record<
         "Match Vite’s resolve.alias to the TypeScript path and keep existing Vite plugins and settings.",
     },
     {
-      title: "Kira registry & styles",
+      title: "Kira registry, styles & hooks",
       description:
-        "Update kira-kit.json and add Kira’s base styles while preserving existing theme CSS where possible.",
+        "Update kira-kit.json, add Kira’s base styles while preserving existing theme CSS where possible, and scaffold the default use-reduced-motion hook.",
     },
   ],
 };
@@ -438,8 +439,8 @@ function AppShellGuideSection({ cli }: { cli: string }) {
   return (
     <DocSection
       id="core-modules"
-      title="ThemeProvider, Sidebar, Toast & RouteTransition"
-      description="Install and configure each app-level module independently — or wire all four together in one root-to-shell stack."
+      title="ThemeProvider, TooltipProvider, Sidebar, Toast & RouteTransition"
+      description="Install and configure each app-level module independently — or wire all five together in one root-to-shell stack."
     >
       <SegmentedInstallationGuide cli={cli} />
     </DocSection>
@@ -488,8 +489,6 @@ export default function InstallationPage() {
     <DocPage
       title="Installation"
       description="Get Tailwind, theme tokens, and your first Kira Kit component into a React project."
-      previous={{ to: "/docs/introduction", label: "Introduction" }}
-      next={{ to: "/docs/theming", label: "Theming" }}
     >
       <DocSection id="choose-a-setup-path" title="Choose a setup path">
         <SetupPathPicker
@@ -525,6 +524,16 @@ export default function InstallationPage() {
             },
           ]}
         />
+        <p className="text-sm text-muted-foreground">
+          For a pre-JavaScript boot screen and slow navigation feedback, see the{" "}
+          <Link
+            to="/components/route-loading"
+            className="underline underline-offset-4"
+          >
+            Route Loading installation guide
+          </Link>
+          .
+        </p>
       </DocSection>
 
       <DocSection id="verify-the-setup" title="Verify the setup">

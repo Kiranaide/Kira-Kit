@@ -17,6 +17,7 @@ import {
 import { cn } from "cn";
 import { DocPage, DocSection } from "@/components/docs/doc-page";
 import { Reveal } from "@/components/docs/layout";
+import { COMPONENT_PAGE_COUNT } from "@/components/site/site-catalog-data";
 import { buttonVariants } from "@/components/ui/button";
 
 const INIT_COMMAND = "npx kira-kit init";
@@ -27,7 +28,11 @@ const QUICKSTART_COMMANDS = [
 ] as const;
 
 const METRICS = [
-  { value: "90+", label: "Components & hooks", detail: "Source registry" },
+  {
+    value: String(COMPONENT_PAGE_COUNT),
+    label: "Components & layouts",
+    detail: "Source registry",
+  },
   { value: "4px", label: "Spacing contract", detail: "xs 28px → xl 44px" },
   { value: "WCAG AA", label: "Accessibility", detail: "Contrast & keyboard" },
   { value: "0", label: "Runtime lock-in", detail: "Copy into your repo" },

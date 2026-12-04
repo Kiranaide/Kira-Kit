@@ -1,5 +1,6 @@
 import * as React from "react";
 import { Outlet } from "@tanstack/react-router";
+import { RoutePending } from "@/components/route/route-pending";
 import { ThemeProvider } from "@/components/ui/theme-provider";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { SiteSpotlightProvider } from "@/components/site/site-spotlight-context";
@@ -51,7 +52,9 @@ export function RootProviders() {
           <TooltipProvider>
             <SiteSpotlightProvider>
               <DeferredToastViewport />
-              <Outlet />
+              <RoutePending>
+                <Outlet />
+              </RoutePending>
             </SiteSpotlightProvider>
           </TooltipProvider>
         </OptimisticFeedbackProvider>

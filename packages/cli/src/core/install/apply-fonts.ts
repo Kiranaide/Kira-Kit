@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  readRawConfig,
+  readConfig,
   updateThemeConfig,
-  type RawKiraThemeConfig,
+  type KiraThemeConfig,
 } from "../../lib/config";
 import { success } from "../../lib/logger";
 import {
@@ -32,7 +32,7 @@ const DISPLAY_HEADING_FAMILY =
   "font-family: var(--font-display, var(--font-sans));";
 
 export function detectCssPath(cwd: string): string {
-  const configured = readRawConfig(cwd)?.css;
+  const configured = readConfig(cwd)?.css;
 
   if (configured) return configured;
 
@@ -181,9 +181,7 @@ function recordFontConfig(
   mono: FontSpec,
   options: ApplyFontsOptions,
 ): void {
-  if (!readRawConfig(cwd)) return;
-
-  const patch: Partial<RawKiraThemeConfig> = {
+  const patch: Partial<KiraThemeConfig> = {
     font: sans.name,
     fontMono: mono.name,
   };

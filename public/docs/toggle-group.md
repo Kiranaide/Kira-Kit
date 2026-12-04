@@ -11,7 +11,6 @@ kira-kit add @kira-kit/toggle-group
 ## Dependencies
 
 - @base-ui/react
-- @gsap/react
 - @tabler/icons-react
 - class-variance-authority
 - cn

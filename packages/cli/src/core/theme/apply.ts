@@ -1,11 +1,11 @@
 import { existsSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  readRawConfig,
+  readConfig,
   updateThemeConfig,
-  type RawKiraConfig,
-  type RawKiraThemeConfig,
+  type KiraThemeConfig,
 } from "../../lib/config";
+import type { KiraConfig } from "../../types";
 import { ValidationError } from "../../lib/errors";
 import type { RegistryItemPayload } from "../../lib/schemas";
 import { mergeCssVars, type CssVars } from "../css/stylesheet";
@@ -59,6 +59,10 @@ export interface ResolvedThemeSelection {
   baseColor?: BaseColorName;
   radius?: ResolvedRadius;
   surface?: SurfacePreset;
+  /** Saved values from kira-kit.json inherited by custom `--primary` generation. */
+  savedBaseColor?: BaseColorName;
+  savedRadius?: ResolvedRadius;
+  savedSurface?: SurfacePreset;
   hasFonts: boolean;
   hasRequestedFonts: boolean;
   hasIcon: boolean;
@@ -87,7 +91,7 @@ export function resolveBaseColorOption(
   return trimmed;
 }
 
-function pickFontSlots(flags: ThemeFlags, theme: RawKiraThemeConfig) {
+function pickFontSlots(flags: ThemeFlags, theme: KiraThemeConfig) {
   const preset = flags.fontPreset
     ? resolveFontPreset(flags.fontPreset)
     : undefined;
@@ -104,9 +108,9 @@ function pickFontSlots(flags: ThemeFlags, theme: RawKiraThemeConfig) {
 
 function resolveTypographySelection(
   flags: ThemeFlags,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ) {
-  const theme: RawKiraThemeConfig = raw?.theme ?? {};
+  const theme: KiraThemeConfig = config?.theme ?? {};
   const slots = pickFontSlots(flags, theme);
 
   const headingTracking = Object.values(FONT_PRESETS).find(
@@ -133,6 +137,45 @@ function resolveTypographySelection(
   };
 }
 
+interface SavedThemeTokens {
+  savedBaseColor?: BaseColorName;
+  savedRadius?: ResolvedRadius;
+  savedSurface?: SurfacePreset;
+}
+
+function readSavedTokens(config: KiraConfig | null): SavedThemeTokens {
+  const theme = config?.theme;
+
+  if (!theme) return {};
+
+  const savedBaseColor =
+    theme.baseColor && isBaseColorName(theme.baseColor)
+      ? theme.baseColor
+      : undefined;
+
+  let savedRadius: ResolvedRadius | undefined;
+
+  if (theme.radius) {
+    try {
+      savedRadius = resolveRadius(theme.radius);
+    } catch {
+      savedRadius = undefined;
+    }
+  }
+
+  let savedSurface: SurfacePreset | undefined;
+
+  if (theme.surface) {
+    try {
+      savedSurface = resolveSurface(theme.surface);
+    } catch {
+      savedSurface = undefined;
+    }
+  }
+
+  return { savedBaseColor, savedRadius, savedSurface };
+}
+
 /**
  * Resolve theme, typography, geometry, and icon flags against `kira-kit.json`
  * with one precedence contract shared by `init` and `theme`.
@@ -141,15 +184,17 @@ export function resolveThemeSelection(
   cwd: string,
   flags: ThemeFlags,
 ): ResolvedThemeSelection {
-  const raw = readRawConfig(cwd);
-  const typo = resolveTypographySelection(flags, raw);
+  const config = readConfig(cwd);
+  const typo = resolveTypographySelection(flags, config);
   const baseColor = resolveBaseColorOption(flags.baseColor);
   const radius = flags.radius ? resolveRadius(flags.radius) : undefined;
   const surface = flags.surface ? resolveSurface(flags.surface) : undefined;
-  const iconChoice = firstDefined([flags.icon, raw?.iconLibrary]);
+  const saved = readSavedTokens(config);
+  const iconChoice = firstDefined([flags.icon, config?.iconLibrary]);
 
   return {
     ...typo,
+    ...saved,
     iconLibrary: resolveIconLibrary(iconChoice),
     baseColor,
     radius,
@@ -160,7 +205,7 @@ export function resolveThemeSelection(
 }
 
 export function attachThemeConfigFields(
-  target: RawKiraThemeConfig,
+  target: KiraThemeConfig,
   selection: ResolvedThemeSelection,
 ): void {
   if (selection.display) target.fontDisplay = selection.display.name;
@@ -174,21 +219,31 @@ export function attachThemeConfigFields(
 
 export interface PersistThemeOptions {
   defaultBaseColor?: BaseColorName;
+  defaultRadius?: string;
+  defaultSurface?: string;
   preset?: string;
   primary?: string;
 }
 
-export function persistThemeConfig(
-  cwd: string,
+function resolvePersistedBaseColor(
   selection: ResolvedThemeSelection,
-  options: PersistThemeOptions = {},
-): void {
-  const raw = readRawConfig(cwd);
+  options: PersistThemeOptions,
+): BaseColorName | undefined {
+  if (selection.baseColor) return selection.baseColor;
 
-  if (!raw) return;
+  if (options.primary && selection.savedBaseColor) {
+    return selection.savedBaseColor;
+  }
 
-  const patch: Partial<RawKiraThemeConfig> = {};
-  const nextBase = selection.baseColor ?? options.defaultBaseColor;
+  return options.defaultBaseColor;
+}
+
+function buildThemePatch(
+  selection: ResolvedThemeSelection,
+  options: PersistThemeOptions,
+): Partial<KiraThemeConfig> {
+  const patch: Partial<KiraThemeConfig> = {};
+  const nextBase = resolvePersistedBaseColor(selection, options);
 
   if (options.preset) {
     patch.preset = options.preset;
@@ -200,9 +255,22 @@ export function persistThemeConfig(
 
   if (nextBase) patch.baseColor = nextBase;
 
-  if (selection.radius) patch.radius = selection.radius.name;
+  const nextRadius = selection.radius?.name ?? options.defaultRadius;
+  const nextSurface = selection.surface?.name ?? options.defaultSurface;
 
-  if (selection.surface) patch.surface = selection.surface.name;
+  if (nextRadius) patch.radius = nextRadius;
+
+  if (nextSurface) patch.surface = nextSurface;
+
+  return patch;
+}
+
+export function persistThemeConfig(
+  cwd: string,
+  selection: ResolvedThemeSelection,
+  options: PersistThemeOptions = {},
+): void {
+  const patch = buildThemePatch(selection, options);
 
   if (Object.keys(patch).length > 0) {
     updateThemeConfig(cwd, patch);
@@ -256,7 +324,15 @@ export function applyStandaloneTokens(
 /** Generate a custom OKLCH theme, printing a clean error on contrast failure. */
 export function buildCustomTheme(
   primary: string,
-  selection: Pick<ResolvedThemeSelection, "baseColor" | "radius" | "surface">,
+  selection: Pick<
+    ResolvedThemeSelection,
+    | "baseColor"
+    | "radius"
+    | "surface"
+    | "savedBaseColor"
+    | "savedRadius"
+    | "savedSurface"
+  >,
 ): GeneratedTheme | null {
   try {
     return generateTheme({
@@ -264,9 +340,9 @@ export function buildCustomTheme(
       title: "Custom Kira Kit theme",
       description: `Custom OKLCH theme generated from primary ${primary}.`,
       primary,
-      baseColor: selection.baseColor ?? "neutral",
-      radius: selection.radius?.name,
-      surface: selection.surface?.name,
+      baseColor: selection.baseColor ?? selection.savedBaseColor ?? "neutral",
+      radius: (selection.radius ?? selection.savedRadius)?.name,
+      surface: (selection.surface ?? selection.savedSurface)?.name,
     });
   } catch (error) {
     if (error instanceof ThemeContrastError) {

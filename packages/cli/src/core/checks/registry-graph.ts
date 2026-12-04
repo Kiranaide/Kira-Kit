@@ -8,19 +8,21 @@ function stripNamespace(dep: string): string {
     : dep;
 }
 
-function itemBaseName(key: string): string {
-  return key.replace(/^(?:ui|hooks|lib)\//, "");
-}
-
 /**
  * Whole-graph check: verifies that `registryDependencies` across all registry
- * items form a DAG (no circular dependencies).
+ * items form a DAG (no circular dependencies). Keyed by canonical `meta.name`
+ * so file-subpath keys like `lib/color-picker` never shadow `ui/color-picker`.
  */
 export function checkRegistryGraph(items: Map<string, ItemMeta>): Finding[] {
   const byName = new Map<string, { key: string; meta: ItemMeta }>();
 
   for (const [key, meta] of items.entries()) {
-    byName.set(itemBaseName(key), { key, meta });
+    const existing = byName.get(meta.name);
+
+    // Prefer the canonical prefixed item key (e.g. "ui/color-picker") for display.
+    if (!existing || key.includes("/")) {
+      byName.set(meta.name, { key, meta });
+    }
   }
 
   const findings: Finding[] = [];

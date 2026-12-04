@@ -1,17 +1,54 @@
-# Local dev/test artifacts
-node_modules
-dist
-packages/cli/node_modules
-packages/cli/dist
+# Every entry here is either non-build noise or output the image regenerates
+# itself. Keeping the context small is what lets one edit invalidate one layer.
 
-# VCS / editor
+# VCS / editor / AI / OS
 .git
 .github
+.agents
+.cursor
+.vscode
+.idea
+.DS_Store
+Thumbs.db
 
-# Logs and scratch files
-*.log
-debug.log
-tsc-errors.log
-
-# Generated docs app copies (not needed in the image)
+# Build outputs, local artifacts, secrets
+node_modules
+dist
+dist-ssr
+packages/cli/node_modules
+packages/cli/dist
 packages/cli/docs
+packages/cli/tsconfig.tsbuildinfo
+release-artifacts
+exports
+.env
+.env.*
+*.log
+
+# Generated public/ trees — rebuilt by the registry-build stage, so static
+# public/ stays disjoint and keeps its own cached layer.
+public/r
+public/docs
+public/schema
+public/llms.txt
+
+# Non-build repo files, CLI tests and tooling
+DESIGN.pen
+tools
+scripts
+packages/cli/test
+packages/cli/.changeset
+packages/cli/scripts
+packages/cli/tsdown.config.ts
+packages/cli/tsconfig.json
+*.md
+packages/cli/*.md
+oxlint.config.ts
+.prettierrc.json
+.prettierignore
+lighthouse-budget.json
+vercel.json
+stagewise.json
+docker-compose.yml
+Dockerfile
+.gitignore

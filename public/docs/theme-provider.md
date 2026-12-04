@@ -1,6 +1,6 @@
 # Theme Provider
 
-Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell.
+Lightweight light/dark theme context with localStorage persistence, system preference detection, useTheme hook, and a composable ThemeToggle button decoupled from any navigation shell. Theme swaps run inside a GPU-composited View Transition with five curated variants — circle, fade, wipe, curtain, and none — plus an interruptible sun/moon icon morph.
 
 ## Install
 
@@ -16,6 +16,8 @@ kira-kit add @kira-kit/theme-provider
 ## Registry dependencies
 
 - @kira-kit/button
+- @kira-kit/theme-bootstrap
+- @kira-kit/view-transition
 
 ## Usage
 

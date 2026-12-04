@@ -37,8 +37,8 @@ Set up a project for Kira Kit:
 1. Writes or repairs `kira-kit.json` (`css`, `theme`, standard aliases, the
    `@kira-kit` registry — existing entries are never overwritten)
 2. Enforces the React 19.2+ floor
-3. Installs the kit's base CSS (tokens, safelists, keyframes, `@theme inline`)
-   and the vendored `kira-utilities.css` — unless a theme already exists
+3. Writes base styles, theme tokens, and shared utilities to the app's global
+   stylesheet on fresh setup and scaffolds the default `use-reduced-motion` hook
 4. Installs the base dependencies (`@base-ui/react`, `cn`,
    `class-variance-authority`, the chosen icon library, `tailwindcss`,
    `tw-animate-css`, and the chosen `@fontsource-variable` fonts)
@@ -258,9 +258,9 @@ bun run build       # embed-assets + tsdown → dist/index.mjs
 ```
 
 `bun run build` first runs `scripts/embed-assets.ts`, which embeds the kit's
-base CSS, vendored utilities, and default theme tokens into
-`src/generated/assets.ts`. A drift-guard test fails if the embedded assets fall
-out of sync with `src/index.css`.
+base CSS, vendored utilities, default `use-reduced-motion` hook, and default
+theme tokens into `src/generated/assets.ts`. A drift-guard test fails if the
+embedded assets fall out of sync with the kit sources.
 
 When source registries change, refresh dependency/file facts with
 `bun run scripts/scaffold-sources.ts` (curated titles/descriptions/categories

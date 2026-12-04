@@ -1,10 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { relative } from "node:path";
-import { collectSourceFiles } from "../../lib/fs-walk";
-import { updateRawConfig } from "../../lib/config";
+import { collectSourceFilesInRoots } from "../../lib/fs-walk";
+import { readConfig, updateConfig } from "../../lib/config";
 import { ValidationError } from "../../lib/errors";
 import { info, success } from "../../lib/logger";
+import { extractImports } from "../registry/extract";
 import { ensureNpmDeps, readConsumerPackage, type DepInstaller } from "./deps";
+import { resolveProjectSourceRoots } from "./targets";
 
 /**
  * Tabler → lucide name map. Local bindings stay `IconX` after the rewrite,
@@ -102,6 +104,7 @@ export const TABLER_TO_LUCIDE = {
   IconStarFilled: "Star",
   IconStarHalfFilled: "StarHalf",
   IconSun: "Sun",
+  IconTable: "Table",
   IconTrash: "Trash2",
   IconTrendingDown: "TrendingDown",
   IconTrendingUp: "TrendingUp",
@@ -186,12 +189,18 @@ export function rewriteIconImports(content: string): string {
   return rewriteStrokeProps(injectFilledProps(rewritten), locals);
 }
 
+function projectSourceFiles(cwd: string): string[] {
+  const roots = resolveProjectSourceRoots(cwd, readConfig(cwd));
+
+  return collectSourceFilesInRoots([cwd, ...roots]);
+}
+
 /**
- * Convert every tabler-importing source file under cwd to lucide.
+ * Convert every tabler-importing source file under the project's source roots to lucide.
  * Returns the rewritten paths relative to cwd.
  */
 export function rewriteIconSources(cwd: string): string[] {
-  const files = collectSourceFiles(cwd);
+  const files = projectSourceFiles(cwd);
 
   const rewritten: string[] = [];
 
@@ -211,8 +220,24 @@ export function rewriteIconSources(cwd: string): string[] {
   return rewritten;
 }
 
+const TABLER_REQUIRE_RE = /\brequire\s*\(\s*(["'])@tabler\/icons-react\1\s*\)/;
+
+function hasTablerImports(cwd: string): boolean {
+  return projectSourceFiles(cwd).some((file) => {
+    const content = readFileSync(file, "utf-8");
+
+    if (!content.includes("@tabler/icons-react")) return false;
+
+    if (TABLER_REQUIRE_RE.test(content)) return true;
+
+    return extractImports(content, file).external.some(
+      (imp) => imp.specifier === "@tabler/icons-react",
+    );
+  });
+}
+
 function hasLucideImports(cwd: string): boolean {
-  return collectSourceFiles(cwd).some((file) =>
+  return projectSourceFiles(cwd).some((file) =>
     readFileSync(file, "utf-8").includes('from "lucide-react"'),
   );
 }
@@ -255,10 +280,21 @@ async function applyLucide(
     success(`Rewrote ${rewritten.length} source file(s) to lucide-react.`);
   }
 
-  if (pkg.dependencies?.["@tabler/icons-react"]) {
-    info(
-      "@tabler/icons-react is no longer imported — you can remove it from package.json.",
-    );
+  const hasTablerDep = Boolean(
+    pkg.dependencies?.["@tabler/icons-react"] ||
+    pkg.devDependencies?.["@tabler/icons-react"],
+  );
+
+  if (hasTablerDep) {
+    if (hasTablerImports(cwd)) {
+      info(
+        "@tabler/icons-react is still imported in some files — keep it in package.json until remaining imports are updated.",
+      );
+    } else {
+      info(
+        "@tabler/icons-react is no longer imported — you can remove it from package.json.",
+      );
+    }
   }
 }
 
@@ -268,7 +304,7 @@ export async function applyIconLibrary(
   iconLibrary: string,
   options: ApplyIconOptions = {},
 ): Promise<void> {
-  updateRawConfig(cwd, { iconLibrary });
+  updateConfig(cwd, (current) => ({ ...current, iconLibrary }));
 
   if (iconLibrary === "lucide") {
     await applyLucide(cwd, options);

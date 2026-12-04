@@ -1,8 +1,10 @@
 export const moduleSegments = [
   "theme-provider",
+  "tooltip",
   "sidebar",
   "toast",
   "route-transition",
+  "route-loading",
   "full-stack",
 ] as const;
 
@@ -25,15 +27,45 @@ export const routeTransitionRouters = [
 
 export type RouteTransitionRouter = (typeof routeTransitionRouters)[number];
 
+export function formatAddCommand(items: readonly string[]): string {
+  return `{runner} kira-kit add ${items.join(" ")}`;
+}
+
 export interface ModuleSegmentMeta {
   id: ModuleSegment;
   label: string;
   shortLabel: string;
   tagline: string;
+  /** Registry items installed by this segment's command. */
+  items: readonly string[];
   command: string;
   depsLabel: string;
   scope: string;
 }
+
+const SEGMENT_ITEMS: Record<ModuleSegment, readonly string[]> = {
+  "theme-provider": ["theme-provider"],
+  tooltip: ["tooltip"],
+  sidebar: ["sidebar"],
+  toast: ["toast"],
+  "route-transition": ["route-transition", "view-transition"],
+  "route-loading": ["route-loading"],
+  "full-stack": [
+    "theme-provider",
+    "tooltip",
+    "sidebar",
+    "toast",
+    "use-optimistic-commit",
+    "route-transition",
+    "route-loading",
+  ],
+};
+
+export const TOAST_OPTIMISTIC_EXTRA_ITEMS = ["use-optimistic-commit"] as const;
+
+export const toastOptimisticAddCommand = formatAddCommand(
+  TOAST_OPTIMISTIC_EXTRA_ITEMS,
+);
 
 export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
   "theme-provider": {
@@ -42,8 +74,20 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Theme",
     tagline:
       "SSR-safe light, dark, and system theme context with live OS tracking, controlled cookie support, pre-paint bootstrap script, and ThemeToggle.",
-    command: "{runner} kira-kit add theme-provider",
+    items: SEGMENT_ITEMS["theme-provider"],
+    command: formatAddCommand(SEGMENT_ITEMS["theme-provider"]),
     depsLabel: "1 UI dep · button",
+    scope: "App root",
+  },
+  tooltip: {
+    id: "tooltip",
+    label: "Tooltip Provider",
+    shortLabel: "Tooltip",
+    tagline:
+      "Root Base UI Tooltip.Provider that coordinates delay grouping, 400ms skip windows, keyboard shortcut keycaps, and shared toolbar tooltips across the app.",
+    items: SEGMENT_ITEMS.tooltip,
+    command: formatAddCommand(SEGMENT_ITEMS.tooltip),
+    depsLabel: "Base UI Tooltip · 0 UI deps",
     scope: "App root",
   },
   sidebar: {
@@ -52,7 +96,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Sidebar",
     tagline:
       "Responsive navigation shell with collapsible icon rail, mobile Base UI drawer, keyboard shortcut, and a router-agnostic adapter seam.",
-    command: "{runner} kira-kit add sidebar",
+    items: SEGMENT_ITEMS.sidebar,
+    command: formatAddCommand(SEGMENT_ITEMS.sidebar),
     depsLabel: "Zero router lock-in",
     scope: "App shell",
   },
@@ -62,7 +107,8 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Toast",
     tagline:
       "Base UI stacked and trigger-anchored notifications with swipe-to-dismiss, promise tracking, and optional optimistic-commit error wiring.",
-    command: "{runner} kira-kit add toast",
+    items: SEGMENT_ITEMS.toast,
+    command: formatAddCommand(SEGMENT_ITEMS.toast),
     depsLabel: "Base UI Toast · 0 Sonner",
     scope: "App root",
   },
@@ -72,18 +118,30 @@ export const moduleMeta: Record<ModuleSegment, ModuleSegmentMeta> = {
     shortLabel: "Routes",
     tagline:
       "Composite-only route entrances, a 120ms-debounced 2px navigation progress bar, and a reduced-motion-aware View Transitions helper.",
-    command: "{runner} kira-kit add route-transition",
+    items: SEGMENT_ITEMS["route-transition"],
+    command: formatAddCommand(SEGMENT_ITEMS["route-transition"]),
     depsLabel: "Zero router lock-in",
     scope: "App shell",
+  },
+  "route-loading": {
+    id: "route-loading",
+    label: "Route Loading",
+    shortLabel: "Loading",
+    tagline:
+      "Framework-agnostic Vite cold-boot plugin plus unified RouteNavigationShell, router adapter seam, progress hairline, and polite status announcements.",
+    items: SEGMENT_ITEMS["route-loading"],
+    command: formatAddCommand(SEGMENT_ITEMS["route-loading"]),
+    depsLabel: "Vite plugin + UI · 0 router lock-in",
+    scope: "Vite + App shell",
   },
   "full-stack": {
     id: "full-stack",
     label: "Full Stack",
-    shortLabel: "All 4",
+    shortLabel: "Stack",
     tagline:
-      "Combine ThemeProvider, KiraToastProvider, OptimisticFeedbackProvider, Sidebar, and RouteTransition in the recommended root-to-shell nesting order.",
-    command:
-      "{runner} kira-kit add theme-provider sidebar toast route-transition",
+      "Compose theme, tooltips, toast, optimistic feedback, sidebar, route transitions, and slow-navigation feedback in one app shell.",
+    items: SEGMENT_ITEMS["full-stack"],
+    command: formatAddCommand(SEGMENT_ITEMS["full-stack"]),
     depsLabel: "Complete shell",
     scope: "Root + Shell",
   },
@@ -148,6 +206,74 @@ export const themeChecklist = [
     title: "Tailwind dark variant ready",
     description:
       "Applies .light or .dark directly to document.documentElement, matching Kira Kit's CSS token cascade.",
+  },
+] as const;
+
+export const tooltipProviderRootCode = `import { TooltipProvider } from "@/components/ui/tooltip";
+
+export function Root({ children }: { children: React.ReactNode }) {
+  return (
+    <TooltipProvider
+      // Shared defaults for every Tooltip, SimpleTooltip, and SharedTooltip below
+      delay={500}
+      closeDelay={200}
+      timeout={400}
+    >
+      {children}
+    </TooltipProvider>
+  );
+}`;
+
+export const tooltipProviderUsageCode = `import {
+  SharedTooltip,
+  SharedTooltipTrigger,
+  SimpleTooltip,
+  createTooltipHandle,
+  type SharedTooltipPayload,
+} from "@/components/ui/tooltip";
+
+// 1. Everyday trigger — inherits provider delay grouping automatically
+<SimpleTooltip content="Save changes" shortcut={["⌘", "S"]}>
+  <button type="button" className="rounded-md border border-border px-3 py-1.5 text-sm">
+    Save
+  </button>
+</SimpleTooltip>;
+
+// 2. Shared toolbar popup — one instance glides across buttons
+const toolbarTip = createTooltipHandle<SharedTooltipPayload>();
+
+export function FormattingToolbar() {
+  return (
+    <div role="toolbar" aria-label="Formatting" className="flex gap-1">
+      <SharedTooltipTrigger
+        handle={toolbarTip}
+        label="Bold"
+        shortcut={["⌘", "B"]}
+        aria-keyshortcuts="Meta+B"
+        render={<button type="button" className="inline-flex size-9 items-center justify-center rounded-md hover:bg-accent" />}
+      >
+        <BoldIcon aria-hidden />
+      </SharedTooltipTrigger>
+      <SharedTooltip handle={toolbarTip} side="bottom" />
+    </div>
+  );
+}`;
+
+export const tooltipProviderChecklist = [
+  {
+    title: "Mount once at the app root",
+    description:
+      "TooltipProvider wraps Base UI's Tooltip.Provider so adjacent tooltips skip the initial open delay while moving within the 400ms timeout window.",
+  },
+  {
+    title: "Shared by kit controls",
+    description:
+      "Accordion, Checkbox, Slider, Switch, Toggle, ToggleGroup, and DataTable rely on Tooltip for disabled-reason hints and icon labels.",
+  },
+  {
+    title: "WCAG 2.2 AA & reduced motion",
+    description:
+      "Hoverable popups, Escape dismissal, focus triggers, and instant non-animated transitions under prefers-reduced-motion work out of the box.",
   },
 ] as const;
 
@@ -504,11 +630,13 @@ export const routeTransitionChecklist = [
 
 export const fullStackCode = `import { ThemeProvider, ThemeToggle } from "@/components/ui/theme-provider";
 import { KiraToastProvider, toast } from "@/components/ui/toast";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import { OptimisticFeedbackProvider } from "@/hooks/use-optimistic-commit";
 import {
-  NavigationProgress,
-  RouteTransition,
-} from "@/components/ui/route-transition";
+  RouteNavigationShell,
+  type RouteLoadingController,
+} from "@/components/ui/route-loading";
+import { RouteTransition } from "@/components/ui/route-transition";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
 import {
   Sidebar,
@@ -520,7 +648,13 @@ import {
   SidebarRouterProvider,
 } from "@/components/ui/sidebar";
 
-export function RootProviders({ children }: { children: React.ReactNode }) {
+export function RootProviders({
+  routeLoading,
+  children,
+}: {
+  routeLoading: RouteLoadingController;
+  children: React.ReactNode;
+}) {
   return (
     <ThemeProvider>
       <OptimisticFeedbackProvider
@@ -528,8 +662,12 @@ export function RootProviders({ children }: { children: React.ReactNode }) {
           toast.error(title, description ? { description } : undefined);
         }}
       >
-        <KiraToastProvider />
-        {children}
+        <TooltipProvider>
+          <KiraToastProvider />
+          <RouteNavigationShell controller={routeLoading} mark="K" title="My App">
+            {children}
+          </RouteNavigationShell>
+        </TooltipProvider>
       </OptimisticFeedbackProvider>
     </ThemeProvider>
   );
@@ -537,18 +675,15 @@ export function RootProviders({ children }: { children: React.ReactNode }) {
 
 export function AppShell({
   pathname,
-  isLoading,
   children,
 }: {
   pathname: string;
-  isLoading: boolean;
   children: React.ReactNode;
 }) {
   return (
     <SidebarRouterProvider adapter={yourRouterAdapter}>
       <SidebarProvider>
-        <NavigationProgress active={isLoading} />
-        <div className="flex h-screen overflow-hidden">
+        <div className="flex h-dvh overflow-hidden">
           <Sidebar>
             <SidebarHeader />
             <SidebarContent>
@@ -584,6 +719,11 @@ export const providerStackLayers = [
     role: "Routes rejected optimistic commits from controls to toast.error.",
   },
   {
+    name: "TooltipProvider",
+    layer: "Root · Delay Group",
+    role: "Coordinates shared open/close delays and 400ms skip windows across all tooltips.",
+  },
+  {
     name: "KiraToastProvider",
     layer: "Root · Portals",
     role: "Mounts Base UI stacked and anchored toast viewports once.",
@@ -603,4 +743,324 @@ export const providerStackLayers = [
     layer: "Shell · Outlet",
     role: "Animates pathname changes inside <main> and shows a 2px progress bar on loads over 120ms.",
   },
+  {
+    name: "RouteLoadingStatus",
+    layer: "Shell · Feedback",
+    role: "Shows a polite loading status after three seconds and leaves sidebar links clickable.",
+  },
 ] as const;
+
+export const routeLoadingStartShellCode = `// src/routes/__root.tsx
+import {
+  createRootRouteWithContext,
+  HeadContent,
+  Outlet,
+  Scripts,
+  useRouter,
+} from "@tanstack/react-router";
+import type { ReactNode } from "react";
+import {
+  RouteNavigationShell,
+  type RouteLoadingController,
+} from "@/components/ui/route-loading";
+import { buildThemeBootstrapScript } from "@/lib/theme-bootstrap";
+
+export const Route = createRootRouteWithContext<{ routeLoading: RouteLoadingController }>()({
+  component: RootContent,
+  shellComponent: RootDocument,
+});
+
+function RootContent() {
+  const router = useRouter();
+  const isShell = router.isShell();
+
+  if (isShell) {
+    return (
+      <div role="status" className="grid min-h-dvh place-items-center bg-background text-foreground">
+        <div className="grid justify-items-center gap-4">
+          <span aria-hidden="true" className="grid size-10 place-items-center rounded-lg bg-primary font-bold text-primary-foreground">
+            K
+          </span>
+          <span>Loading Kira Kit</span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <RouteNavigationShell controller={router.options.context.routeLoading} mark="K" title="Kira Kit">
+      <Outlet />
+    </RouteNavigationShell>
+  );
+}
+
+function RootDocument({ children }: { children: ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: buildThemeBootstrapScript() }} />
+        <HeadContent />
+      </head>
+      <body>
+        {children}
+        <Scripts />
+      </body>
+    </html>
+  );
+}`;
+
+export const routeLoadingTanStackCode = `// src/router.tsx
+import { createRouter } from "@tanstack/react-router";
+import {
+  bindNavigationLifecycle,
+  createRouteLoading,
+  shouldRunRouteViewTransition,
+} from "@/components/ui/route-loading";
+import { routeTree } from "./routeTree.gen";
+
+export function getRouter() {
+  const routeLoading = createRouteLoading();
+  const router = createRouter({
+    routeTree,
+    context: { routeLoading },
+    defaultViewTransition:
+      typeof CSS !== "undefined" &&
+      CSS.supports("selector(:active-view-transition-type(route-change))") && {
+        types: ({ fromLocation, pathChanged }) =>
+          shouldRunRouteViewTransition(routeLoading, {
+            fromLocation,
+            pathChanged,
+            reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+          })
+            ? ["route-change"]
+            : false,
+      },
+  });
+
+  bindNavigationLifecycle(routeLoading, {
+    onBeforeNavigate: (listener) =>
+      router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
+        listener({
+          from: fromLocation
+            ? {
+                pathname: fromLocation.pathname,
+                searchStr: fromLocation.searchStr,
+              }
+            : null,
+          to: {
+            pathname: toLocation.pathname,
+            searchStr: toLocation.searchStr,
+          },
+        });
+      }),
+    onNavigateSettled: (listener) =>
+      router.subscribe("onResolved", ({ toLocation }) => {
+        const state = router.state;
+        const superseded =
+          state.isLoading || toLocation.href !== state.location.href;
+        const unhealthy = state.matches.some(
+          (match) =>
+            match.status === "error" ||
+            match.status === "notFound" ||
+            match._notFound === true,
+        );
+
+        listener({ superseded, unhealthy });
+      }),
+  });
+
+  return router;
+}`;
+
+export const bootScreenFrameworks = [
+  "react",
+  "vue",
+  "svelte",
+  "solid",
+  "tanstack-start",
+  "nextjs",
+  "astro",
+] as const;
+
+export type BootScreenFramework = (typeof bootScreenFrameworks)[number];
+
+export const routeLoadingViteCode = `// vite.config.ts
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  plugins: [
+    kiraBootScreen({
+      mark: "K",
+      title: "Kira Kit",
+      subtitle: "Loading workspace…",
+      variant: "branded",
+      mountSelector: "#root",
+      themeStorageKey: "kira-theme",
+      // Set colorPreferences when your app saves additional palette choices.
+    }),
+    react(),
+  ],
+});`;
+
+export const bootScreenFrameworkMeta: Record<
+  BootScreenFramework,
+  { label: string; summary: string; code: string }
+> = {
+  react: {
+    label: "React",
+    summary:
+      "Injects the theme script, boot markup, and mount observer at build/dev time via Vite — zero edits to index.html. Auto-dismisses when #root mounts.",
+    code: routeLoadingViteCode,
+  },
+  vue: {
+    label: "Vue 3",
+    summary:
+      "Works identically with @vitejs/plugin-vue. Point mountSelector at #app (or leave the default '#root, #app, #svelte') for automatic dismissal on mount.",
+    code: `// vite.config.ts
+import { defineConfig } from "vite";
+import vue from "@vitejs/plugin-vue";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  plugins: [
+    kiraBootScreen({
+      mark: "V",
+      title: "Acme Studio",
+      subtitle: "Preparing workspace…",
+      variant: "branded",
+      mountSelector: "#app",
+    }),
+    vue(),
+  ],
+});`,
+  },
+  svelte: {
+    label: "Svelte",
+    summary:
+      "Supports Svelte + Vite SPAs with zero HTML boilerplate. Dismisses smoothly once #app receives its first rendered child.",
+    code: `// vite.config.ts
+import { defineConfig } from "vite";
+import { svelte } from "@sveltejs/vite-plugin-svelte";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  plugins: [
+    kiraBootScreen({
+      mark: "S",
+      title: "Acme App",
+      variant: "editorial",
+      mountSelector: "#app",
+    }),
+    svelte(),
+  ],
+});`,
+  },
+  solid: {
+    label: "SolidJS",
+    summary:
+      "Pairs with vite-plugin-solid. For async auth or initial data hydration, set autoDismiss: false and call dismissBootScreen() once ready.",
+    code: `// vite.config.ts
+import { defineConfig } from "vite";
+import solid from "vite-plugin-solid";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  plugins: [
+    kiraBootScreen({
+      mark: "S",
+      title: "Solid Workspace",
+      variant: "minimal",
+      mountSelector: "#root",
+      // Optional: set autoDismiss: false and call dismissBootScreen() after auth
+      autoDismiss: true,
+    }),
+    solid(),
+  ],
+});`,
+  },
+  "tanstack-start": {
+    label: "TanStack Start",
+    summary:
+      "Add kiraBootScreen() to Vite for SPA/client shells, or pair with Start's root shellComponent when prerendering SSR documents.",
+    code: `// vite.config.ts
+import { defineConfig } from "vite";
+import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  plugins: [
+    kiraBootScreen({
+      mark: "K",
+      title: "Kira Kit",
+      subtitle: "Starting app…",
+      variant: "branded",
+      mountSelector: "#root",
+    }),
+    tanstackStart(),
+  ],
+});`,
+  },
+  nextjs: {
+    label: "Next.js",
+    summary:
+      "For Next.js App Router (no Vite index.html), call getBootScreenParts() in app/layout.tsx to inject the exact same zero-FOUC theme script, styles, and mount observer.",
+    code: `// app/layout.tsx
+import { getBootScreenParts } from "@/lib/vite-boot-screen";
+
+const boot = getBootScreenParts({
+  mark: "K",
+  title: "Kira Kit",
+  subtitle: "Loading workspace…",
+  variant: "branded",
+  mountSelector: "#app-root",
+});
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: boot.themeScript }} />
+        <style dangerouslySetInnerHTML={{ __html: boot.styles }} />
+      </head>
+      <body>
+        <div
+          id="kira-boot"
+          data-kira-boot={boot.variant}
+          role="status"
+          aria-live="polite"
+          suppressHydrationWarning
+          dangerouslySetInnerHTML={{ __html: boot.markup }}
+        />
+        <div id="app-root">{children}</div>
+        <script dangerouslySetInnerHTML={{ __html: boot.dismissScript }} />
+      </body>
+    </html>
+  );
+}`,
+  },
+  astro: {
+    label: "Astro",
+    summary:
+      "Works via Vite plugin in astro.config.mjs for SPA islands or getBootScreenParts() directly inside your Astro layout shell.",
+    code: `// astro.config.mjs
+import { defineConfig } from "astro/config";
+import react from "@astrojs/react";
+import { kiraBootScreen } from "./src/lib/vite-boot-screen.ts";
+
+export default defineConfig({
+  integrations: [react()],
+  vite: {
+    plugins: [
+      kiraBootScreen({
+        mark: "K",
+        title: "Kira Kit",
+        variant: "branded",
+        mountSelector: "#root, main",
+      }),
+    ],
+  },
+});`,
+  },
+};

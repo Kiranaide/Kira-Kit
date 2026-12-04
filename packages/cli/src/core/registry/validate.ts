@@ -81,6 +81,21 @@ function closureItems(
   return out;
 }
 
+function isRelativeImportResolved(
+  item: SourceRegistryItem,
+  resolved: string,
+  own: Set<string>,
+  avail: AvailableModules,
+): boolean {
+  if (own.has(resolved)) return true;
+
+  return (
+    item.type === "registry:lib" &&
+    resolved.startsWith("src/lib/") &&
+    avail.lib.has(resolved.slice("src/lib/".length))
+  );
+}
+
 function validateFile(
   item: SourceRegistryItem,
   file: ShippedFile,
@@ -123,7 +138,9 @@ function validateFile(
       posix.normalize(posix.join(posix.dirname(file.repoPath), imp.specifier)),
     );
 
-    if (!own.has(resolved)) missing(imp.specifier, imp.line);
+    if (!isRelativeImportResolved(item, resolved, own, avail)) {
+      missing(imp.specifier, imp.line);
+    }
   }
 }
 

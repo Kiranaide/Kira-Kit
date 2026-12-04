@@ -154,7 +154,7 @@ describe("migrateProject config & codemod", () => {
     expect(card).toContain('const a = cn("x", { y: true });');
   });
 
-  it("keeps a non-Kira components.json intact while creating kira-kit.json", async () => {
+  it("converts any components.json to kira-kit.json and removes components.json", async () => {
     const dir = makeTempProject();
 
     writeFileSync(
@@ -168,8 +168,8 @@ describe("migrateProject config & codemod", () => {
     const outcome = await runMigration({ cwd: dir, dryRun: false, yes: true });
 
     expect(outcome.configUpdated).toBe(true);
-    expect(outcome.removedLegacyConfig).toBe(false);
-    expect(existsSync(join(dir, "components.json"))).toBe(true);
+    expect(outcome.removedLegacyConfig).toBe(true);
+    expect(existsSync(join(dir, "components.json"))).toBe(false);
     expect(existsSync(join(dir, "kira-kit.json"))).toBe(true);
 
     const migrated = JSON.parse(
@@ -178,6 +178,171 @@ describe("migrateProject config & codemod", () => {
 
     expect(migrated.css).toBe("src/globals.css");
     expect(migrated.theme.baseColor).toBe("zinc");
+  });
+});
+
+describe("migrateProject safety & alias-aware discovery", () => {
+  it("preserves a separate components.json when kira-kit.json already exists", async () => {
+    const dir = makeTempProject();
+
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({
+        $schema: "https://kira-kit.vercel.app/schema/kira-kit.json",
+        css: "src/index.css",
+        registries: {
+          "@kira-kit": "https://kira-kit.vercel.app/r/{name}.json",
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, "components.json"),
+      JSON.stringify({ style: "new-york" }),
+    );
+
+    const dry = await runMigration({ cwd: dir, dryRun: true, yes: true });
+    expect(dry.removedLegacyConfig).toBe(false);
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+
+    const applied = await runMigration({ cwd: dir, dryRun: false, yes: true });
+    expect(applied.removedLegacyConfig).toBe(false);
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+  });
+
+  it("rejects invalid object-valued registry entries before writing or deleting components.json", async () => {
+    const dir = makeTempProject();
+
+    writeFileSync(
+      join(dir, "components.json"),
+      JSON.stringify({
+        $schema: "https://ui.shadcn.com/schema.json",
+        tailwind: { css: "src/index.css" },
+        registries: {
+          "@store": {
+            url: "https://example.invalid/{name}.json",
+            headers: { "X-Team": "frontend" },
+          },
+        },
+      }),
+    );
+
+    await expect(
+      runMigration({ cwd: dir, dryRun: false, yes: true }),
+    ).rejects.toThrow(ValidationError);
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
+  });
+
+  it("fails fast without overwriting corrupt kira-kit.json or components.json", async () => {
+    const dir = makeTempProject();
+    writeFileSync(join(dir, "kira-kit.json"), "{ broken");
+
+    await expect(
+      runMigration({ cwd: dir, dryRun: false, yes: true }),
+    ).rejects.toThrow(ValidationError);
+    expect(readFileSync(join(dir, "kira-kit.json"), "utf-8")).toBe("{ broken");
+
+    const legacyDir = makeTempProject();
+    writeFileSync(join(legacyDir, "components.json"), "{ broken");
+
+    await expect(
+      runMigration({ cwd: legacyDir, dryRun: false, yes: true }),
+    ).rejects.toThrow(ValidationError);
+    expect(existsSync(join(legacyDir, "kira-kit.json"))).toBe(false);
+  });
+});
+
+describe("migrateProject atomic ordering", () => {
+  it("keeps components.json and source files intact if installing cn fails", async () => {
+    const dir = makeTempProject();
+    writeLegacyProjectFixture(dir);
+
+    const failingInstaller: DepInstaller = {
+      async install() {
+        throw new Error("install failed");
+      },
+    };
+
+    await expect(
+      runMigration({
+        cwd: dir,
+        dryRun: false,
+        yes: true,
+        installer: failingInstaller,
+      }),
+    ).rejects.toThrow("install failed");
+
+    expect(existsSync(join(dir, "components.json"))).toBe(true);
+    expect(existsSync(join(dir, "kira-kit.json"))).toBe(false);
+    expect(readFileSync(join(dir, "src", "button.tsx"), "utf-8")).toContain(
+      'from "clsx"',
+    );
+  });
+});
+
+describe("migrateProject alias-aware root Next.js discovery", () => {
+  it("rewrites root Next.js app/ and alias-resolved components/ui without a src/ directory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "kira-migrate-next-"));
+    tempDirs.push(dir);
+    mkdirSync(join(dir, "app"), { recursive: true });
+    mkdirSync(join(dir, "components", "ui"), { recursive: true });
+    writeFileSync(
+      join(dir, "package.json"),
+      JSON.stringify({ name: "next-app", dependencies: { cn: "^0.5.0" } }),
+    );
+    writeFileSync(
+      join(dir, "tsconfig.json"),
+      JSON.stringify({ compilerOptions: { paths: { "@/*": ["./*"] } } }),
+    );
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({
+        $schema: "https://kira-kit.vercel.app/schema/kira-kit.json",
+        css: "app/globals.css",
+        aliases: {
+          components: "@/components",
+          ui: "@/components/ui",
+          lib: "@/lib",
+          hooks: "@/hooks",
+        },
+        registries: {
+          "@kira-kit": "https://kira-kit.vercel.app/r/{name}.json",
+        },
+      }),
+    );
+    writeFileSync(
+      join(dir, "app", "page.tsx"),
+      'import { clsx } from "clsx";\nexport const cls = clsx("a");\n',
+    );
+    writeFileSync(
+      join(dir, "components", "ui", "badge.tsx"),
+      'import { cn } from "cn";\nexport const Badge = () => cn("local");\n',
+    );
+
+    const outcome = await runMigration({
+      cwd: dir,
+      dryRun: false,
+      yes: false,
+      async fetchItem(address) {
+        return {
+          name: address.replace("@kira-kit/", ""),
+          type: "registry:ui",
+          files: [
+            {
+              path: "src/components/ui/badge.tsx",
+              content:
+                'import { cn } from "cn";\nexport const Badge = () => cn("upstream");\n',
+            },
+          ],
+        };
+      },
+    });
+
+    expect(outcome.rewrittenFiles).toBe(1);
+    expect(readFileSync(join(dir, "app", "page.tsx"), "utf-8")).toContain(
+      'import { cn } from "cn";',
+    );
+    expect(outcome.divergent).toEqual([{ name: "badge", changedFiles: 1 }]);
   });
 });
 

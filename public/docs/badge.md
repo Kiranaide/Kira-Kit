@@ -11,7 +11,6 @@ kira-kit add @kira-kit/badge
 ## Dependencies
 
 - @base-ui/react
-- @gsap/react
 - @tabler/icons-react
 - class-variance-authority
 - cn

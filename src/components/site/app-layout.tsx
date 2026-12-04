@@ -17,17 +17,14 @@ import {
   type SidebarLinkProps,
   type SidebarRouterAdapter,
 } from "@/components/ui/sidebar";
-import {
-  RouteTransition,
-  NavigationProgress,
-} from "@/components/ui/route-transition";
+import { RouteTransition } from "@/components/ui/route-transition";
 import {
   componentsNavigation,
   docsNavigation,
   layoutNavigation,
+  primaryNavigation,
 } from "@/components/site/site-navigation";
 import { supportsViewTransitionTypes } from "@/lib/view-transition";
-import { IconHome, IconRuler2 } from "@tabler/icons-react";
 
 function TanStackSidebarLink({ to, disabled, ...props }: SidebarLinkProps) {
   return <Link {...props} to={to} disabled={disabled} />;
@@ -52,19 +49,17 @@ export function AppLayout() {
           <Sidebar>
             <SidebarHeader />
             <SidebarContent>
-              <SidebarItem
-                to="/overview"
-                icon={<IconHome className="w-5 h-5" />}
-              >
-                Overview
-              </SidebarItem>
-
-              <SidebarItem
-                to="/ui-preview"
-                icon={<IconRuler2 className="w-5 h-5" />}
-              >
-                UI Preview
-              </SidebarItem>
+              {primaryNavigation
+                .filter((item) => item.to !== "/")
+                .map((item) => (
+                  <SidebarItem
+                    key={item.to}
+                    to={item.to}
+                    icon={<item.icon className="w-5 h-5" />}
+                  >
+                    {item.label}
+                  </SidebarItem>
+                ))}
 
               <SidebarDivider />
 
@@ -106,8 +101,6 @@ export function AppLayout() {
           >
             <RouteOutlet />
           </main>
-
-          <RouteProgress />
         </div>
       </SidebarProvider>
     </SidebarRouterProvider>
@@ -115,7 +108,9 @@ export function AppLayout() {
 }
 
 function RouteOutlet() {
-  const pathname = useLocation({ select: (location) => location.pathname });
+  const pathname = useRouterState({
+    select: (state) => state.matches.at(-1)?.pathname,
+  });
 
   return (
     <RouteTransition
@@ -128,12 +123,6 @@ function RouteOutlet() {
       <Outlet />
     </RouteTransition>
   );
-}
-
-function RouteProgress() {
-  const isLoading = useRouterState({ select: (state) => state.isLoading });
-
-  return <NavigationProgress active={isLoading} />;
 }
 
 function MobileHeader() {

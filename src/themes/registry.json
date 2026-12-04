@@ -148,7 +148,8 @@
           "--sidebar-ring": "oklch(0.52 0.127 35.2)",
           "--shadow-card": "inset 0 1px 0 oklch(1 0 0 / 70%), 0 1px 2px oklch(0 0 0 / 5%)",
           "--shadow-popover": "inset 0 1px 0 oklch(1 0 0 / 75%), 0 8px 24px -4px oklch(0 0 0 / 10%), 0 2px 6px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)"
+          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)",
+          "--radius": "0.375rem"
         },
         "dark": {
           "--background": "oklch(0.165 0.022 62)",
@@ -245,7 +246,8 @@
           "--sidebar-ring": "oklch(0.434 0.103 6.1)",
           "--shadow-card": "0 2px 8px -2px oklch(0 0 0 / 7%), 0 1px 2px oklch(0 0 0 / 4%)",
           "--shadow-popover": "0 12px 32px -6px oklch(0 0 0 / 12%), 0 4px 10px -2px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)"
+          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)",
+          "--radius": "0.625rem"
         },
         "dark": {
           "--background": "oklch(0.16 0.012 52)",
@@ -342,7 +344,8 @@
           "--sidebar-ring": "oklch(0.495 0.069 116.9)",
           "--shadow-card": "0 0 transparent",
           "--shadow-popover": "0 4px 12px oklch(0 0 0 / 8%)",
-          "--shadow-modal": "0 16px 40px oklch(0 0 0 / 16%)"
+          "--shadow-modal": "0 16px 40px oklch(0 0 0 / 16%)",
+          "--radius": "0.375rem"
         },
         "dark": {
           "--background": "oklch(0.16 0.023 140)",
@@ -439,7 +442,8 @@
           "--sidebar-ring": "oklch(0.439 0.054 170.6)",
           "--shadow-card": "0 2px 8px -2px oklch(0 0 0 / 7%), 0 1px 2px oklch(0 0 0 / 4%)",
           "--shadow-popover": "0 12px 32px -6px oklch(0 0 0 / 12%), 0 4px 10px -2px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)"
+          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)",
+          "--radius": "0.875rem"
         },
         "dark": {
           "--background": "oklch(0.158 0.025 214)",
@@ -536,7 +540,8 @@
           "--sidebar-ring": "oklch(0.539 0.091 188.9)",
           "--shadow-card": "0 0 transparent",
           "--shadow-popover": "0 4px 12px oklch(0 0 0 / 8%)",
-          "--shadow-modal": "0 16px 40px oklch(0 0 0 / 16%)"
+          "--shadow-modal": "0 16px 40px oklch(0 0 0 / 16%)",
+          "--radius": "0rem"
         },
         "dark": {
           "--background": "oklch(0.155 0.03 260)",
@@ -633,7 +638,8 @@
           "--sidebar-ring": "oklch(0.54 0.095 215)",
           "--shadow-card": "inset 0 1px 0 oklch(1 0 0 / 70%), 0 1px 2px oklch(0 0 0 / 5%)",
           "--shadow-popover": "inset 0 1px 0 oklch(1 0 0 / 75%), 0 8px 24px -4px oklch(0 0 0 / 10%), 0 2px 6px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)"
+          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)",
+          "--radius": "0.375rem"
         },
         "dark": {
           "--background": "oklch(0.158 0.025 214)",
@@ -730,7 +736,8 @@
           "--sidebar-ring": "oklch(0.474 0.071 248.9)",
           "--shadow-card": "inset 0 1px 0 oklch(1 0 0 / 70%), 0 1px 2px oklch(0 0 0 / 5%)",
           "--shadow-popover": "inset 0 1px 0 oklch(1 0 0 / 75%), 0 8px 24px -4px oklch(0 0 0 / 10%), 0 2px 6px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)"
+          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)",
+          "--radius": "0.375rem"
         },
         "dark": {
           "--background": "oklch(0.155 0.03 260)",
@@ -827,7 +834,8 @@
           "--sidebar-ring": "oklch(0.499 0.212 265)",
           "--shadow-card": "inset 0 1px 0 oklch(1 0 0 / 70%), 0 1px 2px oklch(0 0 0 / 5%)",
           "--shadow-popover": "inset 0 1px 0 oklch(1 0 0 / 75%), 0 8px 24px -4px oklch(0 0 0 / 10%), 0 2px 6px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)"
+          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)",
+          "--radius": "0.625rem"
         },
         "dark": {
           "--background": "oklch(0.132 0.016 268)",
@@ -924,7 +932,8 @@
           "--sidebar-ring": "oklch(0.62 0.186 22.6)",
           "--shadow-card": "inset 0 1px 0 oklch(1 0 0 / 70%), 0 1px 2px oklch(0 0 0 / 5%)",
           "--shadow-popover": "inset 0 1px 0 oklch(1 0 0 / 75%), 0 8px 24px -4px oklch(0 0 0 / 10%), 0 2px 6px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)"
+          "--shadow-modal": "inset 0 1px 0 oklch(1 0 0 / 80%), 0 24px 56px -12px oklch(0 0 0 / 20%)",
+          "--radius": "0.875rem"
         },
         "dark": {
           "--background": "oklch(0.165 0.022 62)",
@@ -1021,7 +1030,8 @@
           "--sidebar-ring": "oklch(0.518 0.2 357.9)",
           "--shadow-card": "0 2px 8px -2px oklch(0 0 0 / 7%), 0 1px 2px oklch(0 0 0 / 4%)",
           "--shadow-popover": "0 12px 32px -6px oklch(0 0 0 / 12%), 0 4px 10px -2px oklch(0 0 0 / 5%)",
-          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)"
+          "--shadow-modal": "0 28px 64px -12px oklch(0 0 0 / 22%), 0 8px 20px -4px oklch(0 0 0 / 8%)",
+          "--radius": "0.625rem"
         },
         "dark": {
           "--background": "oklch(0.16 0.025 318)",

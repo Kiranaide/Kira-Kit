@@ -1,6 +1,7 @@
 /**
- * Prebuild: embed the kit's base CSS, vendored utilities, and default theme
- * tokens into src/generated/assets.ts so `kira-kit init` works offline.
+ * Prebuild: embed the kit's base CSS, vendored utilities, default hooks, and
+ * default theme tokens into src/generated/assets.ts so `kira-kit init` works
+ * offline.
  *
  * Usage (from packages/cli): bun run scripts/embed-assets.ts
  */

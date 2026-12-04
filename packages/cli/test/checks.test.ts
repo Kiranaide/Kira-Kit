@@ -1,5 +1,10 @@
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
+import { ValidationError } from "../src/lib/errors";
+import { loadItemMetaMap } from "../src/core/registry/loader";
 import type {
   CheckContext,
   ItemMeta,
@@ -40,6 +45,7 @@ function ctx(overrides: Partial<CheckContext> = {}): CheckContext {
 
 function metadataMeta(overrides: Partial<ItemMeta> = {}): ItemMeta {
   return {
+    name: "test",
     dependencies: [],
     registryDependencies: [],
     files: [],
@@ -51,6 +57,7 @@ function metadataMeta(overrides: Partial<ItemMeta> = {}): ItemMeta {
 
 function depsMeta(overrides: Partial<ItemMeta> = {}): ItemMeta {
   return {
+    name: "test",
     dependencies: ["@base-ui/react"],
     registryDependencies: [],
     files: ["ui/test.tsx"],
@@ -62,6 +69,8 @@ function depsMeta(overrides: Partial<ItemMeta> = {}): ItemMeta {
 
 function libMeta(overrides: Partial<ItemMeta> = {}): ItemMeta {
   return {
+    name: "camera-lib",
+    type: "registry:lib",
     dependencies: [],
     registryDependencies: [],
     files: ["camera/utils.ts", "camera/constants.ts", "camera/types.ts"],
@@ -505,19 +514,28 @@ describe("imports-deps", () => {
     expect(findings.some((f) => f.message.includes("lodash"))).toBe(true);
   });
 
-  it("exempts support modules embedded as files", () => {
-    const content = `import { guard } from "@/components/ui/prop-guards";`;
+  it("flags undeclared internal ui imports cleanly", () => {
+    const content = `import { Button } from "@/components/ui/button";`;
     const items = new Map([["ui/test", depsMeta({ dependencies: [] })]]);
-    expect(
-      importsMatchDeps(file(content, "ui/test"), ctx({ items })),
-    ).toHaveLength(0);
+    const findings = importsMatchDeps(file(content, "ui/test"), ctx({ items }));
+    expect(findings[0].message).toContain("@kira-kit/button");
   });
 });
 
 describe("imports-deps (lib modules)", () => {
+  const componentUtilsLib = libMeta({
+    name: "component-utils",
+    files: ["component-utils.ts"],
+  });
+
   it("errors on an undeclared lib import", () => {
     const content = `import { resolveComponentDefaults } from "@/lib/component-utils";`;
-    const items = new Map([["ui/test", depsMeta({ dependencies: [] })]]);
+
+    const items = new Map([
+      ["ui/test", depsMeta({ dependencies: [] })],
+      ["lib/component-utils", componentUtilsLib],
+    ]);
+
     const findings = importsMatchDeps(file(content, "ui/test"), ctx({ items }));
 
     expect(findings[0].message).toContain("@kira-kit/component-utils");
@@ -534,6 +552,7 @@ describe("imports-deps (lib modules)", () => {
           registryDependencies: ["@kira-kit/component-utils"],
         }),
       ],
+      ["lib/component-utils", componentUtilsLib],
     ]);
 
     expect(
@@ -559,6 +578,7 @@ describe("imports-deps (lib modules)", () => {
           registryDependencies: ["@kira-kit/component-utils"],
         }),
       ],
+      ["lib/component-utils", componentUtilsLib],
     ]);
 
     const findings = importsMatchDeps(
@@ -570,12 +590,20 @@ describe("imports-deps (lib modules)", () => {
       findings.some((f) => f.message.includes("@kira-kit/component-utils")),
     ).toBe(true);
   });
+});
+
+describe("imports-deps (lib collisions & self-imports)", () => {
+  const colorPickerLib = libMeta({
+    name: "color-picker-lib",
+    files: ["color-picker.ts"],
+  });
 
   it("does not treat a ui item as its own lib item on name collision", () => {
     const content = `import { parseColor } from "@/lib/color-picker";`;
 
     const items = new Map([
-      ["ui/color-picker", depsMeta({ dependencies: [] })],
+      ["ui/color-picker", depsMeta({ name: "color-picker", dependencies: [] })],
+      ["lib/color-picker", colorPickerLib],
     ]);
 
     const findings = importsMatchDeps(
@@ -588,11 +616,61 @@ describe("imports-deps (lib modules)", () => {
 
   it("exempts self-imports within a bundled lib item", () => {
     const content = `import type { CameraType } from "@/lib/camera/types";`;
-    const items = new Map([["lib/camera/utils", libMeta()]]);
+    const camera = libMeta();
+
+    const items = new Map([
+      ["lib/camera/utils", camera],
+      ["lib/camera/types", camera],
+    ]);
 
     expect(
       importsMatchDeps(file(content, "lib/camera/utils"), ctx({ items })),
     ).toHaveLength(0);
+  });
+});
+
+describe("imports-deps (sibling relative lib imports)", () => {
+  it("tracks sibling relative lib imports against registryDependencies", () => {
+    const content = `import { buildThemeScript } from "./theme-bootstrap";`;
+
+    const bootMeta = libMeta({
+      name: "vite-boot-screen",
+      files: ["vite-boot-screen.ts"],
+      registryDependencies: ["@kira-kit/theme-bootstrap"],
+    });
+
+    const bootstrapMeta = libMeta({
+      name: "theme-bootstrap",
+      files: ["theme-bootstrap.ts"],
+    });
+
+    const items = new Map([
+      ["lib/vite-boot-screen", bootMeta],
+      ["lib/theme-bootstrap", bootstrapMeta],
+      ["theme-bootstrap", bootstrapMeta],
+    ]);
+
+    expect(
+      importsMatchDeps(file(content, "lib/vite-boot-screen"), ctx({ items })),
+    ).toHaveLength(0);
+    expect(
+      libResolution(file(content, "lib/vite-boot-screen"), ctx({ items })),
+    ).toHaveLength(0);
+
+    const undeclared = new Map([
+      [
+        "lib/vite-boot-screen",
+        libMeta({ name: "vite-boot-screen", files: ["vite-boot-screen.ts"] }),
+      ],
+      ["lib/theme-bootstrap", bootstrapMeta],
+    ]);
+
+    expect(
+      importsMatchDeps(
+        file(content, "lib/vite-boot-screen"),
+        ctx({ items: undeclared }),
+      )[0].message,
+    ).toContain("@kira-kit/theme-bootstrap");
   });
 });
 
@@ -644,7 +722,7 @@ describe("lib-resolution", () => {
       ctx({ items }),
     );
 
-    expect(findings[0].message).toContain("not a registered item");
+    expect(findings[0].message).toContain("not a registered");
   });
 });
 
@@ -806,12 +884,12 @@ describe("runChecks", () => {
     ).toBe(false);
   });
 
-  it("scans shipped lib modules and their consumers", () => {
+  it("scans bundled UI support modules and counts their imports for the owner", () => {
     const result = runChecks({ repoRoot, paths: [], ci: true });
     expect(result.filesChecked).toBeGreaterThanOrEqual(4);
     expect(
       result.findings.some(
-        (f) => f.file === "ui/widget" && f.checkId === "imports-deps",
+        (f) => f.file === "ui/widget" || f.file === "ui/widget-label",
       ),
     ).toBe(false);
     expect(
@@ -846,11 +924,12 @@ describe("runChecks", () => {
 describe("registry-graph", () => {
   it("passes on an acyclic dependency graph", () => {
     const items = new Map<string, ItemMeta>([
-      ["ui/button", depsMeta({ registryDependencies: [] })],
-      ["ui/input", depsMeta({ registryDependencies: [] })],
+      ["ui/button", depsMeta({ name: "button", registryDependencies: [] })],
+      ["ui/input", depsMeta({ name: "input", registryDependencies: [] })],
       [
         "ui/field",
         depsMeta({
+          name: "field",
           registryDependencies: ["@kira-kit/input", "@kira-kit/button"],
         }),
       ],
@@ -861,8 +940,14 @@ describe("registry-graph", () => {
 
   it("errors on a 2-node circular dependency", () => {
     const items = new Map<string, ItemMeta>([
-      ["ui/input", depsMeta({ registryDependencies: ["@kira-kit/field"] })],
-      ["ui/field", depsMeta({ registryDependencies: ["@kira-kit/input"] })],
+      [
+        "ui/input",
+        depsMeta({ name: "input", registryDependencies: ["@kira-kit/field"] }),
+      ],
+      [
+        "ui/field",
+        depsMeta({ name: "field", registryDependencies: ["@kira-kit/input"] }),
+      ],
     ]);
 
     const findings = checkRegistryGraph(items);
@@ -874,13 +959,59 @@ describe("registry-graph", () => {
 
   it("errors on a 3-node circular dependency", () => {
     const items = new Map<string, ItemMeta>([
-      ["ui/a", depsMeta({ registryDependencies: ["@kira-kit/b"] })],
-      ["ui/b", depsMeta({ registryDependencies: ["@kira-kit/c"] })],
-      ["ui/c", depsMeta({ registryDependencies: ["@kira-kit/a"] })],
+      ["ui/a", depsMeta({ name: "a", registryDependencies: ["@kira-kit/b"] })],
+      ["ui/b", depsMeta({ name: "b", registryDependencies: ["@kira-kit/c"] })],
+      ["ui/c", depsMeta({ name: "c", registryDependencies: ["@kira-kit/a"] })],
     ]);
 
     const findings = checkRegistryGraph(items);
     expect(findings).toHaveLength(1);
     expect(findings[0].message).toContain("a -> b -> c -> a");
+  });
+});
+
+describe("registry-graph (collisions & strict loading)", () => {
+  it("does not let lib/color-picker shadow ui/color-picker during cycle detection", () => {
+    const items = new Map<string, ItemMeta>([
+      [
+        "ui/color-picker",
+        depsMeta({
+          name: "color-picker",
+          registryDependencies: ["@kira-kit/popover"],
+        }),
+      ],
+      [
+        "ui/popover",
+        depsMeta({
+          name: "popover",
+          registryDependencies: ["@kira-kit/color-picker"],
+        }),
+      ],
+      [
+        "lib/color-picker",
+        libMeta({
+          name: "color-picker-lib",
+          files: ["color-picker.ts"],
+          registryDependencies: [],
+        }),
+      ],
+    ]);
+
+    const findings = checkRegistryGraph(items);
+    expect(findings).toHaveLength(1);
+    expect(findings[0].message).toContain(
+      "color-picker -> popover -> color-picker",
+    );
+  });
+
+  it("fails fast when registry.json exists with invalid JSON", () => {
+    const dir = mkdtempSync(join(tmpdir(), "kira-bad-registry-"));
+
+    try {
+      writeFileSync(join(dir, "registry.json"), "{ invalid json", "utf-8");
+      expect(() => loadItemMetaMap(dir)).toThrow(ValidationError);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

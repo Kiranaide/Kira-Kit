@@ -4,10 +4,10 @@ import { RouterProvider } from "@tanstack/react-router";
 
 import "./index.css";
 import "./styles/docs.css";
-import { initFontPreview } from "./lib/theme-studio";
+import { hydrateThemeStudio } from "./lib/theme-studio";
 import { router } from "./router";
 
-initFontPreview();
+hydrateThemeStudio();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

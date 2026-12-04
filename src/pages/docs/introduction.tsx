@@ -122,7 +122,6 @@ export default function IntroductionPage() {
       title="Introduction"
       crumb="Introduction"
       description="Kira Kit is a React source registry. Install accessible components and customize the code in your own project."
-      next={{ to: "/docs/installation", label: "Installation" }}
     >
       <DocSection
         id="pick-your-path"

@@ -2,6 +2,7 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
@@ -11,6 +12,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { init } from "../src/commands/init";
 import type { DepInstaller } from "../src/core/install/deps";
+import { USE_REDUCED_MOTION_HOOK } from "../src/generated/assets";
 import { DEFAULT_REGISTRY_URL } from "../src/lib/schemas";
 import type { KiraConfig } from "../src/types";
 
@@ -51,7 +53,7 @@ function readJson<T>(path: string): T {
 const REACT_19 = { react: "^19.3.1", "react-dom": "^19.3.1" };
 
 describe("init (offline defaults)", () => {
-  it("writes kira config, base CSS, utilities, and base deps", async () => {
+  it("writes kira config, one global stylesheet, and base deps", async () => {
     const dir = tempConsumer(REACT_19);
     const calls: string[][] = [];
 
@@ -79,9 +81,15 @@ describe("init (offline defaults)", () => {
 
     expect(css).toContain("--primary: oklch(0.49 0.22 1)");
     expect(css).toContain("--radius: 0.45rem");
-    expect(css).toContain('@import "./kira-utilities.css";');
+    expect(css).toContain("@custom-variant data-open");
+    expect(css).not.toContain('import "./kira-utilities.css"');
     expect(css).toContain("@source inline(");
-    expect(existsSync(join(dir, "src/kira-utilities.css"))).toBe(true);
+    expect(
+      readdirSync(join(dir, "src")).filter((file) => file.endsWith(".css")),
+    ).toEqual(["index.css"]);
+    expect(
+      readFileSync(join(dir, "src/hooks/use-reduced-motion.ts"), "utf-8"),
+    ).toBe(USE_REDUCED_MOTION_HOOK);
     expect(calls.flat()).toContain("@base-ui/react");
     expect(calls.flat()).toContain("tw-animate-css");
   });
@@ -99,6 +107,9 @@ describe("init (offline defaults)", () => {
     const config = readJson<KiraConfig>(join(dir, "kira-kit.json"));
 
     expect(config.rsc).toBe(true);
+    expect(
+      readFileSync(join(dir, "src/hooks/use-reduced-motion.ts"), "utf-8"),
+    ).toBe(`"use client";\n\n${USE_REDUCED_MOTION_HOOK}`);
   });
 
   it("leaves an existing theme untouched", async () => {
@@ -120,6 +131,62 @@ describe("init (offline defaults)", () => {
   });
 });
 
+describe("init (default hooks)", () => {
+  it("leaves an existing use-reduced-motion hook untouched unless --force is set", async () => {
+    const dir = tempConsumer(REACT_19);
+    const customHook = "export const useReducedMotion = () => true;\n";
+    const hooksDir = join(dir, "src/hooks");
+
+    mkdirSync(hooksDir, { recursive: true });
+    writeFileSync(join(hooksDir, "use-reduced-motion.ts"), customHook, "utf-8");
+
+    await init({
+      cwd: dir,
+      force: false,
+      yes: true,
+      installer: fakeInstaller([]),
+    });
+
+    expect(readFileSync(join(hooksDir, "use-reduced-motion.ts"), "utf-8")).toBe(
+      customHook,
+    );
+
+    await init({
+      cwd: dir,
+      force: true,
+      yes: true,
+      installer: fakeInstaller([]),
+    });
+
+    expect(readFileSync(join(hooksDir, "use-reduced-motion.ts"), "utf-8")).toBe(
+      USE_REDUCED_MOTION_HOOK,
+    );
+  });
+
+  it("respects custom hooks alias when writing use-reduced-motion", async () => {
+    const dir = tempConsumer(REACT_19);
+
+    writeFileSync(
+      join(dir, "kira-kit.json"),
+      JSON.stringify({
+        aliases: { hooks: "@/lib/hooks" },
+      }),
+      "utf-8",
+    );
+
+    await init({
+      cwd: dir,
+      force: false,
+      yes: true,
+      installer: fakeInstaller([]),
+    });
+
+    expect(
+      readFileSync(join(dir, "src/lib/hooks/use-reduced-motion.ts"), "utf-8"),
+    ).toBe(USE_REDUCED_MOTION_HOOK);
+  });
+});
+
 describe("init (themes and gates)", () => {
   it("rejects React below 19.2", async () => {
     const dir = tempConsumer({ react: "^18.3.1", "react-dom": "^18.3.1" });
@@ -135,6 +202,7 @@ describe("init (themes and gates)", () => {
     const code = await init({
       cwd: dir,
       preset: "ember-press",
+      font: "inter",
       force: false,
       yes: true,
       installer: fakeInstaller([]),
@@ -145,6 +213,11 @@ describe("init (themes and gates)", () => {
     const css = readFileSync(join(dir, "src/index.css"), "utf-8");
 
     expect(css).not.toContain("--primary: oklch(0.49 0.22 1)");
+    expect(css).toContain('@import "@fontsource-variable/inter";');
+    expect(css).toContain('--font-sans: "Inter Variable"');
+    expect(
+      readdirSync(join(dir, "src")).filter((file) => file.endsWith(".css")),
+    ).toEqual(["index.css"]);
     expect(existsSync(join(dir, "kira-theme.json"))).toBe(true);
 
     const config = readJson<KiraConfig>(join(dir, "kira-kit.json"));

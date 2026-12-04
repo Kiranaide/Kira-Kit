@@ -71,12 +71,29 @@
       "files": [{ "path": "layout-storage.ts", "type": "registry:lib" }]
     },
     {
+      "name": "theme-bootstrap",
+      "type": "registry:lib",
+      "title": "Theme Bootstrap Script",
+      "description": "Zero-dependency pre-paint script generator that resolves light/dark classes on documentElement before first paint, shared by ThemeProvider and the Vite boot screen plugin.",
+      "categories": ["lib", "theme"],
+      "files": [{ "path": "theme-bootstrap.ts", "type": "registry:lib" }]
+    },
+    {
       "name": "view-transition",
       "type": "registry:lib",
       "title": "View Transition Utility",
       "description": "Reduced-motion-aware wrapper around the native View Transitions API: runs DOM updates inside document.startViewTransition when supported, and applies them instantly otherwise.",
       "categories": ["lib", "animation"],
       "files": [{ "path": "view-transition.ts", "type": "registry:lib" }]
+    },
+    {
+      "name": "vite-boot-screen",
+      "type": "registry:lib",
+      "title": "Vite Boot Screen Plugin",
+      "description": "Framework-agnostic Vite plugin that injects a zero-FOUC, theme-matched cold-boot screen with composite-only motion and smooth mount handoff — without touching index.html. Works with React, Vue, Svelte, Solid, Preact, and TanStack Start.",
+      "categories": ["lib", "navigation", "animation"],
+      "registryDependencies": ["@kira-kit/theme-bootstrap"],
+      "files": [{ "path": "vite-boot-screen.ts", "type": "registry:lib" }]
     }
   ]
 }

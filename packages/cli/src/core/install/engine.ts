@@ -1,5 +1,5 @@
 import { dirname, resolve } from "node:path";
-import { findLegacyConfigFile, readConfig } from "../../lib/config";
+import { requireConfig } from "../../lib/config";
 import { ValidationError } from "../../lib/errors";
 import { warning } from "../../lib/logger";
 import type { RegistryItemPayload } from "../../lib/schemas";
@@ -22,6 +22,7 @@ import {
 import {
   prependUseClient,
   rewriteImports,
+  rewriteRelativeImports,
   type ImportAliases,
 } from "./transform";
 import {
@@ -63,12 +64,21 @@ function transformContent(
   item: RegistryItemPayload,
   aliases: ImportAliases,
   config: KiraConfig,
+  sourcePath: string,
+  targetPath: string,
+  installedTargets: ReadonlyMap<string, string>,
 ): string {
   const content = file.content.replaceAll("\r\n", "\n");
 
   if (!/\.(tsx|ts)$/.test(file.path)) return content;
 
-  const rewritten = rewriteImports(content, aliases);
+  const rewritten = rewriteRelativeImports(
+    rewriteImports(content, aliases),
+    file.path,
+    sourcePath,
+    targetPath,
+    installedTargets,
+  );
 
   const iconized =
     config.iconLibrary === "lucide" ? rewriteIconImports(rewritten) : rewritten;
@@ -98,6 +108,28 @@ function fileTarget(
   return targetForFile(file, item.type, roots, options.cwd, options.path);
 }
 
+function indexInstalledTarget(
+  installedTargets: Map<string, string>,
+  sourcePath: string,
+  target: string,
+): void {
+  installedTargets.set(sourcePath, target);
+
+  if (!/\.(tsx|ts|mts|cts)$/.test(sourcePath)) return;
+
+  const stem = sourcePath.replace(/\.(tsx|ts|mts|cts)$/, "");
+
+  installedTargets.set(stem, target);
+
+  if (stem.endsWith("/index")) {
+    const directory = stem.slice(0, -"/index".length);
+
+    if (!installedTargets.has(directory)) {
+      installedTargets.set(directory, target);
+    }
+  }
+}
+
 function buildWriteRequests(
   items: RegistryItemPayload[],
   config: KiraConfig,
@@ -105,19 +137,38 @@ function buildWriteRequests(
 ): WriteRequest[] {
   const roots = resolveAliasRoots(options.cwd, config);
   const aliases = importAliases(config);
-  const requests: WriteRequest[] = [];
+  const installedTargets = new Map<string, string>();
+
+  const entries: Array<{
+    item: RegistryItemPayload;
+    file: NonNullable<RegistryItemPayload["files"]>[number];
+    sourcePath: string;
+    target: string;
+  }> = [];
 
   for (const item of items) {
     for (const file of item.files ?? []) {
-      requests.push({
-        target: fileTarget(file, item, roots, config, options),
-        content: transformContent(file, item, aliases, config),
-        item: item.name,
-      });
+      const sourcePath = file.path.replaceAll("\\", "/");
+      const target = fileTarget(file, item, roots, config, options);
+
+      indexInstalledTarget(installedTargets, sourcePath, target);
+      entries.push({ item, file, sourcePath, target });
     }
   }
 
-  return requests;
+  return entries.map(({ item, file, sourcePath, target }) => ({
+    target,
+    content: transformContent(
+      file,
+      item,
+      aliases,
+      config,
+      sourcePath,
+      target,
+      installedTargets,
+    ),
+    item: item.name,
+  }));
 }
 
 function applyStyles(
@@ -154,21 +205,7 @@ export async function planInstall(
   input: InstallInput,
   options: InstallOptions,
 ): Promise<InstallPlan> {
-  const config = readConfig(options.cwd);
-
-  if (!config) {
-    if (findLegacyConfigFile(options.cwd)) {
-      throw new ValidationError(
-        "No kira-kit.json found (detected legacy components.json).",
-        "Run 'kira-kit migrate' to convert it to kira-kit.json, or 'kira-kit init' to start fresh.",
-      );
-    }
-
-    throw new ValidationError(
-      "No kira-kit.json found.",
-      "Run 'kira-kit init' first.",
-    );
-  }
+  const config = requireConfig(options.cwd);
 
   const items =
     input.items ??

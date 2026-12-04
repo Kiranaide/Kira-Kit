@@ -5,6 +5,41 @@ import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import { defineConfig, type Plugin } from "vite";
 import { visualizer } from "rollup-plugin-visualizer";
+import {
+  kiraBootScreen,
+  type BootScreenPalette,
+} from "./src/lib/vite-boot-screen.ts";
+import { renderSitemapXml } from "./src/components/site/site-catalog-data.ts";
+import themeCatalog from "./src/themes/catalog.json" with { type: "json" };
+import themeRegistry from "./src/themes/registry.json" with { type: "json" };
+
+function bootPalette(
+  tokens: Record<string, string | undefined>,
+): BootScreenPalette {
+  return {
+    background: tokens["--background"],
+    foreground: tokens["--foreground"],
+    muted: tokens["--muted-foreground"],
+    primary: tokens["--primary"],
+    primaryForeground: tokens["--primary-foreground"],
+    border: tokens["--border"],
+  };
+}
+
+function bootPalettes(
+  themes: readonly {
+    name: string;
+    light: Record<string, string | undefined>;
+    dark: Record<string, string | undefined>;
+  }[],
+) {
+  return Object.fromEntries(
+    themes.map(({ name, light, dark }) => [
+      name,
+      { light: bootPalette(light), dark: bootPalette(dark) },
+    ]),
+  );
+}
 
 type LlmsMiddlewareServer = {
   use: (
@@ -116,10 +151,65 @@ function preloadGeistFontPlugin(): Plugin {
 // don't pay the visualizer's generateBundle cost or try to open a browser.
 const analyze = process.env.ANALYZE === "1" || process.env.ANALYZE === "true";
 
+function sitemapPlugin(): Plugin {
+  return {
+    name: "kira-sitemap",
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        if (req.url?.split("?")[0] !== "/sitemap.xml") {
+          next();
+
+          return;
+        }
+
+        res.setHeader("Content-Type", "application/xml; charset=utf-8");
+        res.setHeader("Cache-Control", "no-cache");
+        res.end(renderSitemapXml());
+      });
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: renderSitemapXml(),
+      });
+    },
+  };
+}
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [
     llmsOriginPlugin(),
+    sitemapPlugin(),
+    kiraBootScreen({
+      mark: "K",
+      title: "Kira Kit",
+      subtitle: "Loading component registry…",
+      variant: "branded",
+      mountSelector: "#root",
+      themeStorageKey: "kira-theme",
+      colorPreferences: [
+        {
+          storageKey: "kira-preset",
+          palettes: bootPalettes(
+            themeRegistry.items.map(({ name, cssVars }) => ({
+              name,
+              light: { ...cssVars.light, ...cssVars.theme },
+              dark: { ...cssVars.dark, ...cssVars.theme },
+            })),
+          ),
+        },
+        {
+          storageKey: "kira-base-color",
+          palettes: bootPalettes(themeCatalog.baseColors),
+        },
+        {
+          storageKey: "kira-surface",
+          palettes: bootPalettes(themeCatalog.surfacePresets),
+        },
+      ],
+    }),
     preloadGeistFontPlugin(),
     react(),
     babel({ presets: [reactCompilerPreset()] }),

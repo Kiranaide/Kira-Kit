@@ -950,8 +950,6 @@ export default function ThemingPage() {
     <DocPage
       title="Theming"
       description="Compose calibrated OKLCH base colors, accents, variable font pairings, radius, and surface styles."
-      previous={{ to: "/docs/installation", label: "Installation" }}
-      next={{ to: "/docs/transitions", label: "Transitions" }}
     >
       <PresetStudioSection />
       <SemanticTokensSection />

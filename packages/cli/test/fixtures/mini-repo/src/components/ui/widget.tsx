@@ -1,11 +1,11 @@
 import { cn } from "cn";
-import { helperLabel } from "@/lib/layout-responsive";
+import { widgetLabel } from "./widget-label";
 
 export function Widget({ className }: { className?: string }) {
   return (
     <div
       data-slot="widget"
-      aria-label={helperLabel()}
+      aria-label={widgetLabel()}
       className={cn("h-6 w-6 bg-primary", className)}
     />
   );

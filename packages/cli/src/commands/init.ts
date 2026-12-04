@@ -1,19 +1,23 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative } from "node:path";
 import {
-  CONFIG_FILENAME,
   DEFAULT_REGISTRY_URL,
   KIRA_NAMESPACE,
-  readRawConfig,
+  readConfig,
   upsertKiraRegistry,
-  type RawKiraConfig,
-  type RawKiraThemeConfig,
+  writeConfig,
+  type KiraThemeConfig,
 } from "../lib/config";
 import { KIRA_CONFIG_SCHEMA_URL } from "../core/registry/build";
-import { BASE_CSS, UTILITIES_CSS } from "../generated/assets";
+import {
+  BASE_CSS,
+  USE_REDUCED_MOTION_HOOK,
+  UTILITIES_CSS,
+} from "../generated/assets";
 import { ensureNpmDeps, readConsumerPackage } from "../core/install/deps";
 import { installItems } from "../core/install/engine";
-import { DEFAULT_ALIASES } from "../core/install/targets";
+import { DEFAULT_ALIASES, resolveAliasRoots } from "../core/install/targets";
+import { prependUseClient } from "../core/install/transform";
 import { applyFontToCss, detectCssPath } from "../core/install/apply-fonts";
 import { applyIconLibrary } from "../core/install/icons";
 import {
@@ -21,7 +25,6 @@ import {
   type DetectedRuntime,
 } from "../core/init/detect-runtime";
 import { setupProjectRuntime } from "../core/init/setup";
-import { buildBaseCss } from "../core/css/stylesheet";
 import { generateTheme, themePayload } from "../core/theme/theme";
 import {
   applyStandaloneTokens,
@@ -42,7 +45,7 @@ import {
 import { ValidationError } from "../lib/errors";
 import { info, success, warning } from "../lib/logger";
 import { select, text, confirm, type PromptContext } from "../lib/prompts";
-import type { InitOptions } from "../types";
+import type { InitOptions, KiraConfig } from "../types";
 
 /** Packages every Kira Kit consumer needs, regardless of which items they add. */
 function baseDeps(
@@ -73,7 +76,7 @@ function writeFreshConfig(
   selection: ResolvedThemeSelection,
   runtime: DetectedRuntime,
 ): void {
-  const theme: RawKiraThemeConfig = {
+  const theme: KiraThemeConfig = {
     preset: "default",
     baseColor: selection.baseColor ?? "neutral",
     font: selection.sans.name,
@@ -82,7 +85,7 @@ function writeFreshConfig(
 
   attachThemeConfigFields(theme, selection);
 
-  const config: RawKiraConfig = {
+  const config: KiraConfig = {
     $schema: KIRA_CONFIG_SCHEMA_URL,
     css,
     rsc: runtime.isNext,
@@ -92,22 +95,18 @@ function writeFreshConfig(
     registries: { [KIRA_NAMESPACE]: DEFAULT_REGISTRY_URL },
   };
 
-  writeFileSync(
-    join(cwd, CONFIG_FILENAME),
-    JSON.stringify(config, null, 2) + "\n",
-    "utf-8",
-  );
+  writeConfig(cwd, config);
   success("Created kira-kit.json (Base UI).");
 }
 
 function fillExistingConfig(
   cwd: string,
-  raw: RawKiraConfig,
+  existing: KiraConfig,
   css: string,
   selection: ResolvedThemeSelection,
 ): void {
-  const theme: RawKiraThemeConfig = {
-    ...raw.theme,
+  const theme: KiraThemeConfig = {
+    ...existing.theme,
     font: selection.sans.name,
     fontMono: selection.mono.name,
   };
@@ -118,20 +117,16 @@ function fillExistingConfig(
 
   attachThemeConfigFields(theme, selection);
 
-  const next: RawKiraConfig = {
-    ...raw,
-    $schema: raw.$schema ?? KIRA_CONFIG_SCHEMA_URL,
-    css: raw.css ?? css,
+  const next: KiraConfig = {
+    ...existing,
+    $schema: existing.$schema ?? KIRA_CONFIG_SCHEMA_URL,
+    css: existing.css ?? css,
     iconLibrary: selection.iconLibrary,
     theme,
-    aliases: { ...DEFAULT_ALIASES, ...raw.aliases },
+    aliases: { ...DEFAULT_ALIASES, ...existing.aliases },
   };
 
-  writeFileSync(
-    join(cwd, CONFIG_FILENAME),
-    JSON.stringify(next, null, 2) + "\n",
-    "utf-8",
-  );
+  writeConfig(cwd, next);
 }
 
 function ensureKiraConfig(
@@ -140,10 +135,10 @@ function ensureKiraConfig(
   runtime: DetectedRuntime,
 ): void {
   const css = detectCssPath(cwd);
-  const raw = readRawConfig(cwd);
+  const existing = readConfig(cwd);
 
-  if (raw) {
-    fillExistingConfig(cwd, raw, css, selection);
+  if (existing) {
+    fillExistingConfig(cwd, existing, css, selection);
   } else {
     writeFreshConfig(cwd, css, selection, runtime);
   }
@@ -237,20 +232,40 @@ function writeBaseCss(
     return;
   }
 
+  const base = applyFontToCss(
+    BASE_CSS.replace('@import "./kira-utilities.css";\n', ""),
+    typo.sans,
+    typo.mono,
+    typo.display,
+    typo.headingTracking,
+  );
+
   mkdirSync(dirname(cssPath), { recursive: true });
-  writeFileSync(
-    cssPath,
-    buildBaseCss(BASE_CSS, "./kira-utilities.css", typo),
-    "utf-8",
-  );
-  writeFileSync(
-    join(dirname(cssPath), "kira-utilities.css"),
-    UTILITIES_CSS,
-    "utf-8",
-  );
-  success(
-    `Wrote the Kira base stylesheet to ${cssRel} (+ kira-utilities.css).`,
-  );
+  // The CLI edits the first @theme block, which belongs to the app stylesheet.
+  writeFileSync(cssPath, `${base.trimEnd()}\n\n${UTILITIES_CSS}`, "utf-8");
+  success(`Wrote the Kira stylesheet to ${cssRel}.`);
+}
+
+function writeDefaultHooks(cwd: string, options: InitOptions): void {
+  const config = readConfig(cwd);
+  const roots = resolveAliasRoots(cwd, config, { quiet: true });
+  const hookPath = join(roots.hooks, "use-reduced-motion.ts");
+  const hookRel = relative(cwd, hookPath).replaceAll("\\", "/");
+
+  if (existsSync(hookPath) && !options.force) {
+    info(`${hookRel} already exists — leaving it untouched.`);
+
+    return;
+  }
+
+  const content =
+    config?.rsc === true
+      ? prependUseClient(USE_REDUCED_MOTION_HOOK)
+      : USE_REDUCED_MOTION_HOOK;
+
+  mkdirSync(dirname(hookPath), { recursive: true });
+  writeFileSync(hookPath, content, "utf-8");
+  success(`Wrote default hook to ${hookRel}.`);
 }
 
 async function installBaseDeps(
@@ -303,6 +318,8 @@ async function applyPreset(
     persistThemeConfig(cwd, selection, {
       preset: preset.name,
       defaultBaseColor: preset.baseColor,
+      defaultRadius: preset.radius,
+      defaultSurface: preset.surface,
     });
     success(`Theme preset "${preset.name}" applied.`);
 
@@ -322,11 +339,11 @@ async function applyPreset(
 async function promptFonts(
   ctx: PromptContext,
   options: InitOptions,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ): Promise<void> {
   if (options.font && options.fontMono) return;
 
-  const theme = raw?.theme;
+  const theme = config?.theme;
 
   if (!options.font) {
     options.font = await select(
@@ -356,7 +373,7 @@ async function promptFonts(
 async function promptIcon(
   ctx: PromptContext,
   options: InitOptions,
-  raw: RawKiraConfig | null,
+  config: KiraConfig | null,
 ): Promise<void> {
   if (options.icon) return;
 
@@ -367,7 +384,7 @@ async function promptIcon(
       { value: "tabler", label: "Tabler (the kit default)" },
       { value: "lucide", label: "Lucide" },
     ],
-    raw?.iconLibrary ?? "tabler",
+    config?.iconLibrary ?? "tabler",
   );
 }
 
@@ -378,11 +395,11 @@ async function interactiveTypography(
 ): Promise<void> {
   if (options.yes || !process.stdin.isTTY) return;
 
-  const raw = readRawConfig(cwd);
+  const config = readConfig(cwd);
   const ctx = { yes: options.yes };
 
-  await promptFonts(ctx, options, raw);
-  await promptIcon(ctx, options, raw);
+  await promptFonts(ctx, options, config);
+  await promptIcon(ctx, options, config);
 }
 
 /** Interactive theme choice; null means "keep the default/current theme". */
@@ -462,6 +479,7 @@ export async function init(options: InitOptions): Promise<number> {
   ensureKiraConfig(cwd, selection, runtime);
   writeBaseCss(cwd, options, selection, selection.hasRequestedFonts);
   applyProjectSetup(cwd, runtime);
+  writeDefaultHooks(cwd, options);
 
   if (!options.skipDeps) {
     await installBaseDeps(cwd, options, selection, runtime);

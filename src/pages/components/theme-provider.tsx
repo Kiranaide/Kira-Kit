@@ -7,6 +7,7 @@ import {
   getThemeBootstrapScript,
   useTheme,
   type ThemePreference,
+  type ThemeTransitionVariant,
 } from "@/components/ui/theme-provider";
 import {
   APIReference,
@@ -66,7 +67,7 @@ function CustomHookDemo() {
           size="sm"
           variant={preference === "light" ? "default" : "outline"}
           aria-pressed={preference === "light"}
-          onClick={() => setTheme("light")}
+          onClick={(event) => setTheme("light", { event })}
         >
           <IconSun className="size-4" aria-hidden />
           Light
@@ -76,7 +77,7 @@ function CustomHookDemo() {
           size="sm"
           variant={preference === "dark" ? "default" : "outline"}
           aria-pressed={preference === "dark"}
-          onClick={() => setTheme("dark")}
+          onClick={(event) => setTheme("dark", { event })}
         >
           <IconMoon className="size-4" aria-hidden />
           Dark
@@ -86,7 +87,7 @@ function CustomHookDemo() {
           size="sm"
           variant={preference === "system" ? "default" : "outline"}
           aria-pressed={preference === "system"}
-          onClick={() => setTheme("system")}
+          onClick={(event) => setTheme("system", { event })}
         >
           <IconDeviceDesktop className="size-4" aria-hidden />
           System
@@ -115,17 +116,132 @@ export function ThemeSwitcher() {
 
   return (
     <div className="flex items-center gap-2">
-      <Button variant={preference === "light" ? "default" : "outline"} onClick={() => setTheme("light")}>
+      <Button
+        variant={preference === "light" ? "default" : "outline"}
+        onClick={(event) => setTheme("light", { event })}
+      >
         Light
       </Button>
-      <Button variant={preference === "dark" ? "default" : "outline"} onClick={() => setTheme("dark")}>
+      <Button
+        variant={preference === "dark" ? "default" : "outline"}
+        onClick={(event) => setTheme("dark", { event })}
+      >
         Dark
       </Button>
-      <Button variant={preference === "system" ? "default" : "outline"} onClick={() => setTheme("system")}>
+      <Button
+        variant={preference === "system" ? "default" : "outline"}
+        onClick={(event) => setTheme("system", { event })}
+      >
         System
       </Button>
+      {/* toggleTheme accepts the click event directly for an origin-aware reveal */}
       <Button variant="ghost" onClick={toggleTheme}>
         Toggle ({theme})
+      </Button>
+    </div>
+  );
+}`;
+
+function TransitionVariantsDemo() {
+  const { theme, setTheme } = useTheme();
+
+  const [variant, setVariant] =
+    React.useState<ThemeTransitionVariant>("circle");
+
+  return (
+    <div className="flex flex-col items-center gap-4">
+      <div className="flex flex-wrap items-center justify-center gap-1">
+        {transitionVariantChoices.map((choice) => (
+          <Button
+            key={choice}
+            type="button"
+            size="sm"
+            variant={variant === choice ? "default" : "outline"}
+            aria-pressed={variant === choice}
+            onClick={() => setVariant(choice)}
+          >
+            {choice}
+          </Button>
+        ))}
+      </div>
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <Button
+          type="button"
+          size="sm"
+          onClick={(event) =>
+            setTheme(theme === "light" ? "dark" : "light", {
+              event,
+              variant,
+            })
+          }
+        >
+          Toggle
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={(event) => setTheme("light", { event, variant })}
+        >
+          <IconSun className="size-4" aria-hidden />
+          Light
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={(event) => setTheme("dark", { event, variant })}
+        >
+          <IconMoon className="size-4" aria-hidden />
+          Dark
+        </Button>
+      </div>
+      <output className="text-center text-xs text-muted-foreground">
+        Active variant:{" "}
+        <span className="font-mono font-medium text-foreground">{variant}</span>{" "}
+        · click the right half of the page to reverse the sweep direction.
+      </output>
+    </div>
+  );
+}
+
+const transitionVariantsCode = `import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import {
+  useTheme,
+  type ThemeTransitionVariant,
+} from "@/components/ui/theme-provider";
+
+const variants = ["circle", "fade", "wipe", "curtain", "none"] satisfies readonly ThemeTransitionVariant[];
+
+export function TransitionPicker() {
+  const { theme, setTheme } = useTheme();
+  const [variant, setVariant] =
+    useState<ThemeTransitionVariant>("circle");
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {variants.map((choice) => (
+        <Button
+          key={choice}
+          size="sm"
+          variant={variant === choice ? "default" : "outline"}
+          aria-pressed={variant === choice}
+          onClick={() => setVariant(choice)}
+        >
+          {choice}
+        </Button>
+      ))}
+      <Button
+        size="sm"
+        onClick={(event) =>
+          setTheme(theme === "light" ? "dark" : "light", {
+            event,
+            variant,
+          })
+        }
+      >
+        Toggle
       </Button>
     </div>
   );
@@ -308,8 +424,8 @@ export default function ThemeProviderPage() {
     <ComponentPage>
       <PageHeader
         title="Theme Provider"
-        version="v1.1.0"
-        description="SSR-safe light, dark, and system theme context with live OS change tracking, controlled cookie support, a pre-paint bootstrap script helper, and an accessible ThemeToggle button."
+        version="v1.2.1"
+        description="SSR-safe light, dark, and system theme context with live OS change tracking, controlled cookie support, a pre-paint bootstrap script helper, and five GPU-composited View Transition variants for theme swaps."
       />
 
       <FeatureGrid
@@ -343,6 +459,14 @@ export default function ThemeProviderPage() {
             label: "ThemeToggle vs useTheme",
             body: "Use ThemeToggle for ready-made sidebar rows or icon-only header buttons; call useTheme() when building 3-way Light / Dark / System switchers.",
           },
+          {
+            label: "Anchoring the reveal",
+            body: "onClick={toggleTheme} already forwards the click, and setTheme(theme, { event }) anchors the reveal to the control. Omit both — Spotlight, effects — and the circle variant falls back to a short crossfade.",
+          },
+          {
+            label: "Transition variants",
+            body: 'Set transitionVariant on ThemeProvider to pick the motion for the whole app: "circle" (radial bloom), "fade" (180ms crossfade), "wipe" (horizontal sweep), "curtain" (vertical sweep), or "none" (instant). Pass variant per call to override it.',
+          },
         ]}
       />
 
@@ -362,6 +486,14 @@ export default function ThemeProviderPage() {
 
 const preferenceChoices = ["system", "light", "dark"] as const;
 
+const transitionVariantChoices = [
+  "circle",
+  "fade",
+  "wipe",
+  "curtain",
+  "none",
+] satisfies readonly ThemeTransitionVariant[];
+
 const themeProviderFeatures = [
   {
     title: "Native system preference & live OS sync",
@@ -377,6 +509,11 @@ const themeProviderFeatures = [
     title: "Pre-paint bootstrap script helper",
     description:
       "Exports getThemeBootstrapScript() so SSR frameworks can inject a synchronized <head> script with identical resolution rules and zero flash.",
+  },
+  {
+    title: "Origin-aware reveal & interruptible icon morph",
+    description:
+      "Theme swaps run inside a GPU-composited View Transition with five curated variants — a 380ms circular bloom, a 180ms crossfade, 340ms wipe, 360ms curtain, or none — plus a sun/moon morph that reverses mid-flight instead of restarting.",
   },
 ] satisfies ReactComponentProps<typeof FeatureGrid>["features"];
 
@@ -417,6 +554,19 @@ const themeProviderDemoTabs = [
         code={ssrBootstrapCode}
       >
         <SsrBootstrapDemo />
+      </DemoWrapper>
+    ),
+  },
+  {
+    value: "variants",
+    label: "Transitions",
+    demo: (
+      <DemoWrapper
+        title="Transition variants"
+        description="Pick a variant, then swap the theme to compare all five motions live."
+        code={transitionVariantsCode}
+      >
+        <TransitionVariantsDemo />
       </DemoWrapper>
     ),
   },
@@ -485,6 +635,53 @@ const themeProviderApi = [
         description:
           "localStorage key used to persist user preference. Pass null or false to disable localStorage reads and writes.",
       },
+      {
+        prop: "disableTransition",
+        type: "boolean",
+        default: "false",
+        description:
+          "Commits theme changes without a View Transition, for environments where the reveal fights a surrounding animation.",
+      },
+      {
+        prop: "transitionVariant",
+        type: '"circle" | "fade" | "wipe" | "curtain" | "none"',
+        default: '"circle"',
+        description:
+          "Theme swap motion for every change: radial bloom, unanchored crossfade, horizontal wipe, vertical curtain, or instant. Overridable per call via ThemeChangeOptions.variant.",
+      },
+    ],
+  },
+  {
+    title: "ThemeChangeOptions",
+    props: [
+      {
+        prop: "event",
+        type: "ThemeTransitionEventLike | null",
+        default: "-",
+        description:
+          "Activation that anchors the reveal circle. Pointer clicks use clientX/clientY; keyboard activation falls back to the button centre.",
+      },
+      {
+        prop: "origin",
+        type: "{ x: number; y: number }",
+        default: "-",
+        description:
+          "Explicit viewport origin in CSS pixels. Takes precedence over event.",
+      },
+      {
+        prop: "animate",
+        type: "boolean",
+        default: "true",
+        description:
+          "Pass false to commit this one change instantly while leaving transitions enabled globally.",
+      },
+      {
+        prop: "variant",
+        type: '"circle" | "fade" | "wipe" | "curtain" | "none"',
+        default: "ThemeProvider transitionVariant",
+        description:
+          "Transition style for this one change. Wins over ThemeProvider's transitionVariant unless disableTransition or animate: false is set.",
+      },
     ],
   },
   {
@@ -506,17 +703,17 @@ const themeProviderApi = [
       },
       {
         prop: "setTheme",
-        type: '(theme: "light" | "dark" | "system") => void',
+        type: "(theme: ThemePreference, options?: ThemeChangeOptions) => void",
         default: "-",
         description:
-          'Sets light, dark, or system preference without overwriting "system" with the resolved OS class.',
+          'Sets light, dark, or system preference without overwriting "system" with the resolved OS class. Pass the click event as { event } to anchor the reveal circle.',
       },
       {
         prop: "toggleTheme",
-        type: "() => void",
+        type: "(trigger?: ThemeToggleTrigger) => void",
         default: "-",
         description:
-          "Switches to the opposite resolved theme (light ↔ dark) and stores the explicit choice.",
+          "Switches to the opposite resolved theme (light ↔ dark) and stores the explicit choice. Accepts a React or DOM mouse event directly, so onClick={toggleTheme} is origin-aware.",
       },
     ],
   },
@@ -580,6 +777,55 @@ const themeProviderApi = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const themeProviderChangelog = [
+  {
+    version: "1.2.1",
+    date: "03 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Latest theme write and rapid double toggles win over queued transitions",
+        description:
+          "Sequential setTheme calls and rapid toggleTheme clicks now supersede older queued View Transition snapshots in controlled, uncontrolled, and reduced-motion modes.",
+      },
+    ],
+  },
+  {
+    version: "1.2.0",
+    date: "30 November 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Origin-aware View Transition for theme swaps",
+        description:
+          "Theme changes now run inside document.startViewTransition with a circular reveal clipped from the clicked control (380ms, cubic-bezier(0.23, 1, 0.32, 1)) or a 180ms crossfade when no trigger exists, driven by the new startThemeTransition helper in @kira-kit/view-transition.",
+      },
+      {
+        type: "added",
+        title: "Curated transition variants: circle, fade, wipe, curtain, none",
+        description:
+          'Added ThemeTransitionVariant plus transitionVariant on ThemeProvider and variant on ThemeChangeOptions. "circle" blooms from the trigger (380ms), "fade" crossfades (180ms), "wipe" sweeps horizontally (340ms, direction follows the click), "curtain" sweeps vertically (360ms), and "none" swaps instantly. All clip-path variants share one reveal CSS rule.',
+      },
+      {
+        type: "added",
+        title: "ThemeChangeOptions and event-aware toggleTheme",
+        description:
+          "setTheme accepts { event, origin, animate } and toggleTheme accepts a React or DOM mouse event directly, so onClick={toggleTheme} gets the reveal origin with no wrapper. ThemeProvider gains disableTransition.",
+      },
+      {
+        type: "changed",
+        title: "Interruptible sun/moon icon morph",
+        description:
+          "ThemeToggle keeps both icons mounted and cross-rotates them with CSS transitions, so a rapid second click reverses the morph mid-flight instead of restarting from a keyframe.",
+      },
+      {
+        type: "fixed",
+        title: "Removed split-frame colour desync during theme switches",
+        description:
+          "Per-element colour transitions are suspended while data-theme-transition is set, so headers, buttons, and borders no longer lag 150ms behind the page luminance change. Rapid clicks cancel stale transitions instead of leaving the attribute behind.",
+      },
+    ],
+  },
   {
     version: "1.1.0",
     date: "28 November 2026",
