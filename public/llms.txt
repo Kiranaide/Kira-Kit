@@ -1,6 +1,6 @@
 # Kira Kit
 
-> Enterprise UI kit built on Base UI primitives — 77 components, 10 hooks, 10 lib modules, 11 themes, 1 registry item.
+> Enterprise UI kit built on Base UI primitives — 78 components, 10 hooks, 10 lib modules, 11 themes, 1 registry item.
 
 Kira Kit is a standalone component registry with its own CLI (`kira-kit`) and `kira-kit.json` config.
 Install items with `npx kira-kit add <name>` or `bunx kira-kit add <name>` (or `kira-kit add @kira-kit/<name>`).
@@ -31,6 +31,7 @@ Items:
 - [Card](/docs/card.md): Compound card with header, title, description, action, content, footer, and skeleton slots. Its ten surface variants include interactive lift, glass, gradient, outline, and elevated styles, alongside compact sizing and a container-aware header grid.
 - [Carousel](/docs/carousel.md): Embla carousel with horizontal and vertical axes, cards, fade, peek, zoom, and flip variants, keyboard navigation, and reduced-motion-aware autoplay. It includes arrows, dots, progress, thumbnails, and a composed KiraCarousel; its lightbox adds pinch/double-tap zoom, panning, swipe dismissal, download, and sharing.
 - [Center](/docs/center.md): Polymorphic centering primitive with flex, grid, and absolute modes, inline display, and safe alignment to prevent overflow clipping. KiraCenter adds constrained content widths, viewport-height offsets, configurable padding, and device safe-area support.
+- [Chart](/docs/chart.md): Responsive Apache ECharts covering Cartesian, pie, financial, and matrix plots with interactive legends, linked time viewports, exact data tables, annotations, and bounded dense-data rendering.
 - [Checkbox](/docs/checkbox.md): Base UI checkbox supports indeterminate state, multiple sizes, variants and colors, loading and error states, custom icons, and reduced-motion-aware GSAP feedback. Labeled, card, and group compositions add select-all progress, disabled-reason tooltips, and optimistic asynchronous card commits that revert on failure.
 - [Code Block](/docs/code-block.md): Syntax-highlighted code display and editor with line numbers, diff and highlight markers, formatting, light/dark themes, clipboard feedback, and streamed-output pause/follow controls. It supports plain or lazily loaded Monaco editing with a textarea fallback, preview tabs, and multi-file KiraCodeBlock drafts.
 - [Collapsible](/docs/collapsible.md): A Base UI disclosure with eight trigger variants, four sizes, configurable icons and chevron placement, and reduced-motion-aware height transitions. Content can stay mounted or mount lazily, show configurable loading skeletons, and be composed through KiraCollapsible with a title, description, and disabled reason.

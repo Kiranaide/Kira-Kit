@@ -33,6 +33,12 @@ const RELEASES: readonly Release[] = [
     changes: [
       {
         type: "added",
+        title: "KiraChart",
+        description:
+          "Added Apache ECharts line and bar charts with zoom, dashboard selection, and paginated data inspection. The registry checker validates dependencies across the files shipped by a UI item.",
+      },
+      {
+        type: "added",
         title:
           "Unified client navigation lifecycle (RouteNavigationShell & bindNavigationLifecycle)",
         description:

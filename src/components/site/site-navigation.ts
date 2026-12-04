@@ -120,6 +120,7 @@ const ROUTE_ICONS = {
   "/components/card": IconLayoutCards,
   "/components/camera": IconCamera,
   "/components/carousel": IconLayoutBoardSplit,
+  "/components/chart": IconChartBar,
   "/components/checkbox": IconSquareCheck,
   "/components/collapsible": IconChevronLeft,
   "/components/code-block": IconCode,

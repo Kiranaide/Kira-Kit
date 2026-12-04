@@ -223,6 +223,7 @@ const COMPONENT_ROUTES = [
   uiRoute("card", "Card"),
   uiRoute("camera", "Camera"),
   uiRoute("carousel", "Carousel"),
+  uiRoute("chart", "Chart"),
   uiRoute("checkbox", "Checkbox"),
   uiRoute("collapsible", "Collapsible"),
   uiRoute("code-block", "Code Block"),
