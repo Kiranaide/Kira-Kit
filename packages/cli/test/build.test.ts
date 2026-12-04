@@ -111,7 +111,9 @@ describe("buildPayloads", () => {
 
     expect(widget?.$schema).toBe(REGISTRY_ITEM_SCHEMA_URL);
     expect(widget?.files?.[0]?.path).toBe("src/components/ui/widget.tsx");
-    expect(widget?.files?.[0]?.content).toContain("helperLabel");
+    expect(widget?.files?.[0]?.content).toContain("widgetLabel");
+    expect(widget?.files?.[1]?.path).toBe("src/components/ui/widget-label.ts");
+    expect(widget?.files?.[1]?.content).toContain("helperLabel");
   });
 
   it("keeps lib file paths repo-relative", () => {
@@ -180,7 +182,8 @@ describe("buildRegistry (integration)", () => {
     const widgetPath = join(dir, "public/r/widget.json");
     const widget = readJson<{ files: Array<{ content: string }> }>(widgetPath);
 
-    expect(widget.files[0]?.content).toContain("helperLabel");
+    expect(widget.files[0]?.content).toContain("widgetLabel");
+    expect(widget.files[1]?.content).toContain("helperLabel");
     expect(existsSync(join(dir, "public/schema/registry.json"))).toBe(true);
     expect(existsSync(join(dir, "public/schema/kira-kit.json"))).toBe(true);
     expect(existsSync(join(dir, "public/schema/components.json"))).toBe(false);
