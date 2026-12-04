@@ -316,7 +316,7 @@
   },
   "stats-card": {
     "title": "Stats Card",
-    "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Recharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
+    "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Apache ECharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
     "categories": ["data-display", "animation"]
   },
   "stepper": {
