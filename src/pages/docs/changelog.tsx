@@ -780,8 +780,10 @@ const CHANGE_BADGE_STYLES: Record<
 
 const SECTIONS: readonly TocEntry[] = [
   { id: "releases", label: "Releases" },
-  { id: "0.5.0", label: "0.5.0" },
-  { id: "0.4.0", label: "0.4.0" },
+  ...LATEST_RELEASES.map((release) => ({
+    id: releaseAnchorId(release.version),
+    label: release.version,
+  })),
   { id: "earlier-releases", label: "Earlier releases" },
   { id: "how-we-version", label: "How we version" },
 ];
