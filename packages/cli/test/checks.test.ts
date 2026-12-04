@@ -884,12 +884,12 @@ describe("runChecks", () => {
     ).toBe(false);
   });
 
-  it("scans shipped lib modules and their consumers", () => {
+  it("scans bundled UI support modules and counts their imports for the owner", () => {
     const result = runChecks({ repoRoot, paths: [], ci: true });
     expect(result.filesChecked).toBeGreaterThanOrEqual(4);
     expect(
       result.findings.some(
-        (f) => f.file === "ui/widget" && f.checkId === "imports-deps",
+        (f) => f.file === "ui/widget" || f.file === "ui/widget-label",
       ),
     ).toBe(false);
     expect(

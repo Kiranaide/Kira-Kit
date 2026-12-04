@@ -365,6 +365,30 @@
       ]
     },
     {
+      "name": "chart",
+      "type": "registry:ui",
+      "title": "Chart",
+      "description": "Responsive Apache ECharts covering Cartesian, pie, financial, and matrix plots with interactive legends, linked time viewports, exact data tables, annotations, and bounded dense-data rendering.",
+      "categories": ["data-display"],
+      "dependencies": [
+        "@tabler/icons-react",
+        "class-variance-authority",
+        "cn",
+        "echarts"
+      ],
+      "registryDependencies": [
+        "@kira-kit/button",
+        "@kira-kit/skeleton",
+        "@kira-kit/use-reduced-motion"
+      ],
+      "files": [
+        {
+          "path": "chart.tsx",
+          "type": "registry:ui"
+        }
+      ]
+    },
+    {
       "name": "checkbox",
       "type": "registry:ui",
       "title": "Checkbox",
@@ -1403,17 +1427,17 @@
       "name": "stats-card",
       "type": "registry:ui",
       "title": "Stats Card",
-      "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Recharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
+      "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Apache ECharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
       "categories": ["data-display", "animation"],
       "dependencies": [
         "@base-ui/react",
         "@tabler/icons-react",
         "class-variance-authority",
         "cn",
-        "gsap",
-        "recharts"
+        "gsap"
       ],
       "registryDependencies": [
+        "@kira-kit/chart",
         "@kira-kit/component-utils",
         "@kira-kit/drawer",
         "@kira-kit/use-reduced-motion"

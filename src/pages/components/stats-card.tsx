@@ -1177,7 +1177,7 @@ export default function StatsCardPage() {
       <PageHeader
         title="Stats Card"
         description="Display metrics with trends, sparklines, icons, and interactive features. WCAG 2.1 AA compliant with ARIA live regions, Base UI Meter progress, and size-aware skeletons."
-        version="v2.1.3"
+        version="v2.1.4"
       />
 
       <FeatureGrid
@@ -1203,7 +1203,7 @@ export default function StatsCardPage() {
           },
           {
             label: "Reduced motion",
-            body: "GSAP count-up animations in StatsCardValue and Recharts animations in StatsCardSparkline automatically respect prefers-reduced-motion.",
+            body: "GSAP count-up animations in StatsCardValue and chart animations in StatsCardSparkline automatically respect prefers-reduced-motion.",
           },
         ]}
       />
@@ -1434,7 +1434,7 @@ const statsCardPageDemoTabsTabs = [
       isActive ? (
         <DemoWrapper
           title="With Sparklines"
-          description="Visual trend using Recharts AreaChart"
+          description="Compact area trend with semantic colors and reduced-motion support."
           code={withSparklinesCode}
         >
           <WithSparklinesDemo />
@@ -1886,6 +1886,18 @@ const statsCardPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const statsCardPageChangelogEntries = [
+  {
+    version: "2.1.4",
+    date: "3 December 2026",
+    changes: [
+      {
+        type: "changed",
+        title: "Shared sparkline renderer",
+        description:
+          "Stats Card sparklines use the same Apache ECharts renderer as KiraChart.",
+      },
+    ],
+  },
   {
     version: "2.1.3",
     date: "26 November 2026",

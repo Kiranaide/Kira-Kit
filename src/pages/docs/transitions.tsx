@@ -301,7 +301,7 @@ function WiringSection() {
       description="Key the outlet by pathname in TanStack Router. Apply one entrance mechanism per navigation."
     >
       <CodeBlock
-        code="npx kira-kit add route-transition view-transition use-reduced-motion"
+        code="npx kira-kit add route-transition view-transition"
         language="bash"
         copyFormat="shell"
         showLineNumbers

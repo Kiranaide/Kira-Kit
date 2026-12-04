@@ -241,22 +241,32 @@ export const importsMatchDeps: Check = (file, ctx) => {
         )
       : external;
 
+  const findings = undeclaredImports(
+    file.name,
+    meta,
+    normalized,
+    internal,
+    lib,
+    relativeDeps,
+    ctx.items,
+  );
+
+  const itemImports = ctx.uiItemImports?.get(meta.name);
+
+  if (itemImports && file.name !== `ui/${meta.name}`) return findings;
+
   return [
-    ...undeclaredImports(
-      file.name,
-      meta,
-      normalized,
-      internal,
-      lib,
-      relativeDeps,
-      ctx.items,
-    ),
+    ...findings,
     ...unusedDeclarations(
       file.name,
       meta,
-      normalized,
-      internal,
-      lib,
+      itemImports
+        ? itemImports.flatMap((imports) => imports.external)
+        : normalized,
+      itemImports
+        ? itemImports.flatMap((imports) => imports.internal)
+        : internal,
+      itemImports ? itemImports.flatMap((imports) => imports.lib) : lib,
       relativeDeps,
       ctx.items,
     ),

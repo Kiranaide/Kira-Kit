@@ -3,6 +3,7 @@
     { "slug": "home", "path": "/" },
     { "slug": "overview", "path": "/overview" },
     { "slug": "button", "path": "/components/button" },
+    { "slug": "chart", "path": "/components/chart" },
     { "slug": "data-table", "path": "/components/data-table" },
     { "slug": "field", "path": "/components/field" }
   ],

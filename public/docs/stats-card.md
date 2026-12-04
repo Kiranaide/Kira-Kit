@@ -1,6 +1,6 @@
 # Stats Card
 
-Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Recharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.
+Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Apache ECharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.
 
 ## Install
 
@@ -15,10 +15,10 @@ kira-kit add @kira-kit/stats-card
 - class-variance-authority
 - cn
 - gsap
-- recharts
 
 ## Registry dependencies
 
+- @kira-kit/chart
 - @kira-kit/component-utils
 - @kira-kit/drawer
 - @kira-kit/use-reduced-motion

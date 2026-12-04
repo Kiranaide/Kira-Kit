@@ -33,6 +33,12 @@ const RELEASES: readonly Release[] = [
     changes: [
       {
         type: "added",
+        title: "KiraChart",
+        description:
+          "Added Apache ECharts line and bar charts with zoom, dashboard selection, and paginated data inspection. The registry checker validates dependencies across the files shipped by a UI item.",
+      },
+      {
+        type: "added",
         title:
           "Unified client navigation lifecycle (RouteNavigationShell & bindNavigationLifecycle)",
         description:
@@ -43,6 +49,12 @@ const RELEASES: readonly Release[] = [
         title: "Canonical @kira-kit/theme-bootstrap lib & root test suite",
         description:
           "Extracted zero-dependency src/lib/theme-bootstrap.ts (@kira-kit/theme-bootstrap) shared by ThemeProvider and kiraBootScreen(), and added root bun run test suites covering site catalog bijection, theme bootstrap parity, installation recipe import closures, and the navigation lifecycle timeline.",
+      },
+      {
+        type: "changed",
+        title: "Single stylesheet on fresh CLI setup",
+        description:
+          "kira-kit init writes base styles, shared utilities, and theme tokens to the app's global stylesheet.",
       },
       {
         type: "changed",

@@ -84,6 +84,16 @@ function curatedFields(
   return curated;
 }
 
+function itemFiles(
+  entry: string,
+  type: "registry:ui" | "registry:hook",
+  prior: SourceRegistryItem | undefined,
+) {
+  const paths = prior?.files?.map((file) => file.path) ?? [];
+
+  return (paths.length > 1 ? paths : [entry]).map((path) => ({ path, type }));
+}
+
 function buildItem(
   entry: string,
   dir: string,
@@ -95,8 +105,16 @@ function buildItem(
 ): ScaffoldItem {
   const name = entry.replace(/\.(tsx|ts)$/, "");
   const ext = entry.slice(name.length);
-  const source = readFileSync(join(dir, entry), "utf-8");
-  const { external, internal, lib } = extractImports(source, entry);
+  const prior = existing.get(name);
+  const files = itemFiles(filesGlob(name, ext), type, prior);
+
+  const imports = files.map(({ path }) =>
+    extractImports(readFileSync(join(dir, path), "utf-8"), path),
+  );
+
+  const external = imports.flatMap((source) => source.external);
+  const internal = imports.flatMap((source) => source.internal);
+  const lib = imports.flatMap((source) => source.lib);
 
   const dependencies = [
     ...new Set(
@@ -119,11 +137,6 @@ function buildItem(
     ]),
   ].sort();
 
-  // Registry schema requires file entries as objects with a path
-  // (relative to the declaring registry.json) and a per-file item type.
-  const files: Array<{ path: string; type: "registry:ui" | "registry:hook" }> =
-    [{ path: filesGlob(name, ext), type }];
-
   const meta = metadata[name];
 
   const item: Omit<ScaffoldItem, "files"> = {
@@ -145,7 +158,7 @@ function buildItem(
     files: [...new Map(files.map((f) => [f.path, f])).values()].sort((a, b) =>
       a.path.localeCompare(b.path),
     ),
-    ...curatedFields(existing.get(name)),
+    ...curatedFields(prior),
   };
 }
 
@@ -157,7 +170,22 @@ async function buildItems(
 ): Promise<ScaffoldItem[]> {
   const metadata = loadMetadata();
   const existing = loadExistingItems(dir);
-  const entries = readdirSync(dir).filter((f) => /\.tsx?$/.test(f));
+
+  const supportFiles = new Set(
+    [...existing.values()].flatMap((item) =>
+      (item.files && item.files.length > 1 ? item.files : [])
+        .map((file) => file.path)
+        .filter((path) => path.replace(/\.(tsx|ts)$/, "") !== item.name),
+    ),
+  );
+
+  const entries = readdirSync(dir).filter(
+    (file) =>
+      /\.tsx?$/.test(file) &&
+      !/\.test\.tsx?$/.test(file) &&
+      !supportFiles.has(file),
+  );
+
   const items: ScaffoldItem[] = [];
 
   for (const entry of entries) {

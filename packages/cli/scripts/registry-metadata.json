@@ -79,6 +79,11 @@
     "description": "Polymorphic centering primitive with flex, grid, and absolute modes, inline display, and safe alignment to prevent overflow clipping. KiraCenter adds constrained content widths, viewport-height offsets, configurable padding, and device safe-area support.",
     "categories": ["layout"]
   },
+  "chart": {
+    "title": "Chart",
+    "description": "Responsive Apache ECharts covering Cartesian, pie, financial, and matrix plots with interactive legends, linked time viewports, exact data tables, annotations, and bounded dense-data rendering.",
+    "categories": ["data-display"]
+  },
   "checkbox": {
     "title": "Checkbox",
     "description": "Base UI checkbox supports indeterminate state, multiple sizes, variants and colors, loading and error states, custom icons, and reduced-motion-aware GSAP feedback. Labeled, card, and group compositions add select-all progress, disabled-reason tooltips, and optimistic asynchronous card commits that revert on failure.",
@@ -311,7 +316,7 @@
   },
   "stats-card": {
     "title": "Stats Card",
-    "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Recharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
+    "description": "Composable metric card with visual and status variants, locale-aware value formatting, GSAP count-up numbers, trend indicators, meters, and Apache ECharts sparklines. Interactive cards support keyboard activation and an optional details drawer, with reduced-motion handling and loading skeletons.",
     "categories": ["data-display", "animation"]
   },
   "stepper": {

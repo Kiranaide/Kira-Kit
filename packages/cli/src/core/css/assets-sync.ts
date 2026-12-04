@@ -7,18 +7,26 @@ export interface SyncEmbeddedAssetsResult {
 }
 
 /**
- * Sync src/index.css and src/styles/kira-utilities.css into
- * packages/cli/src/generated/assets.ts so `kira-kit init` works offline.
- * No-ops cleanly when run outside the monorepo (e.g. a mini-repo fixture).
+ * Sync src/index.css, src/styles/kira-utilities.css, and
+ * src/hooks/use-reduced-motion.ts into packages/cli/src/generated/assets.ts so
+ * `kira-kit init` works offline. No-ops cleanly when run outside the monorepo
+ * (e.g. a mini-repo fixture).
  */
 export function syncEmbeddedAssets(repoRoot: string): SyncEmbeddedAssetsResult {
   const indexCssPath = join(repoRoot, "src/index.css");
   const utilitiesPath = join(repoRoot, "src/styles/kira-utilities.css");
+
+  const reducedMotionHookPath = join(
+    repoRoot,
+    "src/hooks/use-reduced-motion.ts",
+  );
+
   const cliRoot = join(repoRoot, "packages/cli");
 
   if (
     !existsSync(indexCssPath) ||
     !existsSync(utilitiesPath) ||
+    !existsSync(reducedMotionHookPath) ||
     !existsSync(cliRoot)
   ) {
     return { assetsWritten: false };
@@ -31,6 +39,11 @@ export function syncEmbeddedAssets(repoRoot: string): SyncEmbeddedAssetsResult {
     "\n",
   );
 
+  const reducedMotionHook = readFileSync(
+    reducedMotionHookPath,
+    "utf-8",
+  ).replaceAll("\r\n", "\n");
+
   const theme = defaultThemeItem(indexCss);
 
   const lines = [
@@ -39,6 +52,8 @@ export function syncEmbeddedAssets(repoRoot: string): SyncEmbeddedAssetsResult {
     `export const BASE_CSS = ${JSON.stringify(buildBaseCss(indexCss, "./kira-utilities.css"))};`,
     "",
     `export const UTILITIES_CSS = ${JSON.stringify(utilities)};`,
+    "",
+    `export const USE_REDUCED_MOTION_HOOK = ${JSON.stringify(reducedMotionHook)};`,
     "",
     `export const DEFAULT_THEME_CSSVARS = ${JSON.stringify(theme.cssVars, null, 2)};`,
     "",

@@ -1,4 +1,4 @@
-import uiRegistry from "../../components/ui/registry.json";
+import uiRegistry from "../../components/ui/registry.json" with { type: "json" };
 
 export const SITE_ORIGIN = "https://kit.kiranaide.my.id";
 
@@ -223,6 +223,7 @@ const COMPONENT_ROUTES = [
   uiRoute("card", "Card"),
   uiRoute("camera", "Camera"),
   uiRoute("carousel", "Carousel"),
+  uiRoute("chart", "Chart"),
   uiRoute("checkbox", "Checkbox"),
   uiRoute("collapsible", "Collapsible"),
   uiRoute("code-block", "Code Block"),

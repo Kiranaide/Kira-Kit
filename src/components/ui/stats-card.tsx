@@ -5,11 +5,11 @@ import {
   IconTrendingDown,
   IconMinus,
 } from "@tabler/icons-react";
-import { Area, AreaChart, ResponsiveContainer } from "recharts";
 import { cva, type VariantProps } from "class-variance-authority";
 import { gsap } from "gsap";
 import { cn } from "cn";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
+import { ChartSparkline } from "@/components/ui/chart";
 import {
   Drawer,
   DrawerContent,
@@ -794,12 +794,7 @@ const StatsCardSparkline = React.forwardRef<
   HTMLDivElement,
   StatsCardSparklineProps
 >(({ className, data, trend = "neutral", ...props }, ref) => {
-  const reducedMotion = useReducedMotion();
-
   const color = statsCardSparklineColors[trend];
-
-  const chartData = data.map((value, index) => ({ index, value }));
-  const gradientId = React.useId();
 
   return (
     <div
@@ -808,25 +803,7 @@ const StatsCardSparkline = React.forwardRef<
       className={cn("h-16 w-full", className)}
       {...props}
     >
-      <ResponsiveContainer width="100%" height="100%">
-        <AreaChart data={chartData}>
-          <defs>
-            <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="5%" stopColor={color} stopOpacity={0.3} />
-              <stop offset="95%" stopColor={color} stopOpacity={0} />
-            </linearGradient>
-          </defs>
-          <Area
-            type="monotone"
-            dataKey="value"
-            stroke={color}
-            strokeWidth={1.5}
-            fill={`url(#${gradientId})`}
-            isAnimationActive={!reducedMotion}
-            animationDuration={500}
-          />
-        </AreaChart>
-      </ResponsiveContainer>
+      <ChartSparkline data={data} color={color} className="h-full w-full" />
     </div>
   );
 });

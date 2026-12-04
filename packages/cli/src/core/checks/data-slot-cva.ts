@@ -1,10 +1,25 @@
-import type { Check, Finding } from "./types";
+import type { Check, CheckContext, Finding, SourceFile } from "./types";
+
+function needsDataSlot(file: SourceFile, ctx: CheckContext) {
+  if (file.name.startsWith("hooks/") || file.name.startsWith("lib/")) {
+    return false;
+  }
+
+  const item = ctx.items.get(file.name);
+
+  return !(
+    item?.type === "registry:ui" &&
+    item.files.length > 1 &&
+    file.path.endsWith(".ts") &&
+    file.name !== `ui/${item.name}`
+  );
+}
 
 /**
  * Check 4: `data-slot` on the root of every component, and cva users export
  * their `*Variants`.
  */
-export const dataSlotAndCva: Check = (file) => {
+export const dataSlotAndCva: Check = (file, ctx) => {
   // Demo pages are route views, not registry UI components — they render
   // examples rather than owning component root slots or named *Variants exports.
   if (file.name.startsWith("pages/")) return [];
@@ -15,8 +30,7 @@ export const dataSlotAndCva: Check = (file) => {
   // Hooks and lib modules render no DOM, so they can't carry data-slot attributes.
   // Accept both JSX (`data-slot=`) and createElement (`"data-slot":`) forms.
   if (
-    !file.name.startsWith("hooks/") &&
-    !file.name.startsWith("lib/") &&
+    needsDataSlot(file, ctx) &&
     !content.includes("data-slot=") &&
     !/["']data-slot["']\s*:/.test(content)
   ) {
