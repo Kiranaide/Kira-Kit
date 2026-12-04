@@ -108,12 +108,13 @@ describe("buildPayloads", () => {
     const loaded = loadSourceRegistry(FIXTURE);
     const payloads = buildPayloads(FIXTURE, loaded);
     const widget = payloads.find((p) => p.name === "widget");
+    const files = widget?.files ?? [];
 
     expect(widget?.$schema).toBe(REGISTRY_ITEM_SCHEMA_URL);
-    expect(widget?.files?.[0]?.path).toBe("src/components/ui/widget.tsx");
-    expect(widget?.files?.[0]?.content).toContain("widgetLabel");
-    expect(widget?.files?.[1]?.path).toBe("src/components/ui/widget-label.ts");
-    expect(widget?.files?.[1]?.content).toContain("helperLabel");
+    expect(files[0]?.path).toBe("src/components/ui/widget.tsx");
+    expect(files[0]?.content).toContain("widgetLabel");
+    expect(files[1]?.path).toBe("src/components/ui/widget-label.ts");
+    expect(files[1]?.content).toContain("helperLabel");
   });
 
   it("keeps lib file paths repo-relative", () => {
