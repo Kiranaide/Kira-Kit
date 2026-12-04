@@ -20,6 +20,8 @@ export interface CheckContext {
   indexCss: string;
   /** Registry metadata by item name (for checks 1 and 10). */
   items: Map<string, ItemMeta>;
+  /** Imports by canonical name for UI items that distribute several files. */
+  uiItemImports?: Map<string, ExtractedImports[]>;
   /** Consumer icon library; lucide imports count as tabler declarations. */
   iconLibrary?: string;
 }

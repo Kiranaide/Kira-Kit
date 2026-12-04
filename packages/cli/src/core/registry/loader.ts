@@ -160,9 +160,9 @@ export function loadItemMetaMap(repoRoot: string): Map<string, ItemMeta> {
 
     if (prefix) metaByKey.set(`${prefix}/${item.name}`, meta);
 
-    if (prefix === "lib") {
+    if (prefix === "lib" || (prefix === "ui" && meta.files.length > 1)) {
       for (const path of meta.files) {
-        metaByKey.set(`lib/${path.replace(/\.(tsx|ts)$/, "")}`, meta);
+        metaByKey.set(`${prefix}/${path.replace(/\.(tsx|ts)$/, "")}`, meta);
       }
     }
   }

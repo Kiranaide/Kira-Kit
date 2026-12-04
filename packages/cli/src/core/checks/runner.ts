@@ -192,6 +192,20 @@ export function runChecks(options: CheckRunOptions): CheckRunResult {
   };
 
   const files = collectSourceFiles(repoRoot, options.paths, ctx.items);
+  const uiItemImports = new Map<string, NonNullable<SourceFile["imports"]>[]>();
+
+  for (const file of files) {
+    const item = ctx.items.get(file.name);
+
+    if (item?.type !== "registry:ui" || item.files.length <= 1) continue;
+
+    file.imports = extractImports(file.content, file.path);
+    const imports = uiItemImports.get(item.name) ?? [];
+    imports.push(file.imports);
+    uiItemImports.set(item.name, imports);
+  }
+
+  ctx.uiItemImports = uiItemImports;
   const allFindings: Finding[] = [];
   let suppressed = 0;
 
