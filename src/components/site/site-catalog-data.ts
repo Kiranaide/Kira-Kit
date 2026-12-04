@@ -1,4 +1,4 @@
-import uiRegistry from "../../components/ui/registry.json";
+import uiRegistry from "../../components/ui/registry.json" with { type: "json" };
 
 export const SITE_ORIGIN = "https://kit.kiranaide.my.id";
 

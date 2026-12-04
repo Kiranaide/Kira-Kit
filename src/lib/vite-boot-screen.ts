@@ -1,4 +1,4 @@
-import { buildThemeBootstrapScript as buildCanonicalThemeScript } from "./theme-bootstrap";
+import { buildThemeBootstrapScript as buildCanonicalThemeScript } from "./theme-bootstrap.ts";
 
 export interface BootScreenHtmlTag {
   tag: string;
