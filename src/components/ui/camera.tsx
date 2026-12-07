@@ -134,7 +134,17 @@ function mergeRefs<T>(
 }
 
 import { getGuidePreset, type GuidePreset } from "@/lib/camera/guide-presets";
-import { isFunctionProp } from "@/lib/component-utils";
+import {
+  isFunctionProp,
+  resolveComponentDefaults,
+} from "@/lib/component-utils";
+
+const CAMERA_CORNER_POSITIONS = {
+  "top-right": "top-4 right-4",
+  "top-left": "top-4 left-4",
+  "bottom-right": "bottom-4 right-4",
+  "bottom-left": "bottom-4 left-4",
+} as const;
 
 type CameraActions = Pick<
   UseCameraReturn,
@@ -404,11 +414,93 @@ interface CameraProps
 
 type CameraRef = CameraActions;
 
-const CameraRoot = React.forwardRef<CameraRef, CameraProps>((props, ref) => {
-  const model = useCameraRootModel(props, ref);
+const CAMERA_ROOT_DEFAULTS = {
+  mode: "selfie",
+  autoStart: false,
+  enableKeyboardShortcuts: false,
+  enableGestures: false,
+  enableVoiceControl: false,
+  mirrorCapture: false,
+  enableHaptics: true,
+  announceStatus: true,
+  captureQuality: 0.95,
+  captureFormat: "image/jpeg",
+} as const;
 
-  return <CameraRootView {...model} />;
-});
+const CameraRoot = React.forwardRef<CameraRef, CameraProps>(
+  (inputProps, ref) => {
+    const {
+      className,
+      size,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
+      shape: outline,
+      mode,
+      facingMode,
+      autoStart,
+      enableKeyboardShortcuts,
+      enableGestures,
+      enableVoiceControl,
+      constraints,
+      mirrorCapture,
+      gestureOptions,
+      voiceOptions,
+      onVoiceCommand,
+      onGestureStart,
+      onGestureEnd,
+      enableHaptics,
+      announceStatus,
+      captureQuality,
+      captureFormat,
+      onCapture,
+      onError,
+      onStatusChange,
+      onReady,
+      children,
+      ...props
+    } = resolveComponentDefaults(inputProps, CAMERA_ROOT_DEFAULTS);
+
+    const camera = useCameraRootController({
+      mode,
+      autoStart,
+      enableKeyboardShortcuts,
+      enableHaptics,
+      enableGestures,
+      enableVoiceControl,
+      mirrorCapture,
+      captureQuality,
+      captureFormat,
+      facingMode,
+      constraints,
+      gestureOptions,
+      voiceOptions,
+      onVoiceCommand,
+      onGestureStart,
+      onGestureEnd,
+      onCapture,
+      onError,
+      onStatusChange,
+      onReady,
+    });
+
+    React.useImperativeHandle(ref, () => camera);
+
+    return (
+      <CameraRootView
+        onError={onError}
+        camera={camera}
+        enableKeyboardShortcuts={enableKeyboardShortcuts}
+        size={size}
+        outline={outline}
+        className={className}
+        enableGestures={enableGestures}
+        props={props}
+        announceStatus={announceStatus}
+      >
+        {children}
+      </CameraRootView>
+    );
+  },
+);
 
 CameraRoot.displayName = "Camera";
 
@@ -594,11 +686,92 @@ type CameraButtonNativeProps = Omit<
   | "action"
 >;
 
-const CameraButton = React.forwardRef<HTMLButtonElement, CameraButtonProps>(
-  (props, ref) => {
-    const model = useCameraButtonModel(props, ref);
+const CAMERA_BUTTON_DEFAULTS = {
+  labelPosition: "bottom",
+  showLabel: false,
+  indicator: "none",
+  hapticPattern: "light",
+  pressAnimation: "scale",
+} as const;
 
-    return <CameraButtonView {...model} />;
+const CameraButton = React.forwardRef<HTMLButtonElement, CameraButtonProps>(
+  (inputProps, ref) => {
+    const {
+      className,
+      variant,
+      size,
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
+      shape: outline,
+      icon,
+      iconSize,
+      label,
+      labelPosition,
+      showLabel,
+      badge,
+      indicator,
+      indicatorColor,
+      isActive,
+      isLoading,
+      hapticPattern,
+      pressAnimation,
+      pulse,
+      pulseColor,
+      action,
+      style,
+      onClick,
+      disabled,
+      children,
+      ...props
+    } = resolveComponentDefaults(inputProps, CAMERA_BUTTON_DEFAULTS);
+
+    const interaction = useCameraButtonInteraction(
+      disabled,
+      isLoading,
+      hapticPattern,
+      onClick,
+    );
+
+    const { reducedMotion, pressStyles } = useCameraButtonMotion(
+      pressAnimation,
+      interaction.isPressed,
+    );
+
+    const renderParts = getCameraButtonRenderParts({
+      icon,
+      iconSize,
+      size,
+      action,
+      badge,
+      indicator,
+      indicatorColor,
+      pulse,
+      pulseColor,
+    });
+
+    return (
+      <CameraButtonView
+        ref={ref}
+        variant={variant}
+        size={size}
+        outline={outline}
+        isActive={isActive}
+        isLoading={isLoading}
+        className={className}
+        style={style}
+        pressStyles={pressStyles}
+        interaction={interaction}
+        disabled={disabled}
+        props={props}
+        label={label}
+        action={action}
+        renderParts={renderParts}
+        reducedMotion={reducedMotion}
+        showLabel={showLabel}
+        labelPosition={labelPosition}
+      >
+        {children}
+      </CameraButtonView>
+    );
   },
 );
 
@@ -677,23 +850,15 @@ interface RecordButtonProps extends Omit<
 const RecordButton = React.forwardRef<HTMLButtonElement, RecordButtonProps>(
   (
     {
-      isRecording: isRecordingInput,
-      size: sizeInput,
-      showTimeBadge: showTimeBadgeInput,
-      recordingDuration: recordingDurationInput,
+      isRecording = false,
+      size = "md",
+      showTimeBadge = false,
+      recordingDuration = 0,
       className,
       ...props
     },
     ref,
   ) => {
-    const { isRecording, size, showTimeBadge, recordingDuration } =
-      useCameraOptions4({
-        isRecording: isRecordingInput,
-        size: sizeInput,
-        showTimeBadge: showTimeBadgeInput,
-        recordingDuration: recordingDurationInput,
-      });
-
     const sizeMap = {
       sm: { button: "md" as const, icon: 20 },
       md: { button: "lg" as const, icon: 24 },
@@ -858,10 +1023,15 @@ const GridButton = React.forwardRef<HTMLButtonElement, GridButtonProps>(
     { gridType, onGridChange, cycleOptions = true, className, ...props },
     ref,
   ) => {
-    const handleClick = React.useCallback(
-      () => cameraUseCallback(cycleOptions, gridType, onGridChange),
-      [gridType, onGridChange, cycleOptions],
-    );
+    const handleClick = React.useCallback(() => {
+      if (cycleOptions) {
+        const options = GRID_OPTIONS.map((opt) => opt.value);
+        const nextIndex = (options.indexOf(gridType) + 1) % options.length;
+        onGridChange?.(options[nextIndex]);
+      } else {
+        onGridChange?.(gridType === "none" ? "rule-of-thirds" : "none");
+      }
+    }, [gridType, onGridChange, cycleOptions]);
 
     const isActive = gridType !== "none";
 
@@ -966,10 +1136,16 @@ interface ZoomButtonProps extends Omit<CameraButtonProps, "icon" | "onClick"> {
   onZoom?: (delta: number) => void;
 }
 
+const ZOOM_ACTION_META = {
+  in: { delta: 0.5, label: "Zoom in" },
+  out: { delta: -0.5, label: "Zoom out" },
+  reset: { delta: 0, label: "Reset zoom" },
+} as const;
+
 const ZoomButton = React.forwardRef<HTMLButtonElement, ZoomButtonProps>(
   ({ zoomAction, zoom, onZoom, className, ...props }, ref) => {
     const handleClick = React.useCallback(
-      () => cameraUseCallback2(zoomAction, onZoom),
+      () => onZoom?.(ZOOM_ACTION_META[zoomAction].delta),
       [zoomAction, onZoom],
     );
 
@@ -1004,7 +1180,7 @@ const ZoomButton = React.forwardRef<HTMLButtonElement, ZoomButtonProps>(
         hapticPattern="light"
         pressAnimation="scale"
         onClick={handleClick}
-        aria-label={cameraArialabelValue(zoomAction)}
+        aria-label={ZOOM_ACTION_META[zoomAction].label}
         action="zoom"
         className={className}
         {...props}
@@ -1077,10 +1253,16 @@ const CameraControlBar = React.forwardRef<
   ) => {
     const shouldShow = visible && (!autoHide || isReady);
 
-    const floatingStyles = React.useMemo(
-      () => cameraUseMemo(position, floatingPosition),
-      [position, floatingPosition],
-    );
+    const floatingStyles = React.useMemo(() => {
+      if (position !== "floating" || !floatingPosition) return {};
+
+      return {
+        top: floatingPosition.top,
+        bottom: floatingPosition.bottom,
+        left: floatingPosition.left,
+        right: floatingPosition.right,
+      };
+    }, [position, floatingPosition]);
 
     if (!shouldShow) return null;
 
@@ -1197,31 +1379,109 @@ interface CameraGridProps extends Partial<CameraGridConfig> {
   className?: string;
 }
 
-function CameraGrid({
-  visible: visibleInput,
-  type: typeInput,
-  color: colorInput,
-  opacity: opacityInput,
-  lineWidth: lineWidthInput,
-  showIntersectionDots: showIntersectionDotsInput,
-  dotSize: dotSizeInput,
-  animated: animatedInput,
-  className,
-}: CameraGridProps) {
-  const { visible, type, color, opacity, lineWidth, showIntersectionDots } =
-    useCameraGridOptions({
-      visible: visibleInput,
-      type: typeInput,
-      color: colorInput,
-      opacity: opacityInput,
-      lineWidth: lineWidthInput,
-      showIntersectionDots: showIntersectionDotsInput,
-    });
+const CAMERA_GRID_DEFAULTS = {
+  visible: true,
+  ...CAMERA_DEFAULT_GRID,
+} as const;
 
-  const { dotSize, animated } = useCameraGridOptions2({
-    dotSize: dotSizeInput,
-    animated: animatedInput,
-  });
+function renderCameraGridLines(
+  type: Exclude<CameraGridType, "none">,
+  lineStyle: React.CSSProperties,
+  dotStyle: React.CSSProperties,
+  dotSize: number,
+  showIntersectionDots: boolean,
+) {
+  if (type === "rule-of-thirds") {
+    return (
+      <>
+        <line x1="33.33" y1="0" x2="33.33" y2="100" style={lineStyle} />
+        <line x1="66.66" y1="0" x2="66.66" y2="100" style={lineStyle} />
+        <line x1="0" y1="33.33" x2="100" y2="33.33" style={lineStyle} />
+        <line x1="0" y1="66.66" x2="100" y2="66.66" style={lineStyle} />
+        {showIntersectionDots && (
+          <>
+            <circle cx="33.33" cy="33.33" r={dotSize / 2} style={dotStyle} />
+            <circle cx="66.66" cy="33.33" r={dotSize / 2} style={dotStyle} />
+            <circle cx="33.33" cy="66.66" r={dotSize / 2} style={dotStyle} />
+            <circle cx="66.66" cy="66.66" r={dotSize / 2} style={dotStyle} />
+          </>
+        )}
+      </>
+    );
+  }
+
+  if (type === "golden-ratio") {
+    const golden = 100 / 1.618;
+
+    return (
+      <>
+        <line x1={golden} y1="0" x2={golden} y2="100" style={lineStyle} />
+        <line
+          x1={100 - golden}
+          y1="0"
+          x2={100 - golden}
+          y2="100"
+          style={lineStyle}
+        />
+        <line x1="0" y1={golden} x2="100" y2={golden} style={lineStyle} />
+        <line
+          x1="0"
+          y1={100 - golden}
+          x2="100"
+          y2={100 - golden}
+          style={lineStyle}
+        />
+      </>
+    );
+  }
+
+  if (type === "square") {
+    return (
+      <>
+        <rect
+          x="25"
+          y="25"
+          width="50"
+          height="50"
+          fill="none"
+          style={lineStyle}
+        />
+        <line x1="25" y1="25" x2="75" y2="75" style={lineStyle} />
+        <line x1="75" y1="25" x2="25" y2="75" style={lineStyle} />
+      </>
+    );
+  }
+
+  if (type === "diagonal") {
+    return (
+      <>
+        <line x1="0" y1="0" x2="100" y2="100" style={lineStyle} />
+        <line x1="100" y1="0" x2="0" y2="100" style={lineStyle} />
+      </>
+    );
+  }
+
+  return type === "center-cross" ? (
+    <>
+      <line x1="50" y1="40" x2="50" y2="60" style={lineStyle} />
+      <line x1="40" y1="50" x2="60" y2="50" style={lineStyle} />
+      <circle cx="50" cy="50" r={dotSize} style={dotStyle} />
+    </>
+  ) : null;
+}
+
+function CameraGrid(inputProps: CameraGridProps) {
+  const {
+    visible,
+    type,
+    color,
+    opacity,
+    lineWidth,
+    showIntersectionDots,
+    dotSize,
+    animated,
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_GRID_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
 
@@ -1238,30 +1498,13 @@ function CameraGrid({
   const animationClass =
     animated && !reducedMotion ? "animate-in fade-in-0 duration-200" : "";
 
-  const { renderRuleOfThirds, renderGoldenRatio } = createPrimaryGridRenderers({
-    animationClass,
+  const lines = renderCameraGridLines(
+    type,
     lineStyle,
-    showIntersectionDots,
-    dotSize,
     dotStyle,
-  });
-
-  const { renderSquare, renderDiagonal, renderCenterCross } =
-    createSecondaryGridRenderers({
-      animationClass,
-      lineStyle,
-      dotSize,
-      dotStyle,
-    });
-
-  const gridRenderers = {
-    none: () => null,
-    "rule-of-thirds": renderRuleOfThirds,
-    "golden-ratio": renderGoldenRatio,
-    square: renderSquare,
-    diagonal: renderDiagonal,
-    "center-cross": renderCenterCross,
-  } satisfies Record<CameraGridType, () => React.ReactNode>;
+    dotSize,
+    showIntersectionDots,
+  );
 
   return (
     <div
@@ -1270,7 +1513,19 @@ function CameraGrid({
       data-slot="camera-grid"
       data-grid-type={type}
     >
-      {gridRenderers[type]?.()}
+      {lines && (
+        <svg
+          key={type === "golden-ratio" ? type : undefined}
+          className={cn(
+            "absolute inset-0 w-full h-full pointer-events-none",
+            animationClass,
+          )}
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+        >
+          {lines}
+        </svg>
+      )}
     </div>
   );
 }
@@ -1296,34 +1551,29 @@ interface CameraScanOverlayProps {
   className?: string;
 }
 
-function CameraScanOverlay({
-  preset,
-  isAligned: isAlignedInput,
-  isScanning: isScanningInput,
-  isProcessing: isProcessingInput,
-  status: statusInput,
-  statusText,
-  showStatusText: showStatusTextInput,
-  config: configOverride,
-  documentType: documentTypeInput,
-  documentAspectRatio,
-  className,
-}: CameraScanOverlayProps) {
+const CAMERA_SCAN_OVERLAY_DEFAULTS = {
+  isAligned: false,
+  isScanning: true,
+  isProcessing: false,
+  status: "scanning",
+  showStatusText: true,
+  documentType: "national-id",
+} as const;
+
+function CameraScanOverlay(inputProps: CameraScanOverlayProps) {
   const {
+    preset,
     isAligned,
     isScanning,
     isProcessing,
     status,
+    statusText,
     showStatusText,
+    config: configOverride,
     documentType,
-  } = useCameraScanOverlayOptions({
-    isAligned: isAlignedInput,
-    isScanning: isScanningInput,
-    isProcessing: isProcessingInput,
-    status: statusInput,
-    showStatusText: showStatusTextInput,
-    documentType: documentTypeInput,
-  });
+    documentAspectRatio,
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_SCAN_OVERLAY_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
   const pageVisible = useCameraPageVisible();
@@ -1391,27 +1641,28 @@ interface CameraTimerProps {
   className?: string;
 }
 
-function CameraTimer({
-  duration,
-  isActive,
-  remaining,
-  timerStyle: timerStyleInput,
-  size: sizeInput,
-  color: colorInput,
-  backgroundColor: backgroundColorInput,
-  animated: animatedInput,
-  showPulse: showPulseInput,
-  className,
-}: CameraTimerProps) {
-  const { timerStyle, size, color, backgroundColor, animated, showPulse } =
-    useCameraTimerOptions({
-      timerStyle: timerStyleInput,
-      size: sizeInput,
-      color: colorInput,
-      backgroundColor: backgroundColorInput,
-      animated: animatedInput,
-      showPulse: showPulseInput,
-    });
+const CAMERA_TIMER_DEFAULTS = {
+  timerStyle: "circular",
+  size: "md",
+  color: "var(--color-background)",
+  backgroundColor: "var(--color-foreground)",
+  animated: true,
+  showPulse: true,
+} as const;
+
+function CameraTimer(inputProps: CameraTimerProps) {
+  const {
+    duration,
+    isActive,
+    remaining,
+    timerStyle,
+    size,
+    color,
+    backgroundColor,
+    animated,
+    showPulse,
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_TIMER_DEFAULTS);
 
   const reduced = useReducedMotion();
   const pageVisible = useCameraPageVisible();
@@ -1547,11 +1798,31 @@ type CameraPermissionContent = {
   showHelp: boolean;
 };
 
+const CAMERA_PERMISSIONS_DEFAULTS = {
+  requestingTitle: "Camera Access",
+  requestingDescription: "Please allow camera access when prompted",
+  deniedTitle: "Camera Access Denied",
+  deniedDescription:
+    "Please enable camera access in your browser settings to continue.",
+  errorTitle: "Camera Error",
+  errorDescription: "Unable to access the camera. Please try again.",
+  showHelpLink: true,
+  alwaysShow: false,
+} as const;
+
 function getCameraPermissionContent(
   status: CameraStatus,
   error: CameraError | null,
   reducedMotion: boolean,
-  options: ReturnType<typeof useCameraOptions6>,
+  options: Record<
+    | "requestingTitle"
+    | "requestingDescription"
+    | "deniedTitle"
+    | "deniedDescription"
+    | "errorTitle"
+    | "errorDescription",
+    string
+  >,
   showHelpLink: boolean,
 ): CameraPermissionContent {
   if (status === "idle") {
@@ -1604,36 +1875,27 @@ function getCameraPermissionContent(
 const CameraPermissions = React.forwardRef<
   HTMLDivElement,
   CameraPermissionsProps
->(function CameraPermissions(props, ref) {
+>(function CameraPermissions(inputProps, ref) {
+  const resolved = resolveComponentDefaults(
+    inputProps,
+    CAMERA_PERMISSIONS_DEFAULTS,
+  );
+
   const {
     className,
     variant,
-    requestingTitle: requestingTitleInput,
-    requestingDescription: requestingDescriptionInput,
-    deniedTitle: deniedTitleInput,
-    deniedDescription: deniedDescriptionInput,
-    errorTitle: errorTitleInput,
-    errorDescription: errorDescriptionInput,
-    showHelpLink: showHelpLinkInput,
+    requestingTitle: _requestingTitle,
+    requestingDescription: _requestingDescription,
+    deniedTitle: _deniedTitle,
+    deniedDescription: _deniedDescription,
+    errorTitle: _errorTitle,
+    errorDescription: _errorDescription,
+    showHelpLink,
     helpLinkUrl,
     onRetry,
-    alwaysShow: alwaysShowInput,
+    alwaysShow,
     ...elementProps
-  } = props;
-
-  const contentOptions = useCameraOptions6({
-    requestingTitle: requestingTitleInput,
-    requestingDescription: requestingDescriptionInput,
-    deniedTitle: deniedTitleInput,
-    deniedDescription: deniedDescriptionInput,
-    errorTitle: errorTitleInput,
-    errorDescription: errorDescriptionInput,
-  });
-
-  const { showHelpLink, alwaysShow } = useCameraOptions7({
-    showHelpLink: showHelpLinkInput,
-    alwaysShow: alwaysShowInput,
-  });
+  } = resolved;
 
   const { status, error } = useCameraState();
   const { start, stop } = useCameraActions();
@@ -1654,7 +1916,7 @@ const CameraPermissions = React.forwardRef<
     status,
     error,
     reducedMotion,
-    contentOptions,
+    resolved,
     showHelpLink,
   );
 
@@ -1732,12 +1994,16 @@ const CameraPermissionsView = React.forwardRef<
             : "contents",
         )}
       >
-        <CameraPermissionMessage
+        <CameraPermissionIcon
           content={permissionContent}
-          error={error}
           isOverlay={isOverlay}
           isRequesting={isRequesting}
           reducedMotion={reducedMotion}
+        />
+        <CameraPermissionText
+          content={permissionContent}
+          error={error}
+          isOverlay={isOverlay}
         />
         <CameraPermissionActions
           status={status}
@@ -1753,36 +2019,6 @@ const CameraPermissionsView = React.forwardRef<
     </div>
   );
 });
-
-function CameraPermissionMessage({
-  content,
-  error,
-  isOverlay,
-  isRequesting,
-  reducedMotion,
-}: {
-  content: CameraPermissionContent;
-  error: CameraError | null;
-  isOverlay: boolean;
-  isRequesting: boolean;
-  reducedMotion: boolean;
-}) {
-  return (
-    <>
-      <CameraPermissionIcon
-        content={content}
-        isOverlay={isOverlay}
-        isRequesting={isRequesting}
-        reducedMotion={reducedMotion}
-      />
-      <CameraPermissionText
-        content={content}
-        error={error}
-        isOverlay={isOverlay}
-      />
-    </>
-  );
-}
 
 function CameraPermissionIcon({
   content,
@@ -1842,7 +2078,7 @@ function CameraPermissionText({
     <div
       data-slot="camera-permission-content"
       className={cn(
-        "max-w-xs break-words",
+        "max-w-xs wrap-break-word",
         isOverlay ? "space-y-1" : "space-y-2",
       )}
     >
@@ -2133,14 +2369,43 @@ function CameraKeyboardHelp({
   );
 
   return (
-    <CameraKeyboardHelpView
-      open={open}
-      onOpenChange={onOpenChange}
-      className={className}
-      keys={keys}
-      customShortcuts={customShortcuts}
-      customDescriptions={customDescriptions}
-    />
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent data-slot="camera-keyboard-help" className={className}>
+        <DialogHeader>
+          <DialogTitle>Camera keyboard shortcuts</DialogTitle>
+        </DialogHeader>
+        <p className="text-sm text-muted-foreground">
+          Enable keyboard shortcuts and focus the camera region. These keys
+          leave text fields and other controls alone.
+        </p>
+        <div className="space-y-2">
+          {keys.map((key) => {
+            const shortcuts =
+              customShortcuts[key] ?? keyboardShortcuts.get(key) ?? [];
+
+            return (
+              <div
+                key={key}
+                className="flex items-start justify-between gap-4 rounded-md bg-muted px-3 py-2 text-sm"
+              >
+                <span>
+                  {customDescriptions[key] ??
+                    Object.entries(KEYBOARD_DESCRIPTIONS).find(
+                      ([action]) => action === key,
+                    )?.[1] ??
+                    key}
+                </span>
+                <kbd className="shrink-0 font-mono text-xs">
+                  {shortcuts
+                    .map((value) => (value === " " ? "Space" : value))
+                    .join(" / ")}
+                </kbd>
+              </div>
+            );
+          })}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }
 
@@ -2220,31 +2485,29 @@ interface CameraFocusIndicatorProps {
   className?: string;
 }
 
-function CameraFocusIndicator({
-  point,
-  isActive,
-  isLocked: isLockedInput,
-  indicatorStyle: indicatorStyleInput,
-  size: sizeInput,
-  color: colorInput,
-  lockedColor: lockedColorInput,
-  strokeWidth: strokeWidthInput,
-  animationDuration: animationDurationInput,
-  className,
-}: CameraFocusIndicatorProps) {
-  const { isLocked, indicatorStyle, size, color, lockedColor, strokeWidth } =
-    useCameraFocusIndicatorOptions({
-      isLocked: isLockedInput,
-      indicatorStyle: indicatorStyleInput,
-      size: sizeInput,
-      color: colorInput,
-      lockedColor: lockedColorInput,
-      strokeWidth: strokeWidthInput,
-    });
+const CAMERA_FOCUS_INDICATOR_DEFAULTS = {
+  isLocked: false,
+  indicatorStyle: CAMERA_DEFAULT_FOCUS.indicatorStyle,
+  size: CAMERA_DEFAULT_FOCUS.indicatorSize,
+  color: CAMERA_DEFAULT_FOCUS.indicatorColor,
+  lockedColor: CAMERA_DEFAULT_FOCUS.lockedColor,
+  strokeWidth: 2,
+  animationDuration: 200,
+} as const;
 
-  const { animationDuration } = useCameraFocusIndicatorOptions2({
-    animationDuration: animationDurationInput,
-  });
+function CameraFocusIndicator(inputProps: CameraFocusIndicatorProps) {
+  const {
+    point,
+    isActive,
+    isLocked,
+    indicatorStyle,
+    size,
+    color,
+    lockedColor,
+    strokeWidth,
+    animationDuration,
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_FOCUS_INDICATOR_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
 
@@ -2379,10 +2642,74 @@ interface CameraZoomIndicatorProps {
   className?: string;
 }
 
-function CameraZoomIndicator(arg0: CameraZoomIndicatorProps) {
-  const model = useCameraZoomIndicatorModel(arg0);
+const CAMERA_ZOOM_INDICATOR_DEFAULTS = {
+  minZoom: CAMERA_DEFAULT_ZOOM.min,
+  maxZoom: CAMERA_DEFAULT_ZOOM.max,
+  position: "top-right",
+  format: "multiplier",
+  showBar: true,
+  showOnChange: true,
+  hideDelay: 2000,
+  alwaysVisible: false,
+} as const;
 
-  return <CameraZoomIndicatorView {...model} />;
+function CameraZoomIndicator(inputProps: CameraZoomIndicatorProps) {
+  const {
+    zoom,
+    minZoom,
+    maxZoom,
+    position,
+    format,
+    showBar,
+    showOnChange,
+    hideDelay,
+    alwaysVisible,
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_ZOOM_INDICATOR_DEFAULTS);
+
+  const reduced = useReducedMotion();
+  const [previousZoom, setPreviousZoom] = React.useState(zoom);
+  const [hiddenZoom, setHiddenZoom] = React.useState<number | null>(null);
+
+  if (previousZoom !== zoom) {
+    setPreviousZoom(zoom);
+    setHiddenZoom(null);
+  }
+
+  const isVisible = alwaysVisible || !showOnChange || hiddenZoom !== zoom;
+  React.useEffect(() => {
+    if (!showOnChange || alwaysVisible) return;
+
+    const timer = setTimeout(
+      () => setHiddenZoom(zoom),
+      Math.max(0, Number.isFinite(hideDelay) ? hideDelay : 2000),
+    );
+
+    return () => clearTimeout(timer);
+  }, [zoom, showOnChange, alwaysVisible, hideDelay]);
+
+  const safeZoom = Number.isFinite(zoom) ? zoom : minZoom;
+  const range = maxZoom - minZoom;
+
+  const progress =
+    range > 0 ? Math.max(0, Math.min(1, (safeZoom - minZoom) / range)) : 0;
+
+  const formattedZoom =
+    format === "multiplier"
+      ? safeZoom.toFixed(1) + "×"
+      : Math.round(progress * 100) + "%";
+
+  return (
+    <CameraZoomIndicatorView
+      isVisible={isVisible}
+      reduced={reduced}
+      position={position}
+      className={className}
+      formattedZoom={formattedZoom}
+      showBar={showBar}
+      progress={progress}
+    />
+  );
 }
 
 CameraZoomIndicator.displayName = "CameraZoomIndicator";
@@ -2402,31 +2729,26 @@ interface CameraVoiceControlProps {
   className?: string;
 }
 
-function CameraVoiceControl({
-  enabled: enabledInput,
-  language: languageInput,
-  onCommand,
-  showListeningIndicator: showListeningIndicatorInput,
-  showCommandFeedback: showCommandFeedbackInput,
-  feedbackDuration: feedbackDurationInput,
-  position: positionInput,
-  className,
-}: CameraVoiceControlProps) {
+const CAMERA_VOICE_CONTROL_DEFAULTS = {
+  enabled: false,
+  language: "en-US",
+  showListeningIndicator: true,
+  showCommandFeedback: true,
+  feedbackDuration: 2000,
+  position: "top-left",
+} as const;
+
+function CameraVoiceControl(inputProps: CameraVoiceControlProps) {
   const {
     enabled,
     language,
+    onCommand,
     showListeningIndicator,
     showCommandFeedback,
     feedbackDuration,
     position,
-  } = useCameraVoiceControlOptions({
-    enabled: enabledInput,
-    language: languageInput,
-    showListeningIndicator: showListeningIndicatorInput,
-    showCommandFeedback: showCommandFeedbackInput,
-    feedbackDuration: feedbackDurationInput,
-    position: positionInput,
-  });
+    className,
+  } = resolveComponentDefaults(inputProps, CAMERA_VOICE_CONTROL_DEFAULTS);
 
   const { isVoiceListening, isVoiceSupported, status } = useCameraState();
   const { startVoiceListening, stopVoiceListening } = useCameraActions();
@@ -2455,16 +2777,16 @@ function CameraVoiceControl({
     command,
     phrase,
     confidence,
-  ) =>
-    cameraReceiveCommand(
-      command,
-      phrase,
-      confidence,
-      onCommand,
-      setFeedback,
-      feedbackTimer,
-      feedbackDuration,
+  ) => {
+    onCommand?.(command, phrase, confidence);
+    setFeedback({ command, confidence });
+
+    if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
+    feedbackTimer.current = setTimeout(
+      () => setFeedback(null),
+      Math.max(0, Number.isFinite(feedbackDuration) ? feedbackDuration : 2000),
     );
+  };
 
   return (
     <CameraVoiceControlView
@@ -2484,13 +2806,6 @@ function CameraVoiceControl({
     />
   );
 }
-
-const CAMERA_VOICE_CONTROL_POSITIONS = {
-  "top-left": "top-4 left-4",
-  "top-right": "top-4 right-4",
-  "bottom-left": "bottom-4 left-4",
-  "bottom-right": "bottom-4 right-4",
-};
 
 function CameraVoiceControlView({
   language,
@@ -2528,7 +2843,7 @@ function CameraVoiceControlView({
       data-slot="camera-voice-control"
       className={cn(
         "absolute flex max-w-full flex-col gap-2",
-        CAMERA_VOICE_CONTROL_POSITIONS[position],
+        CAMERA_CORNER_POSITIONS[position],
         className,
       )}
       data-language={language}
@@ -2967,18 +3282,6 @@ function cameraValueValue(
   );
 }
 
-function cameraArialabelValue(zoomAction: "in" | "out" | "reset") {
-  if (zoomAction === "in") {
-    return "Zoom in";
-  }
-
-  if (zoomAction === "out") {
-    return "Zoom out";
-  }
-
-  return "Reset zoom";
-}
-
 function cameraValueValue2(
   guideConfig: Pick<CameraGuideConfig, "width" | "height" | "aspectRatio">,
 ) {
@@ -3125,354 +3428,6 @@ function cameraValueValue5(hasError: boolean, phase: CameraReviewPhase) {
   }
 
   return <IconPhoto aria-hidden="true" className="mt-0.5 size-4 shrink-0" />;
-}
-
-function resolveCameraOptions({
-  mode = "selfie",
-  autoStart = false,
-  enableKeyboardShortcuts = false,
-  enableGestures = false,
-  enableVoiceControl = false,
-  mirrorCapture = false,
-}: {
-  mode?: CameraProps["mode"];
-  autoStart?: CameraProps["autoStart"];
-  enableKeyboardShortcuts?: CameraProps["enableKeyboardShortcuts"];
-  enableGestures?: CameraProps["enableGestures"];
-  enableVoiceControl?: CameraProps["enableVoiceControl"];
-  mirrorCapture?: CameraProps["mirrorCapture"];
-}) {
-  return {
-    mode,
-    autoStart,
-    enableKeyboardShortcuts,
-    enableGestures,
-    enableVoiceControl,
-    mirrorCapture,
-  };
-}
-
-function resolveCameraOptions2({
-  enableHaptics = true,
-  announceStatus = true,
-  captureQuality = 0.95,
-  captureFormat = "image/jpeg",
-}: {
-  enableHaptics?: CameraProps["enableHaptics"];
-  announceStatus?: CameraProps["announceStatus"];
-  captureQuality?: CameraProps["captureQuality"];
-  captureFormat?: CameraProps["captureFormat"];
-}) {
-  return { enableHaptics, announceStatus, captureQuality, captureFormat };
-}
-
-type ResolvedCameraButtonOptions = {
-  labelPosition: NonNullable<CameraButtonProps["labelPosition"]>;
-  showLabel: NonNullable<CameraButtonProps["showLabel"]>;
-  indicator: NonNullable<CameraButtonProps["indicator"]>;
-  hapticPattern: NonNullable<CameraButtonProps["hapticPattern"]>;
-  pressAnimation: NonNullable<CameraButtonProps["pressAnimation"]>;
-};
-
-function resolveCameraOptions3({
-  labelPosition = "bottom",
-  showLabel = false,
-  indicator = "none",
-  hapticPattern = "light",
-  pressAnimation = "scale",
-}: {
-  labelPosition?: CameraButtonProps["labelPosition"];
-  showLabel?: CameraButtonProps["showLabel"];
-  indicator?: CameraButtonProps["indicator"];
-  hapticPattern?: CameraButtonProps["hapticPattern"];
-  pressAnimation?: CameraButtonProps["pressAnimation"];
-}): ResolvedCameraButtonOptions {
-  return { labelPosition, showLabel, indicator, hapticPattern, pressAnimation };
-}
-
-function resolveCameraOptions4({
-  isRecording = false,
-  size = "md",
-  showTimeBadge = false,
-  recordingDuration = 0,
-}: {
-  isRecording?: boolean;
-  size?: "sm" | "md" | "lg";
-  showTimeBadge?: boolean;
-  recordingDuration?: number;
-}) {
-  return { isRecording, size, showTimeBadge, recordingDuration };
-}
-
-function resolveCameraOptions5({
-  showCapture = true,
-  showRecord = false,
-  showSwitch = true,
-  showFlash = true,
-  autoHide = true,
-}: {
-  showCapture?: CameraControlsProps["showCapture"];
-  showRecord?: CameraControlsProps["showRecord"];
-  showSwitch?: CameraControlsProps["showSwitch"];
-  showFlash?: CameraControlsProps["showFlash"];
-  autoHide?: CameraControlsProps["autoHide"];
-}) {
-  return { showCapture, showRecord, showSwitch, showFlash, autoHide };
-}
-
-function resolveCameraGuideOptions({
-  isAligned = false,
-  showInstruction = true,
-  instructionPosition = "bottom",
-  showAlignmentIndicator = true,
-  alignmentIndicatorPosition = "top-right",
-  showMeasurements = false,
-}: {
-  isAligned?: CameraGuideProps["isAligned"];
-  showInstruction?: CameraGuideProps["showInstruction"];
-  instructionPosition?: CameraGuideProps["instructionPosition"];
-  showAlignmentIndicator?: CameraGuideProps["showAlignmentIndicator"];
-  alignmentIndicatorPosition?: CameraGuideProps["alignmentIndicatorPosition"];
-  showMeasurements?: CameraGuideProps["showMeasurements"];
-}) {
-  return {
-    isAligned,
-    showInstruction,
-    instructionPosition,
-    showAlignmentIndicator,
-    alignmentIndicatorPosition,
-    showMeasurements,
-  };
-}
-
-function resolveCameraGuideOptions2({
-  showCenterCross = false,
-}: {
-  showCenterCross?: CameraGuideProps["showCenterCross"];
-}) {
-  return { showCenterCross };
-}
-
-function resolveCameraGridOptions({
-  visible = true,
-  type = CAMERA_DEFAULT_GRID.type,
-  color = CAMERA_DEFAULT_GRID.color,
-  opacity = CAMERA_DEFAULT_GRID.opacity,
-  lineWidth = CAMERA_DEFAULT_GRID.lineWidth,
-  showIntersectionDots = CAMERA_DEFAULT_GRID.showIntersectionDots,
-}: {
-  visible?: CameraGridProps["visible"];
-  type?: CameraGridProps["type"];
-  color?: CameraGridProps["color"];
-  opacity?: CameraGridProps["opacity"];
-  lineWidth?: CameraGridProps["lineWidth"];
-  showIntersectionDots?: CameraGridProps["showIntersectionDots"];
-}) {
-  return { visible, type, color, opacity, lineWidth, showIntersectionDots };
-}
-
-function resolveCameraGridOptions2({
-  dotSize = CAMERA_DEFAULT_GRID.dotSize,
-  animated = CAMERA_DEFAULT_GRID.animated,
-}: {
-  dotSize?: CameraGridProps["dotSize"];
-  animated?: CameraGridProps["animated"];
-}) {
-  return { dotSize, animated };
-}
-
-function resolveCameraScanOverlayOptions({
-  isAligned = false,
-  isScanning = true,
-  isProcessing = false,
-  status = "scanning",
-  showStatusText = true,
-  documentType = "national-id",
-}: {
-  isAligned?: CameraScanOverlayProps["isAligned"];
-  isScanning?: CameraScanOverlayProps["isScanning"];
-  isProcessing?: CameraScanOverlayProps["isProcessing"];
-  status?: CameraScanOverlayProps["status"];
-  showStatusText?: CameraScanOverlayProps["showStatusText"];
-  documentType?: CameraScanOverlayProps["documentType"];
-}) {
-  return {
-    isAligned,
-    isScanning,
-    isProcessing,
-    status,
-    showStatusText,
-    documentType,
-  };
-}
-
-function resolveCameraTimerOptions({
-  timerStyle = "circular",
-  size = "md",
-  color = "var(--color-background)",
-  backgroundColor = "var(--color-foreground)",
-  animated = true,
-  showPulse = true,
-}: {
-  timerStyle?: CameraTimerProps["timerStyle"];
-  size?: CameraTimerProps["size"];
-  color?: CameraTimerProps["color"];
-  backgroundColor?: CameraTimerProps["backgroundColor"];
-  animated?: CameraTimerProps["animated"];
-  showPulse?: CameraTimerProps["showPulse"];
-}) {
-  return { timerStyle, size, color, backgroundColor, animated, showPulse };
-}
-
-function resolveCameraOptions6({
-  requestingTitle = "Camera Access",
-  requestingDescription = "Please allow camera access when prompted",
-  deniedTitle = "Camera Access Denied",
-  deniedDescription = "Please enable camera access in your browser settings to continue.",
-  errorTitle = "Camera Error",
-  errorDescription = "Unable to access the camera. Please try again.",
-}: {
-  requestingTitle?: string;
-  requestingDescription?: string;
-  deniedTitle?: string;
-  deniedDescription?: string;
-  errorTitle?: string;
-  errorDescription?: string;
-}) {
-  return {
-    requestingTitle,
-    requestingDescription,
-    deniedTitle,
-    deniedDescription,
-    errorTitle,
-    errorDescription,
-  };
-}
-
-function resolveCameraOptions7({
-  showHelpLink = true,
-  alwaysShow = false,
-}: {
-  showHelpLink?: boolean;
-  alwaysShow?: boolean;
-}) {
-  return { showHelpLink, alwaysShow };
-}
-
-function resolveCameraFocusIndicatorOptions({
-  isLocked = false,
-  indicatorStyle = CAMERA_DEFAULT_FOCUS.indicatorStyle,
-  size = CAMERA_DEFAULT_FOCUS.indicatorSize,
-  color = CAMERA_DEFAULT_FOCUS.indicatorColor,
-  lockedColor = CAMERA_DEFAULT_FOCUS.lockedColor,
-  strokeWidth = 2,
-}: {
-  isLocked?: CameraFocusIndicatorProps["isLocked"];
-  indicatorStyle?: CameraFocusIndicatorProps["indicatorStyle"];
-  size?: CameraFocusIndicatorProps["size"];
-  color?: CameraFocusIndicatorProps["color"];
-  lockedColor?: CameraFocusIndicatorProps["lockedColor"];
-  strokeWidth?: CameraFocusIndicatorProps["strokeWidth"];
-}) {
-  return { isLocked, indicatorStyle, size, color, lockedColor, strokeWidth };
-}
-
-function resolveCameraFocusIndicatorOptions2({
-  animationDuration = 200,
-}: {
-  animationDuration?: CameraFocusIndicatorProps["animationDuration"];
-}) {
-  return { animationDuration };
-}
-
-function resolveCameraZoomIndicatorOptions({
-  minZoom = CAMERA_DEFAULT_ZOOM.min,
-  maxZoom = CAMERA_DEFAULT_ZOOM.max,
-  position = "top-right",
-  format = "multiplier",
-  showBar = true,
-  showOnChange = true,
-}: {
-  minZoom?: CameraZoomIndicatorProps["minZoom"];
-  maxZoom?: CameraZoomIndicatorProps["maxZoom"];
-  position?: CameraZoomIndicatorProps["position"];
-  format?: CameraZoomIndicatorProps["format"];
-  showBar?: CameraZoomIndicatorProps["showBar"];
-  showOnChange?: CameraZoomIndicatorProps["showOnChange"];
-}) {
-  return { minZoom, maxZoom, position, format, showBar, showOnChange };
-}
-
-function resolveCameraZoomIndicatorOptions2({
-  hideDelay = 2000,
-  alwaysVisible = false,
-}: {
-  hideDelay?: CameraZoomIndicatorProps["hideDelay"];
-  alwaysVisible?: CameraZoomIndicatorProps["alwaysVisible"];
-}) {
-  return { hideDelay, alwaysVisible };
-}
-
-function resolveCameraVoiceControlOptions({
-  enabled = false,
-  language = "en-US",
-  showListeningIndicator = true,
-  showCommandFeedback = true,
-  feedbackDuration = 2000,
-  position = "top-left",
-}: {
-  enabled?: CameraVoiceControlProps["enabled"];
-  language?: CameraVoiceControlProps["language"];
-  showListeningIndicator?: CameraVoiceControlProps["showListeningIndicator"];
-  showCommandFeedback?: CameraVoiceControlProps["showCommandFeedback"];
-  feedbackDuration?: CameraVoiceControlProps["feedbackDuration"];
-  position?: CameraVoiceControlProps["position"];
-}) {
-  return {
-    enabled,
-    language,
-    showListeningIndicator,
-    showCommandFeedback,
-    feedbackDuration,
-    position,
-  };
-}
-
-function resolveKiraCameraOptions({
-  label = "Capture image",
-  description = "Keep the subject readable and review the image before accepting.",
-  acceptLabel = "Accept image",
-  successMessage = "Image accepted.",
-  allowFileSelection = true,
-  maxFileSize = 10 * 1024 * 1024,
-}: {
-  label?: KiraCameraProps["label"];
-  description?: KiraCameraProps["description"];
-  acceptLabel?: KiraCameraProps["acceptLabel"];
-  successMessage?: KiraCameraProps["successMessage"];
-  allowFileSelection?: KiraCameraProps["allowFileSelection"];
-  maxFileSize?: KiraCameraProps["maxFileSize"];
-}) {
-  return {
-    label,
-    description,
-    acceptLabel,
-    successMessage,
-    allowFileSelection,
-    maxFileSize,
-  };
-}
-
-function resolveKiraCameraOptions2({
-  disabled = false,
-  facingMode = "environment",
-  mode = "photo",
-}: {
-  disabled?: KiraCameraProps["disabled"];
-  facingMode?: KiraCameraProps["facingMode"];
-  mode?: KiraCameraProps["mode"];
-}) {
-  return { disabled, facingMode, mode };
 }
 
 function CameraContentView({
@@ -3626,46 +3581,6 @@ function CameraContentView3({ currentColor }: { currentColor: string }) {
         y2="50"
         stroke={currentColor}
         strokeWidth={1}
-      />
-    </svg>
-  );
-}
-
-function CameraContentView4({
-  animationClass,
-  goldenX,
-  lineStyle,
-  goldenY,
-}: {
-  animationClass: "" | "animate-in fade-in-0 duration-200";
-  goldenX: number;
-  lineStyle: React.CSSProperties;
-  goldenY: number;
-}) {
-  return (
-    <svg
-      className={cn(
-        "absolute inset-0 w-full h-full pointer-events-none",
-        animationClass,
-      )}
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-    >
-      <line x1={goldenX} y1="0" x2={goldenX} y2="100" style={lineStyle} />
-      <line
-        x1={100 - goldenX}
-        y1="0"
-        x2={100 - goldenX}
-        y2="100"
-        style={lineStyle}
-      />
-      <line x1="0" y1={goldenY} x2="100" y2={goldenY} style={lineStyle} />
-      <line
-        x1="0"
-        y1={100 - goldenY}
-        x2="100"
-        y2={100 - goldenY}
-        style={lineStyle}
       />
     </svg>
   );
@@ -3841,62 +3756,6 @@ function CameraContentView7({
   );
 }
 
-function CameraKeyboardHelpView({
-  open,
-  onOpenChange,
-  className,
-  keys,
-  customShortcuts,
-  customDescriptions,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  className: string | undefined;
-  keys: string[];
-  customShortcuts: Record<string, string[]>;
-  customDescriptions: Record<string, string>;
-}) {
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent data-slot="camera-keyboard-help" className={className}>
-        <DialogHeader>
-          <DialogTitle>Camera keyboard shortcuts</DialogTitle>
-        </DialogHeader>
-        <p className="text-sm text-muted-foreground">
-          Enable keyboard shortcuts and focus the camera region. These keys
-          leave text fields and other controls alone.
-        </p>
-        <div className="space-y-2">
-          {keys.map((key) => {
-            const shortcuts =
-              customShortcuts[key] ?? keyboardShortcuts.get(key) ?? [];
-
-            return (
-              <div
-                key={key}
-                className="flex items-start justify-between gap-4 rounded-md bg-muted px-3 py-2 text-sm"
-              >
-                <span>
-                  {customDescriptions[key] ??
-                    Object.entries(KEYBOARD_DESCRIPTIONS).find(
-                      ([action]) => action === key,
-                    )?.[1] ??
-                    key}
-                </span>
-                <kbd className="shrink-0 font-mono text-xs">
-                  {shortcuts
-                    .map((value) => (value === " " ? "Space" : value))
-                    .join(" / ")}
-                </kbd>
-              </div>
-            );
-          })}
-        </div>
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 function KiraCameraImageDetailsView({
   review,
 }: {
@@ -4024,7 +3883,7 @@ function KiraCameraProgressView({
             >
               {completed ? <IconCheck className="size-3" /> : index + 1}
             </span>
-            <span className="min-w-0 break-words">{step}</span>
+            <span className="min-w-0 wrap-break-word">{step}</span>
           </li>
         );
       })}
@@ -4032,87 +3891,16 @@ function KiraCameraProgressView({
   );
 }
 
-function useCameraRootModel(
-  {
-    className,
-    size,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: outline,
-    mode: modeInput,
-    facingMode: initialFacingMode,
-    autoStart: autoStartInput,
-    enableKeyboardShortcuts: enableKeyboardShortcutsInput,
-    enableGestures: enableGesturesInput,
-    enableVoiceControl: enableVoiceControlInput,
-    constraints,
-    mirrorCapture: mirrorCaptureInput,
-    gestureOptions,
-    voiceOptions,
-    onVoiceCommand,
-    onGestureStart,
-    onGestureEnd,
-    enableHaptics: enableHapticsInput,
-    announceStatus: announceStatusInput,
-    captureQuality: captureQualityInput,
-    captureFormat: captureFormatInput,
-    onCapture,
-    onError,
-    onStatusChange,
-    onReady,
-    children,
-    ...props
-  }: CameraProps,
-  ref: React.ForwardedRef<CameraRef>,
-) {
-  const options = useCameraRootOptions({
-    mode: modeInput,
-    autoStart: autoStartInput,
-    enableKeyboardShortcuts: enableKeyboardShortcutsInput,
-    enableGestures: enableGesturesInput,
-    enableVoiceControl: enableVoiceControlInput,
-    mirrorCapture: mirrorCaptureInput,
-    enableHaptics: enableHapticsInput,
-    announceStatus: announceStatusInput,
-    captureQuality: captureQualityInput,
-    captureFormat: captureFormatInput,
-  });
-
-  const { enableKeyboardShortcuts, enableGestures, announceStatus } = options;
-
-  const camera = useCameraRootController({
-    options,
-    facingMode: initialFacingMode,
-    constraints,
-    gestureOptions,
-    voiceOptions,
-    onVoiceCommand,
-    onGestureStart,
-    onGestureEnd,
-    onCapture,
-    onError,
-    onStatusChange,
-    onReady,
-  });
-
-  React.useImperativeHandle(ref, () => camera);
-
-  return {
-    onError,
-    camera,
-    enableKeyboardShortcuts,
-    size,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: outline,
-    className,
-    enableGestures,
-    props,
-    children,
-    announceStatus,
-  };
-}
-
 function useCameraRootController({
-  options,
+  mode,
+  autoStart,
+  enableKeyboardShortcuts,
+  enableHaptics,
+  enableGestures,
+  enableVoiceControl,
+  mirrorCapture,
+  captureQuality,
+  captureFormat,
   facingMode,
   constraints,
   gestureOptions,
@@ -4125,7 +3913,15 @@ function useCameraRootController({
   onStatusChange,
   onReady,
 }: {
-  options: ReturnType<typeof useCameraRootOptions>;
+  mode: CameraMode;
+  autoStart: boolean;
+  enableKeyboardShortcuts: boolean;
+  enableHaptics: boolean;
+  enableGestures: boolean;
+  enableVoiceControl: boolean;
+  mirrorCapture: boolean;
+  captureQuality: number;
+  captureFormat: "image/jpeg" | "image/png" | "image/webp";
   facingMode: CameraProps["facingMode"];
   constraints: CameraProps["constraints"];
   gestureOptions: CameraProps["gestureOptions"];
@@ -4139,24 +3935,24 @@ function useCameraRootController({
   onReady: CameraProps["onReady"];
 }) {
   const effectiveFacingMode =
-    facingMode ?? (options.mode === "selfie" ? "user" : "environment");
+    facingMode ?? (mode === "selfie" ? "user" : "environment");
 
   return useCamera({
     facingMode: effectiveFacingMode,
-    autoStart: options.autoStart,
-    enableKeyboardShortcuts: options.enableKeyboardShortcuts,
-    enableHaptics: options.enableHaptics,
-    enableGestures: options.enableGestures,
-    enableVoiceControl: options.enableVoiceControl,
+    autoStart,
+    enableKeyboardShortcuts,
+    enableHaptics,
+    enableGestures,
+    enableVoiceControl,
     constraints,
-    mirrorCapture: options.mirrorCapture,
+    mirrorCapture,
     gestureOptions,
     voiceOptions,
     onVoiceCommand,
     onGestureStart,
     onGestureEnd,
-    captureQuality: options.captureQuality,
-    captureFormat: options.captureFormat,
+    captureQuality,
+    captureFormat,
     onCapture,
     onError,
     onStatusChange: (status: CameraStatus) => {
@@ -4167,37 +3963,29 @@ function useCameraRootController({
   });
 }
 
-function useCameraRootOptions(input: {
-  mode: CameraProps["mode"];
-  autoStart: CameraProps["autoStart"];
-  enableKeyboardShortcuts: CameraProps["enableKeyboardShortcuts"];
-  enableGestures: CameraProps["enableGestures"];
-  enableVoiceControl: CameraProps["enableVoiceControl"];
-  mirrorCapture: CameraProps["mirrorCapture"];
-  enableHaptics: CameraProps["enableHaptics"];
-  announceStatus: CameraProps["announceStatus"];
-  captureQuality: CameraProps["captureQuality"];
-  captureFormat: CameraProps["captureFormat"];
-}) {
-  return {
-    ...useCameraOptions(input),
-    ...useCameraOptions2(input),
-  };
-}
-
 function CameraRootView({
   onError,
   camera,
   enableKeyboardShortcuts,
   size,
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-  shape: outline,
+  outline,
   className,
   enableGestures,
   props,
   children,
   announceStatus,
-}: ReturnType<typeof useCameraRootModel>) {
+}: {
+  onError: CameraProps["onError"];
+  camera: UseCameraReturn;
+  enableKeyboardShortcuts: boolean;
+  size: CameraProps["size"];
+  outline: CameraProps["shape"];
+  className: CameraProps["className"];
+  enableGestures: boolean;
+  props: Omit<React.ComponentPropsWithoutRef<"div">, "onError">;
+  children: React.ReactNode;
+  announceStatus: boolean;
+}) {
   return (
     <CameraErrorBoundary
       onError={(error) =>
@@ -4237,173 +4025,21 @@ function CameraRootView({
   );
 }
 
-function useCameraButtonModel(
-  {
-    className,
-    variant,
-    size,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: outline,
-    icon,
-    iconSize,
-    label,
-    labelPosition: labelPositionInput,
-    showLabel: showLabelInput,
-    badge,
-    indicator: indicatorInput,
-    indicatorColor,
-    isActive,
-    isLoading,
-    hapticPattern: hapticPatternInput,
-    pressAnimation: pressAnimationInput,
-    pulse,
-    pulseColor,
-    action,
-    style,
-    onClick,
-    disabled,
-    children,
-    ...props
-  }: CameraButtonProps,
-  ref: React.ForwardedRef<HTMLButtonElement>,
-) {
-  const { labelPosition, showLabel, indicator, hapticPattern, pressAnimation } =
-    useCameraOptions3({
-      labelPosition: labelPositionInput,
-      showLabel: showLabelInput,
-      indicator: indicatorInput,
-      hapticPattern: hapticPatternInput,
-      pressAnimation: pressAnimationInput,
-    });
-
-  const interaction = useCameraButtonInteraction(
-    disabled,
-    isLoading,
-    hapticPattern,
-    onClick,
-  );
-
-  const { reducedMotion, pressStyles } = useCameraButtonMotion(
-    pressAnimation,
-    interaction.isPressed,
-  );
-
-  const renderParts = getCameraButtonRenderParts({
-    icon,
-    iconSize,
-    size,
-    action,
-    badge,
-    indicator,
-    indicatorColor,
-    pulse,
-    pulseColor,
-  });
-
-  return createCameraButtonModel({
-    ref,
-    variant,
-    size,
-    outline,
-    isActive,
-    isLoading,
-    className,
-    style,
-    pressStyles,
-    interaction,
-    disabled,
-    props,
-    label,
-    action,
-    renderParts,
-    reducedMotion,
-    showLabel,
-    labelPosition,
-    children,
-  });
-}
-
-function createCameraButtonModel({
-  ref,
-  variant,
-  size,
-  outline,
-  isActive,
-  isLoading,
-  className,
-  style,
-  pressStyles,
-  interaction,
-  disabled,
-  props,
-  label,
-  action,
-  renderParts,
-  reducedMotion,
-  showLabel,
-  labelPosition,
-  children,
-}: {
-  ref: React.ForwardedRef<HTMLButtonElement>;
-  variant: CameraButtonProps["variant"];
-  size: CameraButtonProps["size"];
-  outline: CameraButtonProps["shape"];
-  isActive: CameraButtonProps["isActive"];
-  isLoading: CameraButtonProps["isLoading"];
-  className: CameraButtonProps["className"];
-  style: CameraButtonProps["style"];
-  pressStyles: React.CSSProperties;
-  interaction: ReturnType<typeof useCameraButtonInteraction>;
-  disabled: CameraButtonProps["disabled"];
-  props: CameraButtonNativeProps;
-  label: CameraButtonProps["label"];
-  action: CameraButtonProps["action"];
-  renderParts: ReturnType<typeof getCameraButtonRenderParts>;
-  reducedMotion: boolean;
-  showLabel: boolean;
-  labelPosition: NonNullable<CameraButtonProps["labelPosition"]>;
-  children: React.ReactNode;
-}) {
-  return {
-    ref,
-    variant,
-    size,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: outline,
-    isActive,
-    isLoading,
-    className,
-    style,
-    pressStyles,
-    handlePointerDown: interaction.handlePointerDown,
-    handlePointerUp: interaction.handlePointerUp,
-    handleClick: interaction.handleClick,
-    disabled,
-    props,
-    label,
-    action,
-    renderPulse: renderParts.renderPulse,
-    renderIndicator: renderParts.renderIndicator,
-    renderBadge: renderParts.renderBadge,
-    finalIconSize: renderParts.finalIconSize,
-    reducedMotion,
-    showLabel,
-    labelPosition,
-    renderIcon: renderParts.renderIcon,
-    children,
-  };
-}
-
 function useCameraButtonMotion(
   pressAnimation: NonNullable<CameraButtonProps["pressAnimation"]>,
   isPressed: boolean,
 ) {
   const reducedMotion = useReducedMotion();
 
-  const pressStyles = React.useMemo(
-    () => cameraUseMemo2(reducedMotion, pressAnimation, isPressed),
-    [isPressed, pressAnimation, reducedMotion],
-  );
+  const pressStyles = React.useMemo(() => {
+    if (reducedMotion || pressAnimation === "none" || !isPressed) {
+      return {};
+    }
+
+    return {
+      transform: pressAnimation === "scale" ? "scale(0.92)" : "scale(0.95)",
+    };
+  }, [isPressed, pressAnimation, reducedMotion]);
 
   return { reducedMotion, pressStyles };
 }
@@ -4449,10 +4085,21 @@ function useCameraButtonInteraction(
 ) {
   const [isPressed, setIsPressed] = React.useState(false);
 
-  const handleHaptic = React.useCallback(
-    () => cameraUseCallback3(hapticPattern),
-    [hapticPattern],
-  );
+  const handleHaptic = React.useCallback(() => {
+    if (
+      hapticPattern === "none" ||
+      typeof navigator === "undefined" ||
+      !navigator.vibrate
+    )
+      return;
+    const pattern = HAPTIC_PATTERNS[hapticPattern];
+
+    if (Array.isArray(pattern)) {
+      navigator.vibrate(pattern.slice());
+    } else {
+      navigator.vibrate(pattern);
+    }
+  }, [hapticPattern]);
 
   const handlePointerDown = React.useCallback(() => {
     if (disabled || isLoading) return;
@@ -4573,34 +4220,49 @@ function cameraButtonPulse(
   );
 }
 
+type CameraButtonViewProps = {
+  ref: React.ForwardedRef<HTMLButtonElement>;
+  variant: CameraButtonProps["variant"];
+  size: CameraButtonProps["size"];
+  outline: CameraButtonProps["shape"];
+  isActive: CameraButtonProps["isActive"];
+  isLoading: CameraButtonProps["isLoading"];
+  className: CameraButtonProps["className"];
+  style: CameraButtonProps["style"];
+  pressStyles: React.CSSProperties;
+  interaction: ReturnType<typeof useCameraButtonInteraction>;
+  disabled: CameraButtonProps["disabled"];
+  props: CameraButtonNativeProps;
+  label: CameraButtonProps["label"];
+  action: CameraButtonProps["action"];
+  renderParts: ReturnType<typeof getCameraButtonRenderParts>;
+  reducedMotion: boolean;
+  showLabel: boolean;
+  labelPosition: NonNullable<CameraButtonProps["labelPosition"]>;
+  children: React.ReactNode;
+};
+
 function CameraButtonView({
   ref,
   variant,
   size,
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-  shape: outline,
+  outline,
   isActive,
   isLoading,
   className,
   style,
   pressStyles,
-  handlePointerDown,
-  handlePointerUp,
-  handleClick,
+  interaction,
   disabled,
   props,
   label,
   action,
-  renderPulse,
-  renderIndicator,
-  renderBadge,
-  finalIconSize,
+  renderParts,
   reducedMotion,
   showLabel,
   labelPosition,
-  renderIcon,
   children,
-}: ReturnType<typeof useCameraButtonModel>) {
+}: CameraButtonViewProps) {
   return (
     <Button
       ref={ref}
@@ -4616,10 +4278,10 @@ function CameraButtonView({
         className,
       )}
       style={{ ...style, ...pressStyles }}
-      onPointerDown={handlePointerDown}
-      onPointerUp={handlePointerUp}
-      onPointerLeave={handlePointerUp}
-      onClick={handleClick}
+      onPointerDown={interaction.handlePointerDown}
+      onPointerUp={interaction.handlePointerUp}
+      onPointerLeave={interaction.handlePointerUp}
+      onClick={interaction.handleClick}
       disabled={disabled || isLoading}
       data-slot="camera-button"
       aria-label={
@@ -4629,56 +4291,57 @@ function CameraButtonView({
       }
       aria-pressed={isActive}
       aria-busy={isLoading || undefined}
-      onPointerCancel={handlePointerUp}
+      onPointerCancel={interaction.handlePointerUp}
       data-action={action}
       data-active={isActive}
       data-loading={isLoading}
       {...props}
     >
-      {renderPulse()}
-      {renderIndicator()}
-      {renderBadge()}
+      {renderParts.renderPulse()}
+      {renderParts.renderIndicator()}
+      {renderParts.renderBadge()}
       {cameraValueValue(
         isLoading,
-        finalIconSize,
+        renderParts.finalIconSize,
         reducedMotion,
         showLabel,
         label,
         labelPosition,
-        renderIcon,
+        renderParts.renderIcon,
         children,
       )}
     </Button>
   );
 }
 
+const CAMERA_CONTROLS_DEFAULTS = {
+  showCapture: true,
+  showRecord: false,
+  showSwitch: true,
+  showFlash: true,
+  autoHide: true,
+} as const;
+
 function useCameraControlsModel(
-  {
+  inputProps: CameraControlsProps,
+  ref: React.ForwardedRef<HTMLDivElement>,
+) {
+  const {
     className,
     position,
     visibility,
-    showCapture: showCaptureInput,
-    showRecord: showRecordInput,
-    showSwitch: showSwitchInput,
-    showFlash: showFlashInput,
+    showCapture,
+    showRecord,
+    showSwitch,
+    showFlash,
     onCapture,
     onRecordStart,
     onRecordStop,
     onSwitchCamera,
     onToggleFlash,
-    autoHide: autoHideInput,
+    autoHide,
     ...props
-  }: CameraControlsProps,
-  ref: React.ForwardedRef<HTMLDivElement>,
-) {
-  const { showCapture, showRecord, showSwitch, showFlash, autoHide } =
-    useCameraOptions5({
-      showCapture: showCaptureInput,
-      showRecord: showRecordInput,
-      showSwitch: showSwitchInput,
-      showFlash: showFlashInput,
-      autoHide: autoHideInput,
-    });
+  } = resolveComponentDefaults(inputProps, CAMERA_CONTROLS_DEFAULTS);
 
   const { status, isRecording, isFlashSupported, isFlashOn, devices } =
     useCameraState();
@@ -4691,22 +4354,20 @@ function useCameraControlsModel(
   const hasMultipleCameras = devices.length > 1;
   const computedVisibility = autoHide && !isReady ? "hidden" : visibility;
 
-  const handleCapture = React.useCallback(
-    () => cameraUseCallback4(capture, onCapture, captureButtonRef),
-    [capture, onCapture],
-  );
+  const handleCapture = React.useCallback(() => {
+    if (capture()) onCapture?.();
+    captureButtonRef.current?.focus();
+  }, [capture, onCapture]);
 
-  const handleRecord = React.useCallback(
-    () =>
-      cameraUseCallback5(
-        isRecording,
-        stopRecording,
-        onRecordStop,
-        startRecording,
-        onRecordStart,
-      ),
-    [isRecording, startRecording, stopRecording, onRecordStart, onRecordStop],
-  );
+  const handleRecord = React.useCallback(async () => {
+    if (isRecording) {
+      const blob = await stopRecording();
+      onRecordStop?.(blob);
+    } else {
+      startRecording();
+      onRecordStart?.();
+    }
+  }, [isRecording, startRecording, stopRecording, onRecordStart, onRecordStop]);
 
   const handleSwitch = React.useCallback(async () => {
     await switchCamera();
@@ -4815,53 +4476,60 @@ function CameraControlsView({
   );
 }
 
-function useCameraGuideModel({
-  variant,
-  documentType,
-  preset,
-  config,
-  isAligned: isAlignedInput,
-  alignmentProgress,
-  instruction,
-  showInstruction: showInstructionInput,
-  instructionPosition: instructionPositionInput,
-  showAlignmentIndicator: showAlignmentIndicatorInput,
-  alignmentIndicatorPosition: alignmentIndicatorPositionInput,
-  showMeasurements: showMeasurementsInput,
-  showCenterCross: showCenterCrossInput,
-  safeZone,
-  children,
-  className,
-  style,
-  ...props
-}: CameraGuideProps) {
+const CAMERA_GUIDE_DEFAULTS = {
+  isAligned: false,
+  showInstruction: true,
+  instructionPosition: "bottom",
+  showAlignmentIndicator: true,
+  alignmentIndicatorPosition: "top-right",
+  showMeasurements: false,
+  showCenterCross: false,
+} as const;
+
+type ResolvedGuideConfig = CameraGuideConfig & {
+  alignedColor: string;
+  misalignedColor: string;
+  fillColor: string;
+  strokeWidth: number;
+  cornerStyle: NonNullable<CameraGuideConfig["cornerStyle"]>;
+  cornerSize: number;
+  animationDuration: number;
+};
+
+function useCameraGuideModel(inputProps: CameraGuideProps) {
   const {
+    variant,
+    documentType,
+    preset,
+    config,
     isAligned,
+    alignmentProgress,
+    instruction,
     showInstruction,
     instructionPosition,
     showAlignmentIndicator,
     alignmentIndicatorPosition,
     showMeasurements,
-  } = useCameraGuideOptions({
-    isAligned: isAlignedInput,
-    showInstruction: showInstructionInput,
-    instructionPosition: instructionPositionInput,
-    showAlignmentIndicator: showAlignmentIndicatorInput,
-    alignmentIndicatorPosition: alignmentIndicatorPositionInput,
-    showMeasurements: showMeasurementsInput,
-  });
-
-  const { showCenterCross } = useCameraGuideOptions2({
-    showCenterCross: showCenterCrossInput,
-  });
+    showCenterCross,
+    safeZone,
+    children,
+    className,
+    style,
+    ...props
+  } = resolveComponentDefaults(inputProps, CAMERA_GUIDE_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
   const pageVisible = useCameraPageVisible();
 
-  const effectivePreset = React.useMemo(
-    () => cameraUseMemo3(preset, variant, documentType),
-    [preset, variant, documentType],
-  );
+  const effectivePreset = React.useMemo(() => {
+    if (preset) return preset;
+
+    if (variant === "document" && documentType) {
+      return documentTypeToPreset[documentType];
+    }
+
+    return variant ? variantToPreset[variant] : "custom";
+  }, [preset, variant, documentType]);
 
   const presentation = useCameraGuidePresentation({
     effectivePreset,
@@ -4889,7 +4557,7 @@ function useCameraGuideModel({
     currentColor: presentation.currentColor,
     showAlignmentIndicator,
     reducedMotion,
-    positionClasses: CAMERA_GUIDE_POSITIONS,
+    positionClasses: CAMERA_CORNER_POSITIONS,
     alignmentIndicatorPosition,
     children,
     showInstruction,
@@ -4909,7 +4577,7 @@ function useCameraGuidePresentation({
   reducedMotion,
   pageVisible,
 }: {
-  effectivePreset: ReturnType<typeof cameraUseMemo3>;
+  effectivePreset: GuidePreset;
   config: CameraGuideProps["config"];
   isAligned: boolean;
   alignmentProgress: number | undefined;
@@ -4917,10 +4585,27 @@ function useCameraGuidePresentation({
   reducedMotion: boolean;
   pageVisible: boolean;
 }) {
-  const guideConfig = React.useMemo(
-    () => cameraUseMemo4(effectivePreset, config),
-    [effectivePreset, config],
-  );
+  const guideConfig = React.useMemo<ResolvedGuideConfig>(() => {
+    const presetConfig = getGuidePreset(effectivePreset);
+
+    return {
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
+      shape: presetConfig.shape,
+      aspectRatio: presetConfig.aspectRatio,
+      width: presetConfig.width,
+      height: presetConfig.height,
+      strokeWidth: presetConfig.strokeWidth ?? 3,
+      cornerStyle: presetConfig.cornerStyle ?? "none",
+      cornerSize: presetConfig.cornerSize ?? 20,
+      strokeColor: "#ffffff",
+      alignedColor: "#4ade80",
+      misalignedColor: "#fbbf24",
+      fillColor: "rgba(0, 0, 0, 0.3)",
+      animation: "none",
+      animationDuration: 2000,
+      ...config,
+    };
+  }, [effectivePreset, config]);
 
   const currentColor = React.useMemo(
     () => cameraGuideColor(isAligned, alignmentProgress, guideConfig),
@@ -4936,10 +4621,16 @@ function useCameraGuidePresentation({
         : undefined,
   };
 
-  const safeZoneStyle = React.useMemo<React.CSSProperties | undefined>(
-    () => cameraUseMemo5(safeZone),
-    [safeZone],
-  );
+  const safeZoneStyle = React.useMemo<React.CSSProperties | undefined>(() => {
+    if (!safeZone) return undefined;
+
+    return {
+      paddingTop: safeZone.top,
+      paddingBottom: safeZone.bottom,
+      paddingLeft: safeZone.left,
+      paddingRight: safeZone.right,
+    };
+  }, [safeZone]);
 
   return {
     guideConfig,
@@ -4950,13 +4641,6 @@ function useCameraGuidePresentation({
   };
 }
 
-const CAMERA_GUIDE_POSITIONS = {
-  "top-right": "top-4 right-4",
-  "top-left": "top-4 left-4",
-  "bottom-right": "bottom-4 right-4",
-  "bottom-left": "bottom-4 left-4",
-};
-
 const CAMERA_GUIDE_INSTRUCTION_POSITIONS = {
   top: "top-8",
   bottom: "bottom-8",
@@ -4966,7 +4650,7 @@ const CAMERA_GUIDE_INSTRUCTION_POSITIONS = {
 function cameraGuideColor(
   isAligned: boolean,
   alignmentProgress: number | undefined,
-  config: ReturnType<typeof cameraUseMemo4>,
+  config: ResolvedGuideConfig,
 ) {
   if (isAligned) return config.alignedColor;
 
@@ -4994,7 +4678,7 @@ function cameraGuideColor(
 }
 
 function cameraGuideOutline(
-  guideConfig: ReturnType<typeof cameraUseMemo4>,
+  guideConfig: ResolvedGuideConfig,
   currentColor: string,
   animationStyles: React.CSSProperties,
 ) {
@@ -5154,94 +4838,23 @@ function CameraGuideView({
   );
 }
 
-function useCameraZoomIndicatorModel({
-  zoom,
-  minZoom: minZoomInput,
-  maxZoom: maxZoomInput,
-  position: positionInput,
-  format: formatInput,
-  showBar: showBarInput,
-  showOnChange: showOnChangeInput,
-  hideDelay: hideDelayInput,
-  alwaysVisible: alwaysVisibleInput,
-  className,
-}: CameraZoomIndicatorProps) {
-  const { minZoom, maxZoom, position, format, showBar, showOnChange } =
-    useCameraZoomIndicatorOptions({
-      minZoom: minZoomInput,
-      maxZoom: maxZoomInput,
-      position: positionInput,
-      format: formatInput,
-      showBar: showBarInput,
-      showOnChange: showOnChangeInput,
-    });
-
-  const { hideDelay, alwaysVisible } = useCameraZoomIndicatorOptions2({
-    hideDelay: hideDelayInput,
-    alwaysVisible: alwaysVisibleInput,
-  });
-
-  const reduced = useReducedMotion();
-  const [previousZoom, setPreviousZoom] = React.useState(zoom);
-  const [hiddenZoom, setHiddenZoom] = React.useState<number | null>(null);
-
-  if (previousZoom !== zoom) {
-    setPreviousZoom(zoom);
-    setHiddenZoom(null);
-  }
-
-  const isVisible = alwaysVisible || !showOnChange || hiddenZoom !== zoom;
-  React.useEffect(
-    () =>
-      cameraUseEffect(
-        showOnChange,
-        alwaysVisible,
-        setHiddenZoom,
-        zoom,
-        hideDelay,
-      ),
-    [zoom, showOnChange, alwaysVisible, hideDelay],
-  );
-  const safeZoom = Number.isFinite(zoom) ? zoom : minZoom;
-  const range = maxZoom - minZoom;
-
-  const progress =
-    range > 0 ? Math.max(0, Math.min(1, (safeZoom - minZoom) / range)) : 0;
-
-  const formattedZoom =
-    format === "multiplier"
-      ? safeZoom.toFixed(1) + "×"
-      : Math.round(progress * 100) + "%";
-
-  const positions = {
-    "top-right": "top-4 right-4",
-    "top-left": "top-4 left-4",
-    "bottom-right": "bottom-4 right-4",
-    "bottom-left": "bottom-4 left-4",
-  };
-
-  return {
-    isVisible,
-    reduced,
-    positions,
-    position,
-    className,
-    formattedZoom,
-    showBar,
-    progress,
-  };
-}
-
 function CameraZoomIndicatorView({
   isVisible,
   reduced,
-  positions,
   position,
   className,
   formattedZoom,
   showBar,
   progress,
-}: ReturnType<typeof useCameraZoomIndicatorModel>) {
+}: {
+  isVisible: boolean;
+  reduced: boolean;
+  position: NonNullable<CameraZoomIndicatorProps["position"]>;
+  className: string | undefined;
+  formattedZoom: string;
+  showBar: boolean;
+  progress: number;
+}) {
   return (
     <div
       data-slot="camera-zoom-indicator"
@@ -5253,7 +4866,7 @@ function CameraZoomIndicatorView({
       className={cn(
         "absolute flex flex-col items-end gap-1",
         { "transition-opacity duration-150": !reduced },
-        positions[position],
+        CAMERA_CORNER_POSITIONS[position],
         isVisible ? "opacity-100" : "opacity-0",
         className,
       )}
@@ -5427,17 +5040,19 @@ async function acceptKiraCameraCapture(
   }
 }
 
+type KiraCameraWorkflowParams = {
+  defaultCapture: KiraCameraProps["defaultCapture"];
+  disabled: boolean;
+  fileSizeLimit: number;
+  onAccept: KiraCameraProps["onAccept"];
+};
+
 function useKiraCameraWorkflow({
   defaultCapture,
   disabled,
   fileSizeLimit,
   onAccept,
-}: {
-  defaultCapture: KiraCameraProps["defaultCapture"];
-  disabled: boolean;
-  fileSizeLimit: number;
-  onAccept: KiraCameraProps["onAccept"];
-}) {
+}: KiraCameraWorkflowParams) {
   const [phase, setPhase] = React.useState<CameraReviewPhase>(() =>
     defaultCapture
       ? { status: "review", capture: defaultCapture }
@@ -5460,21 +5075,36 @@ function useKiraCameraWorkflow({
     ownedUrlRef.current = null;
   }, [ownedUrlRef]);
 
-  const operationContext: KiraCameraOperationContext = {
+  const operationContext = React.useMemo<KiraCameraOperationContext>(
+    () => ({
+      operationRef,
+      mountedRef,
+      ownedUrlRef,
+      focusAfterChangeRef,
+      setPhase,
+      releaseOwnedImage,
+    }),
+    [releaseOwnedImage],
+  );
+
+  const selectFile = React.useCallback(
+    (file: File) =>
+      selectKiraCameraFile(file, disabled, fileSizeLimit, operationContext),
+    [disabled, fileSizeLimit, operationContext],
+  );
+
+  const accept = React.useCallback(
+    () => acceptKiraCameraCapture(disabled, phase, onAccept, operationContext),
+    [disabled, onAccept, operationContext, phase],
+  );
+
+  const actions = useKiraCameraWorkflowActions({
+    disabled,
     operationRef,
-    mountedRef,
     ownedUrlRef,
     focusAfterChangeRef,
     setPhase,
     releaseOwnedImage,
-  };
-
-  const actions = useKiraCameraWorkflowActions({
-    disabled,
-    fileSizeLimit,
-    phase,
-    onAccept,
-    context: operationContext,
     fileInputRef,
     review,
   });
@@ -5496,76 +5126,108 @@ function useKiraCameraWorkflow({
     fileButtonRef,
     acceptButtonRef,
     reviewHeadingRef,
+    selectFile,
+    accept,
     ...actions,
   };
 }
 
-function useKiraCameraWorkflowActions({
-  disabled,
-  fileSizeLimit,
-  phase,
-  onAccept,
-  context,
-  fileInputRef,
-  review,
-}: {
+function useKiraCameraWorkflowLifecycle(
+  mountedRef: React.MutableRefObject<boolean>,
+  operationRef: React.MutableRefObject<AbortController | null>,
+  releaseOwnedImage: () => void,
+) {
+  React.useEffect(() => {
+    mountedRef.current = true;
+
+    return () => {
+      mountedRef.current = false;
+      operationRef.current?.abort();
+      operationRef.current = null;
+      releaseOwnedImage();
+    };
+  }, [mountedRef, operationRef, releaseOwnedImage]);
+}
+
+type KiraCameraWorkflowActionsParams = {
   disabled: boolean;
-  fileSizeLimit: number;
-  phase: CameraReviewPhase;
-  onAccept: KiraCameraProps["onAccept"];
-  context: KiraCameraOperationContext;
+  operationRef: React.MutableRefObject<AbortController | null>;
+  ownedUrlRef: React.MutableRefObject<string | null>;
+  focusAfterChangeRef: React.MutableRefObject<boolean>;
+  setPhase: React.Dispatch<React.SetStateAction<CameraReviewPhase>>;
+  releaseOwnedImage: () => void;
   fileInputRef: React.RefObject<HTMLInputElement | null>;
   review: CameraReviewCapture | null;
-}) {
+};
+
+function useKiraCameraWorkflowActions({
+  disabled,
+  operationRef,
+  ownedUrlRef,
+  focusAfterChangeRef,
+  setPhase,
+  releaseOwnedImage,
+  fileInputRef,
+  review,
+}: KiraCameraWorkflowActionsParams) {
   const receiveCapture = React.useCallback(
-    (capture: CaptureResult) =>
-      cameraReceiveCapture(
-        capture,
-        disabled,
-        context.operationRef,
-        context.releaseOwnedImage,
-        context.ownedUrlRef,
-        context.focusAfterChangeRef,
-        context.setPhase,
-      ),
-    [disabled, context],
+    (capture: CaptureResult) => {
+      if (disabled || operationRef.current) {
+        URL.revokeObjectURL(capture.url);
+
+        return;
+      }
+
+      releaseOwnedImage();
+      ownedUrlRef.current = capture.url;
+      focusAfterChangeRef.current = true;
+      setPhase({ status: "review", capture: { ...capture, source: "camera" } });
+    },
+    [
+      disabled,
+      focusAfterChangeRef,
+      operationRef,
+      ownedUrlRef,
+      releaseOwnedImage,
+      setPhase,
+    ],
   );
 
-  const retake = React.useCallback(
-    () =>
-      cameraRetake(
-        context.operationRef,
-        context.releaseOwnedImage,
-        context.focusAfterChangeRef,
-        fileInputRef,
-        context.setPhase,
-      ),
-    [context, fileInputRef],
-  );
+  const retake = React.useCallback(() => {
+    operationRef.current?.abort();
+    operationRef.current = null;
+    releaseOwnedImage();
+    focusAfterChangeRef.current = true;
 
-  const selectFile = React.useCallback(
-    (file: File) =>
-      selectKiraCameraFile(file, disabled, fileSizeLimit, context),
-    [context, disabled, fileSizeLimit],
-  );
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setPhase({ status: "capture" });
+  }, [
+    fileInputRef,
+    focusAfterChangeRef,
+    operationRef,
+    releaseOwnedImage,
+    setPhase,
+  ]);
 
-  const accept = React.useCallback(
-    () => acceptKiraCameraCapture(disabled, phase, onAccept, context),
-    [context, disabled, onAccept, phase],
-  );
+  const cancel = React.useCallback(() => {
+    operationRef.current?.abort();
+    operationRef.current = null;
+    focusAfterChangeRef.current = true;
+    setPhase(
+      review
+        ? {
+            status: "review",
+            capture: review,
+            message: "Acceptance cancelled. The image is ready to retry.",
+          }
+        : {
+            status: "capture",
+            message: "Image selection cancelled. Choose another image.",
+          },
+    );
+  }, [focusAfterChangeRef, operationRef, review, setPhase]);
 
-  const cancel = React.useCallback(
-    () =>
-      cameraCancel(
-        context.operationRef,
-        context.focusAfterChangeRef,
-        context.setPhase,
-        review,
-      ),
-    [context, review],
-  );
-
-  return { receiveCapture, retake, selectFile, accept, cancel };
+  return { receiveCapture, retake, cancel };
 }
 
 function useKiraCameraWorkflowFocus(
@@ -5591,97 +5253,62 @@ function useKiraCameraWorkflowFocus(
   ]);
 }
 
-function useKiraCameraWorkflowLifecycle(
-  mountedRef: React.MutableRefObject<boolean>,
-  operationRef: React.MutableRefObject<AbortController | null>,
-  releaseOwnedImage: () => void,
-) {
-  React.useEffect(
-    () => cameraUseEffect2(mountedRef, operationRef, releaseOwnedImage),
-    [mountedRef, operationRef, releaseOwnedImage],
-  );
-}
+const KIRA_CAMERA_DEFAULTS = {
+  label: "Capture image",
+  description:
+    "Keep the subject readable and review the image before accepting.",
+  acceptLabel: "Accept image",
+  successMessage: "Image accepted.",
+  allowFileSelection: true,
+  maxFileSize: 10 * 1024 * 1024,
+  disabled: false,
+  facingMode: "environment",
+  mode: "photo",
+} as const;
 
-function getKiraCameraModelInputs({
-  label: labelInput,
-  description: descriptionInput,
-  defaultCapture,
-  onAccept,
-  acceptLabel: acceptLabelInput,
-  successMessage: successMessageInput,
-  allowFileSelection: allowFileSelectionInput,
-  maxFileSize: maxFileSizeInput,
-  guidePreset,
-  disabled: disabledInput,
-  disabledReason,
-  className,
-  facingMode: facingModeInput,
-  mode: modeInput,
-  onError,
-  size,
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-  shape: outline,
-  ...cameraProps
-}: KiraCameraProps) {
-  return {
-    cameraProps,
-    options: {
-      label: labelInput,
-      description: descriptionInput,
-      acceptLabel: acceptLabelInput,
-      successMessage: successMessageInput,
-      allowFileSelection: allowFileSelectionInput,
-      maxFileSize: maxFileSizeInput,
-      disabled: disabledInput,
-      facingMode: facingModeInput,
-      mode: modeInput,
-    },
-    model: {
-      defaultCapture,
-      onAccept,
-      guidePreset,
-      disabledReason,
-      className,
-      onError,
-      size,
-      outline,
-    },
-  };
-}
-
-function useKiraCameraModel(props: KiraCameraProps) {
-  const inputs = getKiraCameraModelInputs(props);
-  const { cameraProps } = inputs;
-  const model = inputs.model;
-  const options = useKiraCameraModelOptions(inputs.options);
-
+function useKiraCameraModel(inputProps: KiraCameraProps) {
   const {
     label,
     description,
+    defaultCapture,
+    onAccept,
     acceptLabel,
     successMessage,
     allowFileSelection,
     maxFileSize,
+    guidePreset,
     disabled,
+    disabledReason,
+    className,
     facingMode,
     mode,
-  } = options;
+    onError,
+    size,
+    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
+    shape: outline,
+    ...cameraProps
+  } = resolveComponentDefaults(inputProps, KIRA_CAMERA_DEFAULTS);
 
-  const workflow = useKiraCameraModelWorkflow(
-    model.defaultCapture,
+  const fileSizeLimit =
+    Number.isFinite(maxFileSize) && maxFileSize > 0
+      ? maxFileSize
+      : 10 * 1024 * 1024;
+
+  const workflow = useKiraCameraWorkflow({
+    defaultCapture,
     disabled,
-    maxFileSize,
-    model.onAccept,
-  );
+    fileSizeLimit,
+    onAccept,
+  });
 
   const reducedMotion = useReducedMotion();
 
-  const viewState = getKiraCameraModelViewState({
-    workflow,
+  const viewState = getKiraCameraDisplayState({
+    phase: workflow.phase,
+    review: workflow.review,
     disabled,
     successMessage,
-    maxFileSize,
-    size: model.size,
+    size,
   });
 
   const { buildCapture, buildReview } = createKiraCameraViewBuilders({
@@ -5689,11 +5316,11 @@ function useKiraCameraModel(props: KiraCameraProps) {
     disabled,
     mode,
     facingMode,
-    size: model.size,
-    outline: model.outline,
-    onError: model.onError,
+    size,
+    outline,
+    onError,
     label,
-    guidePreset: model.guidePreset,
+    guidePreset,
     phase: workflow.phase,
     review: workflow.review,
     pending: workflow.pending,
@@ -5706,16 +5333,15 @@ function useKiraCameraModel(props: KiraCameraProps) {
   return {
     phase: workflow.phase,
     disabled,
-    className: model.className,
+    className,
     id: React.useId(),
     label,
     description,
-    currentStep: viewState.currentStep,
+    ...viewState,
     buildCapture,
-    size: model.size,
+    size,
     // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: model.outline,
-    photoViewportClass: viewState.photoViewportClass,
+    shape: outline,
     reducedMotion,
     buildReview,
     allowFileSelection,
@@ -5723,35 +5349,10 @@ function useKiraCameraModel(props: KiraCameraProps) {
     fileInputRef: workflow.fileInputRef,
     facingMode,
     selectFile: workflow.selectFile,
-    fileSizeLimit: viewState.fileSizeLimit,
+    fileSizeLimit,
     cancel: workflow.cancel,
-    hasError: viewState.hasError,
-    statusMessage: viewState.statusMessage,
-    disabledReason: model.disabledReason,
+    disabledReason,
   };
-}
-
-function getKiraCameraModelViewState({
-  workflow,
-  disabled,
-  successMessage,
-  maxFileSize,
-  size,
-}: {
-  workflow: ReturnType<typeof useKiraCameraWorkflow>;
-  disabled: boolean;
-  successMessage: string;
-  maxFileSize: number;
-  size: CameraProps["size"];
-}) {
-  return getKiraCameraDisplayState({
-    phase: workflow.phase,
-    review: workflow.review,
-    disabled,
-    successMessage,
-    maxFileSize,
-    size,
-  });
 }
 
 function createKiraCameraViewBuilders({
@@ -5827,74 +5428,18 @@ function createKiraCameraViewBuilders({
   };
 }
 
-function useKiraCameraModelOptions({
-  label,
-  description,
-  acceptLabel,
-  successMessage,
-  allowFileSelection,
-  maxFileSize,
-  disabled,
-  facingMode,
-  mode,
-}: {
-  label: KiraCameraProps["label"];
-  description: KiraCameraProps["description"];
-  acceptLabel: KiraCameraProps["acceptLabel"];
-  successMessage: KiraCameraProps["successMessage"];
-  allowFileSelection: KiraCameraProps["allowFileSelection"];
-  maxFileSize: KiraCameraProps["maxFileSize"];
-  disabled: KiraCameraProps["disabled"];
-  facingMode: KiraCameraProps["facingMode"];
-  mode: KiraCameraProps["mode"];
-}) {
-  return {
-    ...useKiraCameraOptions({
-      label,
-      description,
-      acceptLabel,
-      successMessage,
-      allowFileSelection,
-      maxFileSize,
-    }),
-    ...useKiraCameraOptions2({ disabled, facingMode, mode }),
-  };
-}
-
-function useKiraCameraModelWorkflow(
-  defaultCapture: KiraCameraProps["defaultCapture"],
-  disabled: boolean,
-  maxFileSize: number,
-  onAccept: KiraCameraProps["onAccept"],
-) {
-  return useKiraCameraWorkflow({
-    defaultCapture,
-    disabled,
-    fileSizeLimit: getKiraCameraFileSizeLimit(maxFileSize),
-    onAccept,
-  });
-}
-
-function getKiraCameraFileSizeLimit(maxFileSize: number) {
-  return Number.isFinite(maxFileSize) && maxFileSize > 0
-    ? maxFileSize
-    : 10 * 1024 * 1024;
-}
-
 function getKiraCameraDisplayState({
   phase,
   review,
   disabled,
   successMessage,
   size,
-  maxFileSize,
 }: {
   phase: CameraReviewPhase;
   review: CameraReviewCapture | null;
   disabled: boolean;
   successMessage: string;
   size: CameraProps["size"];
-  maxFileSize: number;
 }) {
   const hasError =
     (phase.status === "capture" || phase.status === "review") &&
@@ -5902,7 +5447,6 @@ function getKiraCameraDisplayState({
 
   return {
     hasError,
-    fileSizeLimit: getKiraCameraFileSizeLimit(maxFileSize),
     currentStep: cameraCurrentStepValue(phase, review),
     photoViewportClass:
       !size || size === "default"
@@ -6263,898 +5807,6 @@ function KiraCameraView({
   );
 }
 
-function useCameraOptions4({
-  isRecording: isRecordingInput,
-  size: sizeInput,
-  showTimeBadge: showTimeBadgeInput,
-  recordingDuration: recordingDurationInput,
-}: Parameters<typeof resolveCameraOptions4>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions4({
-        isRecording: isRecordingInput,
-        size: sizeInput,
-        showTimeBadge: showTimeBadgeInput,
-        recordingDuration: recordingDurationInput,
-      }),
-    [isRecordingInput, sizeInput, showTimeBadgeInput, recordingDurationInput],
-  );
-}
-
-function useCameraGridOptions({
-  visible: visibleInput,
-  type: typeInput,
-  color: colorInput,
-  opacity: opacityInput,
-  lineWidth: lineWidthInput,
-  showIntersectionDots: showIntersectionDotsInput,
-}: Parameters<typeof resolveCameraGridOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraGridOptions({
-        visible: visibleInput,
-        type: typeInput,
-        color: colorInput,
-        opacity: opacityInput,
-        lineWidth: lineWidthInput,
-        showIntersectionDots: showIntersectionDotsInput,
-      }),
-    [
-      visibleInput,
-      typeInput,
-      colorInput,
-      opacityInput,
-      lineWidthInput,
-      showIntersectionDotsInput,
-    ],
-  );
-}
-
-function useCameraGridOptions2({
-  dotSize: dotSizeInput,
-  animated: animatedInput,
-}: Parameters<typeof resolveCameraGridOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraGridOptions2({
-        dotSize: dotSizeInput,
-        animated: animatedInput,
-      }),
-    [dotSizeInput, animatedInput],
-  );
-}
-
-function useCameraScanOverlayOptions({
-  isAligned: isAlignedInput,
-  isScanning: isScanningInput,
-  isProcessing: isProcessingInput,
-  status: statusInput,
-  showStatusText: showStatusTextInput,
-  documentType: documentTypeInput,
-}: Parameters<typeof resolveCameraScanOverlayOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraScanOverlayOptions({
-        isAligned: isAlignedInput,
-        isScanning: isScanningInput,
-        isProcessing: isProcessingInput,
-        status: statusInput,
-        showStatusText: showStatusTextInput,
-        documentType: documentTypeInput,
-      }),
-    [
-      isAlignedInput,
-      isScanningInput,
-      isProcessingInput,
-      statusInput,
-      showStatusTextInput,
-      documentTypeInput,
-    ],
-  );
-}
-
-function useCameraTimerOptions({
-  timerStyle: timerStyleInput,
-  size: sizeInput,
-  color: colorInput,
-  backgroundColor: backgroundColorInput,
-  animated: animatedInput,
-  showPulse: showPulseInput,
-}: Parameters<typeof resolveCameraTimerOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraTimerOptions({
-        timerStyle: timerStyleInput,
-        size: sizeInput,
-        color: colorInput,
-        backgroundColor: backgroundColorInput,
-        animated: animatedInput,
-        showPulse: showPulseInput,
-      }),
-    [
-      timerStyleInput,
-      sizeInput,
-      colorInput,
-      backgroundColorInput,
-      animatedInput,
-      showPulseInput,
-    ],
-  );
-}
-
-function useCameraOptions6({
-  requestingTitle: requestingTitleInput,
-  requestingDescription: requestingDescriptionInput,
-  deniedTitle: deniedTitleInput,
-  deniedDescription: deniedDescriptionInput,
-  errorTitle: errorTitleInput,
-  errorDescription: errorDescriptionInput,
-}: Parameters<typeof resolveCameraOptions6>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions6({
-        requestingTitle: requestingTitleInput,
-        requestingDescription: requestingDescriptionInput,
-        deniedTitle: deniedTitleInput,
-        deniedDescription: deniedDescriptionInput,
-        errorTitle: errorTitleInput,
-        errorDescription: errorDescriptionInput,
-      }),
-    [
-      requestingTitleInput,
-      requestingDescriptionInput,
-      deniedTitleInput,
-      deniedDescriptionInput,
-      errorTitleInput,
-      errorDescriptionInput,
-    ],
-  );
-}
-
-function useCameraOptions7({
-  showHelpLink: showHelpLinkInput,
-  alwaysShow: alwaysShowInput,
-}: Parameters<typeof resolveCameraOptions7>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions7({
-        showHelpLink: showHelpLinkInput,
-        alwaysShow: alwaysShowInput,
-      }),
-    [showHelpLinkInput, alwaysShowInput],
-  );
-}
-
-function useCameraFocusIndicatorOptions({
-  isLocked: isLockedInput,
-  indicatorStyle: indicatorStyleInput,
-  size: sizeInput,
-  color: colorInput,
-  lockedColor: lockedColorInput,
-  strokeWidth: strokeWidthInput,
-}: Parameters<typeof resolveCameraFocusIndicatorOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraFocusIndicatorOptions({
-        isLocked: isLockedInput,
-        indicatorStyle: indicatorStyleInput,
-        size: sizeInput,
-        color: colorInput,
-        lockedColor: lockedColorInput,
-        strokeWidth: strokeWidthInput,
-      }),
-    [
-      isLockedInput,
-      indicatorStyleInput,
-      sizeInput,
-      colorInput,
-      lockedColorInput,
-      strokeWidthInput,
-    ],
-  );
-}
-
-function useCameraFocusIndicatorOptions2({
-  animationDuration: animationDurationInput,
-}: Parameters<typeof resolveCameraFocusIndicatorOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraFocusIndicatorOptions2({
-        animationDuration: animationDurationInput,
-      }),
-    [animationDurationInput],
-  );
-}
-
-function useCameraVoiceControlOptions({
-  enabled: enabledInput,
-  language: languageInput,
-  showListeningIndicator: showListeningIndicatorInput,
-  showCommandFeedback: showCommandFeedbackInput,
-  feedbackDuration: feedbackDurationInput,
-  position: positionInput,
-}: Parameters<typeof resolveCameraVoiceControlOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraVoiceControlOptions({
-        enabled: enabledInput,
-        language: languageInput,
-        showListeningIndicator: showListeningIndicatorInput,
-        showCommandFeedback: showCommandFeedbackInput,
-        feedbackDuration: feedbackDurationInput,
-        position: positionInput,
-      }),
-    [
-      enabledInput,
-      languageInput,
-      showListeningIndicatorInput,
-      showCommandFeedbackInput,
-      feedbackDurationInput,
-      positionInput,
-    ],
-  );
-}
-
-function useCameraOptions({
-  mode: modeInput,
-  autoStart: autoStartInput,
-  enableKeyboardShortcuts: enableKeyboardShortcutsInput,
-  enableGestures: enableGesturesInput,
-  enableVoiceControl: enableVoiceControlInput,
-  mirrorCapture: mirrorCaptureInput,
-}: Parameters<typeof resolveCameraOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions({
-        mode: modeInput,
-        autoStart: autoStartInput,
-        enableKeyboardShortcuts: enableKeyboardShortcutsInput,
-        enableGestures: enableGesturesInput,
-        enableVoiceControl: enableVoiceControlInput,
-        mirrorCapture: mirrorCaptureInput,
-      }),
-    [
-      modeInput,
-      autoStartInput,
-      enableKeyboardShortcutsInput,
-      enableGesturesInput,
-      enableVoiceControlInput,
-      mirrorCaptureInput,
-    ],
-  );
-}
-
-function useCameraOptions2({
-  enableHaptics: enableHapticsInput,
-  announceStatus: announceStatusInput,
-  captureQuality: captureQualityInput,
-  captureFormat: captureFormatInput,
-}: Parameters<typeof resolveCameraOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions2({
-        enableHaptics: enableHapticsInput,
-        announceStatus: announceStatusInput,
-        captureQuality: captureQualityInput,
-        captureFormat: captureFormatInput,
-      }),
-    [
-      enableHapticsInput,
-      announceStatusInput,
-      captureQualityInput,
-      captureFormatInput,
-    ],
-  );
-}
-
-function useCameraOptions3({
-  labelPosition: labelPositionInput,
-  showLabel: showLabelInput,
-  indicator: indicatorInput,
-  hapticPattern: hapticPatternInput,
-  pressAnimation: pressAnimationInput,
-}: Parameters<typeof resolveCameraOptions3>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions3({
-        labelPosition: labelPositionInput,
-        showLabel: showLabelInput,
-        indicator: indicatorInput,
-        hapticPattern: hapticPatternInput,
-        pressAnimation: pressAnimationInput,
-      }),
-    [
-      labelPositionInput,
-      showLabelInput,
-      indicatorInput,
-      hapticPatternInput,
-      pressAnimationInput,
-    ],
-  );
-}
-
-function useCameraOptions5({
-  showCapture: showCaptureInput,
-  showRecord: showRecordInput,
-  showSwitch: showSwitchInput,
-  showFlash: showFlashInput,
-  autoHide: autoHideInput,
-}: Parameters<typeof resolveCameraOptions5>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraOptions5({
-        showCapture: showCaptureInput,
-        showRecord: showRecordInput,
-        showSwitch: showSwitchInput,
-        showFlash: showFlashInput,
-        autoHide: autoHideInput,
-      }),
-    [
-      showCaptureInput,
-      showRecordInput,
-      showSwitchInput,
-      showFlashInput,
-      autoHideInput,
-    ],
-  );
-}
-
-function useCameraGuideOptions({
-  isAligned: isAlignedInput,
-  showInstruction: showInstructionInput,
-  instructionPosition: instructionPositionInput,
-  showAlignmentIndicator: showAlignmentIndicatorInput,
-  alignmentIndicatorPosition: alignmentIndicatorPositionInput,
-  showMeasurements: showMeasurementsInput,
-}: Parameters<typeof resolveCameraGuideOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraGuideOptions({
-        isAligned: isAlignedInput,
-        showInstruction: showInstructionInput,
-        instructionPosition: instructionPositionInput,
-        showAlignmentIndicator: showAlignmentIndicatorInput,
-        alignmentIndicatorPosition: alignmentIndicatorPositionInput,
-        showMeasurements: showMeasurementsInput,
-      }),
-    [
-      isAlignedInput,
-      showInstructionInput,
-      instructionPositionInput,
-      showAlignmentIndicatorInput,
-      alignmentIndicatorPositionInput,
-      showMeasurementsInput,
-    ],
-  );
-}
-
-function useCameraGuideOptions2({
-  showCenterCross: showCenterCrossInput,
-}: Parameters<typeof resolveCameraGuideOptions2>[0]) {
-  return React.useMemo(
-    () => resolveCameraGuideOptions2({ showCenterCross: showCenterCrossInput }),
-    [showCenterCrossInput],
-  );
-}
-
-function useCameraZoomIndicatorOptions({
-  minZoom: minZoomInput,
-  maxZoom: maxZoomInput,
-  position: positionInput,
-  format: formatInput,
-  showBar: showBarInput,
-  showOnChange: showOnChangeInput,
-}: Parameters<typeof resolveCameraZoomIndicatorOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraZoomIndicatorOptions({
-        minZoom: minZoomInput,
-        maxZoom: maxZoomInput,
-        position: positionInput,
-        format: formatInput,
-        showBar: showBarInput,
-        showOnChange: showOnChangeInput,
-      }),
-    [
-      minZoomInput,
-      maxZoomInput,
-      positionInput,
-      formatInput,
-      showBarInput,
-      showOnChangeInput,
-    ],
-  );
-}
-
-function useCameraZoomIndicatorOptions2({
-  hideDelay: hideDelayInput,
-  alwaysVisible: alwaysVisibleInput,
-}: Parameters<typeof resolveCameraZoomIndicatorOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCameraZoomIndicatorOptions2({
-        hideDelay: hideDelayInput,
-        alwaysVisible: alwaysVisibleInput,
-      }),
-    [hideDelayInput, alwaysVisibleInput],
-  );
-}
-
-function useKiraCameraOptions({
-  label: labelInput,
-  description: descriptionInput,
-  acceptLabel: acceptLabelInput,
-  successMessage: successMessageInput,
-  allowFileSelection: allowFileSelectionInput,
-  maxFileSize: maxFileSizeInput,
-}: Parameters<typeof resolveKiraCameraOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraCameraOptions({
-        label: labelInput,
-        description: descriptionInput,
-        acceptLabel: acceptLabelInput,
-        successMessage: successMessageInput,
-        allowFileSelection: allowFileSelectionInput,
-        maxFileSize: maxFileSizeInput,
-      }),
-    [
-      labelInput,
-      descriptionInput,
-      acceptLabelInput,
-      successMessageInput,
-      allowFileSelectionInput,
-      maxFileSizeInput,
-    ],
-  );
-}
-
-function useKiraCameraOptions2({
-  disabled: disabledInput,
-  facingMode: facingModeInput,
-  mode: modeInput,
-}: Parameters<typeof resolveKiraCameraOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraCameraOptions2({
-        disabled: disabledInput,
-        facingMode: facingModeInput,
-        mode: modeInput,
-      }),
-    [disabledInput, facingModeInput, modeInput],
-  );
-}
-
-function cameraUseCallback(
-  cycleOptions: boolean,
-  gridType: CameraGridType,
-  onGridChange: ((gridType: CameraGridType) => void) | undefined,
-) {
-  if (cycleOptions) {
-    const options = GRID_OPTIONS.map((opt) => opt.value);
-    const currentIndex = options.indexOf(gridType);
-    const nextIndex = (currentIndex + 1) % options.length;
-    onGridChange?.(options[nextIndex]);
-  } else {
-    onGridChange?.(gridType === "none" ? "rule-of-thirds" : "none");
-  }
-}
-
-function cameraUseCallback2(
-  zoomAction: "in" | "out" | "reset",
-  onZoom: ((delta: number) => void) | undefined,
-) {
-  if (zoomAction === "in") {
-    onZoom?.(0.5);
-  } else if (zoomAction === "out") {
-    onZoom?.(-0.5);
-  } else {
-    onZoom?.(0);
-  }
-}
-
-function cameraUseMemo(
-  position: "top" | "bottom" | "left" | "right" | "floating" | null | undefined,
-  floatingPosition:
-    | {
-        top?: string | number;
-        bottom?: string | number;
-        left?: string | number;
-        right?: string | number;
-      }
-    | undefined,
-) {
-  if (position !== "floating" || !floatingPosition) return {};
-
-  return {
-    top: floatingPosition.top,
-    bottom: floatingPosition.bottom,
-    left: floatingPosition.left,
-    right: floatingPosition.right,
-  };
-}
-
-function cameraReceiveCommand(
-  command: CameraVoiceCommand,
-  phrase: string,
-  confidence: number,
-  onCommand:
-    | ((
-        command: CameraVoiceCommand,
-        phrase: string,
-        confidence: number,
-      ) => void)
-    | undefined,
-  setFeedback: React.Dispatch<
-    React.SetStateAction<{
-      command: CameraVoiceCommand;
-      confidence: number;
-    } | null>
-  >,
-  feedbackTimer: React.RefObject<ReturnType<typeof setTimeout> | null>,
-  feedbackDuration: number,
-) {
-  onCommand?.(command, phrase, confidence);
-  setFeedback({ command, confidence });
-
-  if (feedbackTimer.current) clearTimeout(feedbackTimer.current);
-  feedbackTimer.current = setTimeout(
-    () => setFeedback(null),
-    Math.max(0, Number.isFinite(feedbackDuration) ? feedbackDuration : 2000),
-  );
-}
-
-function cameraUseCallback3(
-  hapticPattern:
-    "success" | "none" | "error" | "light" | "medium" | "heavy" | "warning",
-) {
-  if (
-    hapticPattern === "none" ||
-    typeof navigator === "undefined" ||
-    !navigator.vibrate
-  )
-    return;
-  const pattern = HAPTIC_PATTERNS[hapticPattern];
-
-  if (Array.isArray(pattern)) {
-    navigator.vibrate(pattern.slice());
-  } else {
-    navigator.vibrate(pattern);
-  }
-}
-
-function cameraUseMemo2(
-  reducedMotion: boolean,
-  pressAnimation: "none" | "scale" | "bounce",
-  isPressed: boolean,
-) {
-  if (reducedMotion || pressAnimation === "none" || !isPressed) {
-    return {};
-  }
-
-  if (pressAnimation === "scale") {
-    return { transform: "scale(0.92)" };
-  }
-
-  if (pressAnimation === "bounce") {
-    return { transform: "scale(0.95)" };
-  }
-
-  return {};
-}
-
-function cameraUseCallback4(
-  capture: () => CaptureResult | null,
-  onCapture: (() => void) | undefined,
-  captureButtonRef: React.RefObject<HTMLButtonElement | null>,
-) {
-  const result = capture();
-
-  if (result) {
-    onCapture?.();
-  }
-
-  captureButtonRef.current?.focus();
-}
-
-async function cameraUseCallback5(
-  isRecording: boolean,
-  stopRecording: () => Promise<Blob | null>,
-  onRecordStop: ((blob: Blob | null) => void) | undefined,
-  startRecording: () => void,
-  onRecordStart: (() => void) | undefined,
-) {
-  if (isRecording) {
-    const blob = await stopRecording();
-    onRecordStop?.(blob);
-  } else {
-    startRecording();
-    onRecordStart?.();
-  }
-}
-
-function cameraUseMemo3(
-  preset: GuidePreset | undefined,
-  variant: "face" | "document" | undefined,
-  documentType: DocumentType | undefined,
-) {
-  if (preset) return preset;
-
-  if (variant === "document" && documentType) {
-    return documentTypeToPreset[documentType];
-  }
-
-  if (variant) {
-    return variantToPreset[variant];
-  }
-
-  return "custom";
-}
-
-function cameraUseMemo4(
-  effectivePreset: GuidePreset,
-  config: Partial<CameraGuideConfig> | undefined,
-) {
-  const presetConfig = getGuidePreset(effectivePreset);
-
-  return {
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- The preserved shape key describes public geometric variants and guide outlines.
-    shape: presetConfig.shape,
-    aspectRatio: presetConfig.aspectRatio,
-    width: presetConfig.width,
-    height: presetConfig.height,
-    strokeWidth: presetConfig.strokeWidth ?? 3,
-    cornerStyle: presetConfig.cornerStyle ?? "none",
-    cornerSize: presetConfig.cornerSize ?? 20,
-    strokeColor: "#ffffff",
-    alignedColor: "#4ade80",
-    misalignedColor: "#fbbf24",
-    fillColor: "rgba(0, 0, 0, 0.3)",
-    animation: "none",
-    animationDuration: 2000,
-    ...config,
-  };
-}
-
-function cameraUseMemo5(
-  safeZone:
-    | {
-        top?: number | string;
-        bottom?: number | string;
-        left?: number | string;
-        right?: number | string;
-      }
-    | undefined,
-) {
-  if (!safeZone) return undefined;
-
-  return {
-    paddingTop: safeZone.top,
-    paddingBottom: safeZone.bottom,
-    paddingLeft: safeZone.left,
-    paddingRight: safeZone.right,
-  };
-}
-
-function cameraUseEffect(
-  showOnChange: boolean,
-  alwaysVisible: boolean,
-  setHiddenZoom: React.Dispatch<React.SetStateAction<number | null>>,
-  zoom: number,
-  hideDelay: number,
-) {
-  if (!showOnChange || alwaysVisible) return;
-
-  const timer = setTimeout(
-    () => setHiddenZoom(zoom),
-    Math.max(0, Number.isFinite(hideDelay) ? hideDelay : 2000),
-  );
-
-  return () => clearTimeout(timer);
-}
-
-function cameraReceiveCapture(
-  capture: CaptureResult,
-  disabled: boolean,
-  operationRef: React.RefObject<AbortController | null>,
-  releaseOwnedImage: () => void,
-  ownedUrlRef: React.RefObject<string | null>,
-  focusAfterChangeRef: React.RefObject<boolean>,
-  setPhase: React.Dispatch<React.SetStateAction<CameraReviewPhase>>,
-) {
-  if (disabled || operationRef.current) {
-    URL.revokeObjectURL(capture.url);
-
-    return;
-  }
-
-  releaseOwnedImage();
-  ownedUrlRef.current = capture.url;
-  focusAfterChangeRef.current = true;
-  setPhase({ status: "review", capture: { ...capture, source: "camera" } });
-}
-
-function cameraRetake(
-  operationRef: React.RefObject<AbortController | null>,
-  releaseOwnedImage: () => void,
-  focusAfterChangeRef: React.RefObject<boolean>,
-  fileInputRef: React.RefObject<HTMLInputElement | null>,
-  setPhase: React.Dispatch<React.SetStateAction<CameraReviewPhase>>,
-) {
-  operationRef.current?.abort();
-  operationRef.current = null;
-  releaseOwnedImage();
-  focusAfterChangeRef.current = true;
-
-  if (fileInputRef.current) fileInputRef.current.value = "";
-  setPhase({ status: "capture" });
-}
-
-function cameraCancel(
-  operationRef: React.RefObject<AbortController | null>,
-  focusAfterChangeRef: React.RefObject<boolean>,
-  setPhase: React.Dispatch<React.SetStateAction<CameraReviewPhase>>,
-  review: CameraReviewCapture | null,
-) {
-  operationRef.current?.abort();
-  operationRef.current = null;
-  focusAfterChangeRef.current = true;
-  setPhase(
-    review
-      ? {
-          status: "review",
-          capture: review,
-          message: "Acceptance cancelled. The image is ready to retry.",
-        }
-      : {
-          status: "capture",
-          message: "Image selection cancelled. Choose another image.",
-        },
-  );
-}
-
-function cameraUseEffect2(
-  mountedRef: React.RefObject<boolean>,
-  operationRef: React.RefObject<AbortController | null>,
-  releaseOwnedImage: () => void,
-) {
-  mountedRef.current = true;
-
-  return () => {
-    mountedRef.current = false;
-    operationRef.current?.abort();
-    operationRef.current = null;
-    releaseOwnedImage();
-  };
-}
-
-function createPrimaryGridRenderers({
-  animationClass,
-  lineStyle,
-  showIntersectionDots,
-  dotSize,
-  dotStyle,
-}: {
-  animationClass: "animate-in fade-in-0 duration-200" | "";
-  lineStyle: React.CSSProperties;
-  showIntersectionDots: boolean;
-  dotSize: number;
-  dotStyle: React.CSSProperties;
-}) {
-  const renderRuleOfThirds = () => (
-    <svg
-      className={cn(
-        "absolute inset-0 w-full h-full pointer-events-none",
-        animationClass,
-      )}
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-    >
-      <line x1="33.33" y1="0" x2="33.33" y2="100" style={lineStyle} />
-      <line x1="66.66" y1="0" x2="66.66" y2="100" style={lineStyle} />
-      <line x1="0" y1="33.33" x2="100" y2="33.33" style={lineStyle} />
-      <line x1="0" y1="66.66" x2="100" y2="66.66" style={lineStyle} />
-      {showIntersectionDots && (
-        <>
-          <circle cx="33.33" cy="33.33" r={dotSize / 2} style={dotStyle} />
-          <circle cx="66.66" cy="33.33" r={dotSize / 2} style={dotStyle} />
-          <circle cx="33.33" cy="66.66" r={dotSize / 2} style={dotStyle} />
-          <circle cx="66.66" cy="66.66" r={dotSize / 2} style={dotStyle} />
-        </>
-      )}
-    </svg>
-  );
-
-  const renderGoldenRatio = () => {
-    const phi = 1.618;
-    const goldenX = 100 / phi;
-    const goldenY = 100 / phi;
-
-    return (
-      <CameraContentView4
-        animationClass={animationClass}
-        goldenX={goldenX}
-        lineStyle={lineStyle}
-        goldenY={goldenY}
-      />
-    );
-  };
-
-  return { renderRuleOfThirds, renderGoldenRatio } satisfies {
-    renderRuleOfThirds: typeof renderRuleOfThirds;
-    renderGoldenRatio: typeof renderGoldenRatio;
-  };
-}
-
-function createSecondaryGridRenderers({
-  animationClass,
-  lineStyle,
-  dotSize,
-  dotStyle,
-}: {
-  animationClass: "animate-in fade-in-0 duration-200" | "";
-  lineStyle: React.CSSProperties;
-  dotSize: number;
-  dotStyle: React.CSSProperties;
-}) {
-  const renderSquare = () => (
-    <svg
-      className={cn(
-        "absolute inset-0 w-full h-full pointer-events-none",
-        animationClass,
-      )}
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-    >
-      <rect
-        x="25"
-        y="25"
-        width="50"
-        height="50"
-        fill="none"
-        style={lineStyle}
-      />
-      <line x1="25" y1="25" x2="75" y2="75" style={lineStyle} />
-      <line x1="75" y1="25" x2="25" y2="75" style={lineStyle} />
-    </svg>
-  );
-
-  const renderDiagonal = () => (
-    <svg
-      className={cn(
-        "absolute inset-0 w-full h-full pointer-events-none",
-        animationClass,
-      )}
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-    >
-      <line x1="0" y1="0" x2="100" y2="100" style={lineStyle} />
-      <line x1="100" y1="0" x2="0" y2="100" style={lineStyle} />
-    </svg>
-  );
-
-  const renderCenterCross = () => (
-    <svg
-      className={cn(
-        "absolute inset-0 w-full h-full pointer-events-none",
-        animationClass,
-      )}
-      viewBox="0 0 100 100"
-      preserveAspectRatio="none"
-    >
-      <line x1="50" y1="40" x2="50" y2="60" style={lineStyle} />
-      <line x1="40" y1="50" x2="60" y2="50" style={lineStyle} />
-      <circle cx="50" cy="50" r={dotSize} style={dotStyle} />
-    </svg>
-  );
-
-  return { renderSquare, renderDiagonal, renderCenterCross } satisfies {
-    renderSquare: typeof renderSquare;
-    renderDiagonal: typeof renderDiagonal;
-    renderCenterCross: typeof renderCenterCross;
-  };
-}
-
 function getScanOverlayPresentation({
   isScanning,
   isProcessing,
@@ -7231,49 +5883,7 @@ type CameraScanOverlayViewProps = {
   ratio: number;
   stroke: number;
   color: string;
-  config:
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      }
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      }
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      };
+  config: Required<CameraScanOverlayConfig>;
   corners: string[];
   cornerSize: number;
   active: boolean;
@@ -7393,49 +6003,7 @@ type GetScanOverlayPresentationParams = {
   isProcessing: boolean;
   status: CameraScanOverlayStatus;
   pageVisible: boolean;
-  config:
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      }
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      }
-    | {
-        frameColor: string;
-        frameAlignedColor: string;
-        frameStrokeWidth: number;
-        scanLineEnabled: boolean;
-        scanLineColor: string;
-        scanLineDuration: number;
-        cornersEnabled: boolean;
-        cornerSize: number;
-        cornerGlow: boolean;
-        showStatusBadge: boolean;
-        showAlignmentIndicator: boolean;
-        animationsEnabled: boolean;
-      };
+  config: Required<CameraScanOverlayConfig>;
   reducedMotion: boolean;
   preset: CameraScanOverlayProps["preset"];
   documentAspectRatio: CameraScanOverlayProps["documentAspectRatio"];
