@@ -150,10 +150,53 @@ function resolveStepState(
   return "pending";
 }
 
+const stateIcons: Partial<Record<ProgressStepState, typeof IconCheck>> = {
+  completed: IconCheck,
+  error: IconX,
+  paused: IconPlayerPause,
+  skipped: IconMinus,
+};
+
 function useStepActivity(hasSteps: boolean) {
   const ref = React.useRef<HTMLOListElement>(null);
 
-  React.useEffect(() => progressIndicatorUseEffect(ref), [hasSteps]);
+  React.useEffect(() => {
+    const element = ref.current;
+
+    if (!element) return;
+
+    let intersecting = false;
+
+    const update = () => {
+      element.style.setProperty(
+        "--progress-step-play-state",
+        intersecting && document.visibilityState !== "hidden"
+          ? "running"
+          : "paused",
+      );
+    };
+
+    const rect = element.getBoundingClientRect();
+    intersecting =
+      rect.width > 0 &&
+      rect.height > 0 &&
+      rect.bottom > 0 &&
+      rect.top < window.innerHeight;
+    update();
+
+    const observer = new IntersectionObserver(([entry]) => {
+      intersecting = entry.isIntersecting;
+      update();
+    });
+
+    observer.observe(element);
+    document.addEventListener("visibilitychange", update);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, [hasSteps]);
 
   return ref;
 }
@@ -169,15 +212,9 @@ function ProgressStepGlyph({
   state: ProgressStepState;
   motion: boolean;
 }) {
-  if (state === "completed")
-    return <IconCheck data-slot="progress-step-icon" />;
+  const StateIcon = stateIcons[state];
 
-  if (state === "error") return <IconX data-slot="progress-step-icon" />;
-
-  if (state === "paused")
-    return <IconPlayerPause data-slot="progress-step-icon" />;
-
-  if (state === "skipped") return <IconMinus data-slot="progress-step-icon" />;
+  if (StateIcon) return <StateIcon data-slot="progress-step-icon" />;
 
   if (state === "active" && step.loading) {
     return (
@@ -205,10 +242,7 @@ function ProgressStepGlyph({
   return <span data-slot="progress-step-number">{index + 1}</span>;
 }
 
-interface StepContentProps {
-  step: ProgressStep;
-  index: number;
-  state: ProgressStepState;
+interface ProgressStepViewOptions {
   size: ProgressIndicatorProps["size"];
   variant: ProgressIndicatorProps["variant"];
   horizontal: boolean;
@@ -217,6 +251,12 @@ interface StepContentProps {
   showLabel: boolean;
   showDescription: boolean;
   showStatus: boolean;
+}
+
+interface StepContentProps extends ProgressStepViewOptions {
+  step: ProgressStep;
+  index: number;
+  state: ProgressStepState;
   disabled: boolean;
   reasonId: string;
 }
@@ -332,10 +372,286 @@ function ProgressStepContent({
   );
 }
 
-function ProgressIndicator(arg0: ProgressIndicatorProps) {
-  const model = useProgressIndicatorModel(arg0);
+function ProgressStepConnector({
+  size,
+  variant,
+  horizontal,
+  responsive,
+  motion,
+  state,
+}: Pick<
+  ProgressStepViewOptions,
+  "size" | "variant" | "horizontal" | "responsive" | "motion"
+> & { state: ProgressStepState }) {
+  return (
+    <span
+      data-slot="progress-line"
+      aria-hidden="true"
+      className={cn(
+        lineVariants({
+          size,
+          variant,
+          state: state === "completed" ? "completed" : "pending",
+        }),
+        horizontal && !responsive
+          ? "inset-s-1/2 top-[calc(var(--progress-step-size)/2)] h-(--progress-line-size) w-full -translate-y-1/2"
+          : "inset-s-[calc((var(--progress-step-size)-var(--progress-line-size))/2)] top-(--progress-step-size) -bottom-6 w-(--progress-line-size)",
+        {
+          "sm:inset-s-1/2 sm:top-[calc(var(--progress-step-size)/2)] sm:bottom-auto sm:h-(--progress-line-size) sm:w-full sm:-translate-y-1/2":
+            horizontal && responsive,
+        },
+        {
+          "transition-colors duration-200 ease-out motion-reduce:transition-none":
+            motion,
+        },
+      )}
+    />
+  );
+}
 
-  return <ProgressIndicatorView {...model} />;
+function ProgressStepTarget({
+  interactive,
+  onStepClick,
+  step,
+  disabled,
+  reason,
+  reasonId,
+  children,
+}: {
+  interactive: boolean;
+  onStepClick: ProgressIndicatorProps["onStepClick"];
+  step: ProgressStep;
+  disabled: boolean;
+  reason: string | undefined;
+  reasonId: string;
+  children: React.ReactNode;
+}) {
+  if (!interactive) return children;
+
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      data-slot="progress-step-button"
+      disabled={disabled}
+      focusableWhenDisabled={disabled && Boolean(reason)}
+      aria-describedby={disabled && reason ? reasonId : undefined}
+      onClick={() => {
+        if (!disabled) onStepClick?.(step.value);
+      }}
+      className="relative z-10 h-auto min-h-6 w-full items-start rounded-lg p-0 whitespace-normal transition-none hover:bg-transparent focus-visible:ring-offset-2"
+    >
+      {children}
+    </Button>
+  );
+}
+
+function ProgressStepItem({
+  step,
+  index,
+  hasNext,
+  current,
+  id,
+  disabled,
+  disabledReason,
+  interactive,
+  onStepClick,
+  viewOptions,
+}: {
+  step: ProgressStep;
+  index: number;
+  hasNext: boolean;
+  current: number;
+  id: string;
+  disabled: boolean;
+  disabledReason: string | undefined;
+  interactive: boolean;
+  onStepClick: ProgressIndicatorProps["onStepClick"];
+  viewOptions: ProgressStepViewOptions;
+}) {
+  const state = resolveStepState(step, index, current);
+  const isDisabled = disabled || step.disabled === true;
+  const reason = step.disabledReason ?? disabledReason;
+  const displayStep = reason ? { ...step, disabledReason: reason } : step;
+  const reasonId = id + "-reason-" + index;
+
+  return (
+    <li
+      data-slot="progress-step"
+      data-state={state}
+      data-disabled={isDisabled || undefined}
+      aria-current={state === "active" ? "step" : undefined}
+      className={cn("relative min-w-0", { "flex-1": viewOptions.horizontal })}
+    >
+      {hasNext && <ProgressStepConnector {...viewOptions} state={state} />}
+      <ProgressStepTarget
+        interactive={interactive}
+        onStepClick={onStepClick}
+        step={step}
+        disabled={isDisabled}
+        reason={reason}
+        reasonId={reasonId}
+      >
+        <ProgressStepContent
+          {...viewOptions}
+          step={displayStep}
+          index={index}
+          state={state}
+          disabled={isDisabled}
+          reasonId={reasonId}
+        />
+      </ProgressStepTarget>
+    </li>
+  );
+}
+
+function ProgressStepList({
+  listRef,
+  steps,
+  current,
+  id,
+  size,
+  variant,
+  orientation,
+  responsive = true,
+  animated,
+  showLabel = true,
+  showDescription,
+  showStatus,
+  disabled,
+  disabledReason,
+  interactive,
+  onStepClick,
+}: {
+  listRef: React.RefObject<HTMLOListElement | null>;
+  steps: readonly ProgressStep[];
+  current: number;
+  id: string;
+  size: ProgressIndicatorProps["size"];
+  variant: ProgressIndicatorProps["variant"];
+  orientation: "horizontal" | "vertical";
+  responsive: boolean | undefined;
+  animated: boolean | undefined;
+  showLabel: boolean | undefined;
+  showDescription: boolean | undefined;
+  showStatus: boolean | undefined;
+  disabled: boolean;
+  disabledReason: string | undefined;
+  interactive: boolean;
+  onStepClick: ProgressIndicatorProps["onStepClick"];
+}) {
+  const reduced = useReducedMotion();
+
+  const viewOptions: ProgressStepViewOptions = {
+    size,
+    variant,
+    horizontal: orientation === "horizontal",
+    responsive: Boolean(responsive),
+    motion: Boolean(animated) && !reduced,
+    showLabel: Boolean(showLabel),
+    showDescription: Boolean(showDescription),
+    showStatus: Boolean(showStatus),
+  };
+
+  const horizontalClass = viewOptions.responsive
+    ? "sm:flex-row sm:gap-0"
+    : "flex-row gap-0";
+
+  return (
+    <ol
+      ref={listRef}
+      data-slot="progress-indicator-list"
+      className={cn(
+        "m-0 flex list-none flex-col gap-6 p-0",
+        viewOptions.horizontal && horizontalClass,
+      )}
+    >
+      {steps.map((step, index) => (
+        <ProgressStepItem
+          key={step.value}
+          step={step}
+          index={index}
+          hasNext={index < steps.length - 1}
+          current={current}
+          id={id}
+          disabled={disabled}
+          disabledReason={disabledReason}
+          interactive={interactive}
+          onStepClick={onStepClick}
+          viewOptions={viewOptions}
+        />
+      ))}
+    </ol>
+  );
+}
+
+function ProgressIndicator({
+  steps,
+  currentStep,
+  size,
+  variant,
+  orientation = "horizontal",
+  responsive,
+  clickable,
+  animated,
+  showDescription,
+  showLabel,
+  showStatus,
+  disabled,
+  readOnly,
+  disabledReason,
+  emptyMessage = "No steps to show.",
+  onStepClick,
+  className,
+  "aria-label": ariaLabel,
+  "aria-labelledby": labelledBy,
+  ...props
+}: ProgressIndicatorProps) {
+  const listRef = useStepActivity(steps.length > 0);
+  const id = React.useId();
+
+  return (
+    <div
+      data-slot="progress-indicator"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This ARIA group preserves the composite layout without form semantics.
+      role="group"
+      aria-label={ariaLabel ?? (labelledBy ? undefined : "Progress")}
+      aria-labelledby={labelledBy}
+      data-orientation={orientation}
+      data-read-only={readOnly || undefined}
+      data-disabled={disabled || undefined}
+      className={cn(progressIndicatorVariants({ size, variant }), className)}
+      {...props}
+    >
+      {steps.length === 0 ? (
+        <p
+          data-slot="progress-indicator-empty"
+          className="text-sm text-muted-foreground"
+        >
+          {emptyMessage}
+        </p>
+      ) : (
+        <ProgressStepList
+          listRef={listRef}
+          steps={steps}
+          current={normalizeCurrentStep(currentStep, steps.length)}
+          id={id}
+          size={size}
+          variant={variant}
+          orientation={orientation}
+          responsive={responsive}
+          animated={animated}
+          showLabel={showLabel}
+          showDescription={showDescription}
+          showStatus={showStatus}
+          disabled={Boolean(disabled)}
+          disabledReason={disabledReason}
+          interactive={Boolean(clickable) && onStepClick != null && !readOnly}
+          onStepClick={onStepClick}
+        />
+      )}
+    </div>
+  );
 }
 
 interface KiraProgressIndicatorProps extends Omit<
@@ -377,10 +693,312 @@ function milestoneSummary(steps: readonly ProgressStep[], current: number) {
   return { finished, failed, paused, active, message };
 }
 
-function KiraProgressIndicator(arg0: KiraProgressIndicatorProps) {
-  const model = useKiraProgressIndicatorModel(arg0);
+function KiraProgressIndicatorPhase({
+  label,
+  progress,
+  progressLabel,
+  variant,
+  animated,
+  activeLabel,
+  paused,
+}: {
+  label: string;
+  progress: number | null | undefined;
+  progressLabel: string | undefined;
+  variant: ProgressIndicatorProps["variant"];
+  animated: boolean | undefined;
+  activeLabel: string | undefined;
+  paused: boolean;
+}) {
+  if (progress === undefined) return null;
 
-  return <KiraProgressIndicatorView {...model} />;
+  return (
+    <div data-slot="kira-progress-indicator-progress" className="space-y-2">
+      <p
+        data-slot="kira-progress-indicator-progress-label"
+        className="text-xs text-muted-foreground"
+      >
+        {progressLabel ?? activeLabel ?? "Current phase"}
+      </p>
+      <Progress
+        value={progress}
+        size="sm"
+        variant={variant}
+        animated={animated}
+        showLabel
+        paused={paused}
+        aria-label={progressLabel ?? (activeLabel ?? label) + " progress"}
+      />
+    </div>
+  );
+}
+
+function KiraProgressIndicatorSummary({
+  label,
+  progress,
+  progressLabel,
+  statusMessage,
+  onRetry,
+  retryLabel,
+  retrying,
+  steps,
+  currentStep,
+  variant,
+  animated,
+  disabled,
+  readOnly,
+}: {
+  label: string;
+  progress: number | null | undefined;
+  progressLabel: string | undefined;
+  statusMessage: string | undefined;
+  onRetry: KiraProgressIndicatorProps["onRetry"];
+  retryLabel: string | undefined;
+  retrying: boolean;
+  steps: readonly ProgressStep[];
+  currentStep: number;
+  variant: ProgressIndicatorProps["variant"];
+  animated: boolean | undefined;
+  disabled: boolean;
+  readOnly: boolean;
+}) {
+  const statusRef = React.useRef<HTMLParagraphElement>(null);
+  const current = normalizeCurrentStep(currentStep, steps.length);
+  const summary = milestoneSummary(steps, current);
+  const failed = summary.failed;
+
+  const message =
+    statusMessage ??
+    (retrying && failed ? "Retrying: " + failed.label : summary.message);
+
+  return (
+    <>
+      <KiraProgressIndicatorPhase
+        label={label}
+        progress={progress}
+        progressLabel={progressLabel}
+        variant={variant}
+        animated={animated}
+        activeLabel={summary.active?.label}
+        paused={Boolean(summary.paused)}
+      />
+      <KiraProgressIndicatorFooter
+        statusRef={statusRef}
+        message={message}
+        finished={summary.finished}
+        stepCount={steps.length}
+        failed={failed}
+        onRetry={onRetry}
+        retryLabel={retryLabel}
+        retrying={retrying}
+        disabled={disabled}
+        readOnly={readOnly}
+      />
+    </>
+  );
+}
+
+function KiraProgressIndicatorFooter({
+  statusRef,
+  message,
+  finished,
+  stepCount,
+  failed,
+  onRetry,
+  retryLabel,
+  retrying,
+  disabled,
+  readOnly,
+}: {
+  statusRef: React.RefObject<HTMLParagraphElement | null>;
+  message: string;
+  finished: number;
+  stepCount: number;
+  failed: ProgressStep | undefined;
+  onRetry: KiraProgressIndicatorProps["onRetry"];
+  retryLabel: string | undefined;
+  retrying: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+}) {
+  return (
+    <div
+      data-slot="kira-progress-indicator-footer"
+      className="flex flex-wrap items-center gap-3"
+    >
+      <p
+        ref={statusRef}
+        tabIndex={-1}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This live status container preserves the surrounding custom layout.
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-slot="kira-progress-indicator-status"
+        className="min-w-0 flex-1 wrap-anywhere rounded-md text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+      >
+        <span
+          data-slot="kira-progress-indicator-message"
+          className="block font-medium"
+        >
+          {message}
+        </span>
+        {stepCount > 0 && (
+          <span
+            data-slot="kira-progress-indicator-count"
+            className="block text-xs text-muted-foreground tabular-nums"
+          >
+            {finished} of {stepCount} steps finished
+          </span>
+        )}
+      </p>
+      {failed && onRetry && !readOnly && (
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          data-slot="kira-progress-indicator-retry"
+          disabled={disabled || retrying}
+          aria-busy={retrying || undefined}
+          focusableWhenDisabled={retrying}
+          className="h-auto min-h-8 max-w-full shrink-0 py-2 whitespace-normal"
+          onClick={() => {
+            if (disabled || retrying) return;
+            statusRef.current?.focus();
+            onRetry(failed.value);
+          }}
+        >
+          {retryLabel ?? "Retry " + (failed.label.trim() || "step")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function splitKiraProgressProps({
+  label: _label,
+  description: _description,
+  progress: _progress,
+  progressLabel: _progressLabel,
+  statusMessage: _statusMessage,
+  onRetry: _onRetry,
+  retryLabel: _retryLabel,
+  retrying: _retrying,
+  className: _className,
+  "aria-describedby": _describedBy,
+  steps,
+  currentStep,
+  size,
+  variant,
+  orientation,
+  responsive,
+  clickable,
+  animated,
+  showDescription = true,
+  showLabel,
+  showStatus = true,
+  disabled,
+  readOnly,
+  disabledReason,
+  emptyMessage,
+  onStepClick,
+  ...divProps
+}: KiraProgressIndicatorProps) {
+  return {
+    divProps,
+    stepProps: {
+      steps,
+      currentStep,
+      size,
+      variant,
+      orientation,
+      responsive,
+      clickable,
+      animated,
+      showDescription,
+      showLabel,
+      showStatus,
+      disabled,
+      readOnly,
+      disabledReason,
+      emptyMessage,
+      onStepClick,
+    },
+  };
+}
+
+function KiraProgressIndicator(props: KiraProgressIndicatorProps) {
+  const id = React.useId();
+  const { divProps, stepProps } = splitKiraProgressProps(props);
+
+  const {
+    label,
+    description,
+    progress,
+    progressLabel,
+    statusMessage,
+    onRetry,
+    retryLabel,
+    retrying = false,
+    steps,
+    currentStep,
+    variant,
+    animated,
+    disabled,
+    readOnly,
+    className,
+    "aria-describedby": describedBy,
+  } = props;
+
+  return (
+    <div
+      data-slot="kira-progress-indicator"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This ARIA group preserves the composite layout without form semantics.
+      role="group"
+      {...divProps}
+      aria-labelledby={id + "-label"}
+      aria-describedby={
+        [describedBy, description != null && id + "-description"]
+          .filter(Boolean)
+          .join(" ") || undefined
+      }
+      className={cn("w-full min-w-0 space-y-5", className)}
+    >
+      <div data-slot="kira-progress-indicator-heading" className="space-y-1">
+        <p
+          id={id + "-label"}
+          data-slot="kira-progress-indicator-label"
+          className="wrap-anywhere text-sm font-medium"
+        >
+          {label}
+        </p>
+        {description != null && (
+          <div
+            id={id + "-description"}
+            data-slot="kira-progress-indicator-description"
+            className="wrap-anywhere text-sm text-muted-foreground"
+          >
+            {description}
+          </div>
+        )}
+      </div>
+      <ProgressIndicator {...stepProps} aria-label={label + " steps"} />
+      <KiraProgressIndicatorSummary
+        label={label}
+        progress={progress}
+        progressLabel={progressLabel}
+        statusMessage={statusMessage}
+        onRetry={onRetry}
+        retryLabel={retryLabel}
+        retrying={retrying}
+        steps={steps}
+        currentStep={currentStep}
+        variant={variant}
+        animated={animated}
+        disabled={Boolean(disabled)}
+        readOnly={Boolean(readOnly)}
+      />
+    </div>
+  );
 }
 
 export {
@@ -397,678 +1015,3 @@ export type {
   ProgressStep,
   ProgressStepState,
 };
-
-function resolveKiraProgressIndicatorOptions({
-  retrying = false,
-  size = "default",
-  variant = "default",
-  orientation = "horizontal",
-  responsive = true,
-  clickable = false,
-}: {
-  retrying?: KiraProgressIndicatorProps["retrying"];
-  size?: KiraProgressIndicatorProps["size"];
-  variant?: KiraProgressIndicatorProps["variant"];
-  orientation?: KiraProgressIndicatorProps["orientation"];
-  responsive?: KiraProgressIndicatorProps["responsive"];
-  clickable?: KiraProgressIndicatorProps["clickable"];
-}) {
-  return { retrying, size, variant, orientation, responsive, clickable };
-}
-
-function resolveKiraProgressIndicatorOptions2({
-  animated = false,
-  showDescription = true,
-  showLabel = true,
-  showStatus = true,
-  disabled = false,
-  readOnly = false,
-}: {
-  animated?: KiraProgressIndicatorProps["animated"];
-  showDescription?: KiraProgressIndicatorProps["showDescription"];
-  showLabel?: KiraProgressIndicatorProps["showLabel"];
-  showStatus?: KiraProgressIndicatorProps["showStatus"];
-  disabled?: KiraProgressIndicatorProps["disabled"];
-  readOnly?: KiraProgressIndicatorProps["readOnly"];
-}) {
-  return {
-    animated,
-    showDescription,
-    showLabel,
-    showStatus,
-    disabled,
-    readOnly,
-  };
-}
-
-function KiraProgressIndicatorStatusView({
-  statusRef,
-  message,
-  steps,
-  summary,
-}: {
-  statusRef: React.RefObject<HTMLParagraphElement | null>;
-  message: string;
-  steps: readonly ProgressStep[];
-  summary: {
-    finished: number;
-    failed: ProgressStep | undefined;
-    paused: ProgressStep | undefined;
-    active: ProgressStep | undefined;
-    message: string;
-  };
-}) {
-  return (
-    <p
-      ref={statusRef}
-      tabIndex={-1}
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This live status container preserves the surrounding custom layout.
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-      data-slot="kira-progress-indicator-status"
-      className="min-w-0 flex-1 wrap-anywhere rounded-md text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-    >
-      <span
-        data-slot="kira-progress-indicator-message"
-        className="block font-medium"
-      >
-        {message}
-      </span>
-      {steps.length > 0 && (
-        <span
-          data-slot="kira-progress-indicator-count"
-          className="block text-xs text-muted-foreground tabular-nums"
-        >
-          {summary.finished} of {steps.length} steps finished
-        </span>
-      )}
-    </p>
-  );
-}
-
-function resolveProgressAppearance({
-  size = "default",
-  variant = "default",
-  orientation = "horizontal",
-  responsive = true,
-  animated = false,
-}: ProgressIndicatorProps) {
-  return { size, variant, orientation, responsive, animated };
-}
-
-function resolveProgressInteraction({
-  clickable = false,
-  showDescription = false,
-  showLabel = true,
-  showStatus = false,
-  disabled = false,
-  readOnly = false,
-  emptyMessage = "No steps to show.",
-}: ProgressIndicatorProps) {
-  return {
-    clickable,
-    showDescription,
-    showLabel,
-    showStatus,
-    disabled,
-    readOnly,
-    emptyMessage,
-  };
-}
-
-function progressIndicatorPresentationProps({
-  steps,
-  currentStep: _currentStep,
-  size: _size,
-  variant: _variant,
-  orientation: _orientation,
-  responsive: _responsive,
-  clickable: _clickable,
-  animated: _animated,
-  showDescription: _showDescription,
-  showLabel: _showLabel,
-  showStatus: _showStatus,
-  disabled: _disabled,
-  readOnly: _readOnly,
-  disabledReason,
-  emptyMessage: _emptyMessage,
-  onStepClick,
-  className,
-  "aria-label": ariaLabel,
-  "aria-labelledby": labelledBy,
-  ...props
-}: ProgressIndicatorProps) {
-  return {
-    steps,
-    disabledReason,
-    onStepClick,
-    className,
-    ariaLabel,
-    labelledBy,
-    props,
-  };
-}
-
-function useProgressIndicatorModel(input: ProgressIndicatorProps) {
-  const reduced = useReducedMotion();
-  const listRef = useStepActivity(input.steps.length > 0);
-  const id = React.useId();
-
-  const options = {
-    ...resolveProgressAppearance(input),
-    ...resolveProgressInteraction(input),
-  };
-
-  const current = normalizeCurrentStep(input.currentStep, input.steps.length);
-  const horizontal = options.orientation === "horizontal";
-  const motion = options.animated && !reduced;
-
-  const interactive =
-    options.clickable && input.onStepClick != null && !options.readOnly;
-
-  return {
-    ...progressIndicatorPresentationProps(input),
-    ...options,
-    listRef,
-    id,
-    current,
-    horizontal,
-    motion,
-    interactive,
-  };
-}
-
-type ProgressIndicatorModel = ReturnType<typeof useProgressIndicatorModel>;
-
-function ProgressIndicatorView(model: ProgressIndicatorModel) {
-  const {
-    ariaLabel,
-    labelledBy,
-    orientation,
-    readOnly,
-    disabled,
-    size,
-    variant,
-    className,
-    props,
-    steps,
-    emptyMessage,
-  } = model;
-
-  return (
-    <div
-      data-slot="progress-indicator"
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This ARIA group preserves the composite layout without form semantics.
-      role="group"
-      aria-label={ariaLabel ?? (labelledBy ? undefined : "Progress")}
-      aria-labelledby={labelledBy}
-      data-orientation={orientation}
-      data-read-only={readOnly || undefined}
-      data-disabled={disabled || undefined}
-      className={cn(progressIndicatorVariants({ size, variant }), className)}
-      {...props}
-    >
-      {steps.length === 0 ? (
-        <p
-          data-slot="progress-indicator-empty"
-          className="text-sm text-muted-foreground"
-        >
-          {emptyMessage}
-        </p>
-      ) : (
-        <ProgressStepList {...model} />
-      )}
-    </div>
-  );
-}
-
-function ProgressStepList(model: ProgressIndicatorModel) {
-  const { listRef, horizontal, responsive, steps } = model;
-
-  return (
-    <ol
-      ref={listRef}
-      data-slot="progress-indicator-list"
-      className={cn(
-        "m-0 flex list-none flex-col gap-6 p-0",
-        horizontal && (responsive ? "sm:flex-row sm:gap-0" : "flex-row gap-0"),
-      )}
-    >
-      {steps.map((step, index) => (
-        <ProgressStepItem
-          key={step.value}
-          model={model}
-          step={step}
-          index={index}
-        />
-      ))}
-    </ol>
-  );
-}
-
-type ProgressStepItemProps = {
-  model: ProgressIndicatorModel;
-  step: ProgressStep;
-  index: number;
-};
-
-function ProgressStepItem({ model, step, index }: ProgressStepItemProps) {
-  const state = resolveStepState(step, index, model.current);
-  const isDisabled = model.disabled || step.disabled === true;
-  const reason = step.disabledReason ?? model.disabledReason;
-  const displayStep = reason ? { ...step, disabledReason: reason } : step;
-  const reasonId = model.id + "-reason-" + index;
-
-  const content = (
-    <ProgressStepContent
-      {...model}
-      step={displayStep}
-      index={index}
-      state={state}
-      disabled={isDisabled}
-      reasonId={reasonId}
-    />
-  );
-
-  return (
-    <li
-      data-slot="progress-step"
-      data-state={state}
-      data-disabled={isDisabled || undefined}
-      aria-current={state === "active" ? "step" : undefined}
-      className={cn("relative min-w-0", { "flex-1": model.horizontal })}
-    >
-      {index < model.steps.length - 1 && (
-        <ProgressStepConnector {...model} state={state} />
-      )}
-      <ProgressStepTarget
-        model={model}
-        step={step}
-        disabled={isDisabled}
-        reason={reason}
-        reasonId={reasonId}
-      >
-        {content}
-      </ProgressStepTarget>
-    </li>
-  );
-}
-
-function ProgressStepConnector({
-  size,
-  variant,
-  horizontal,
-  responsive,
-  motion,
-  state,
-}: Pick<
-  ProgressIndicatorModel,
-  "size" | "variant" | "horizontal" | "responsive" | "motion"
-> & { state: ProgressStepState }) {
-  return (
-    <span
-      data-slot="progress-line"
-      aria-hidden="true"
-      className={cn(
-        lineVariants({
-          size,
-          variant,
-          state: state === "completed" ? "completed" : "pending",
-        }),
-        horizontal && !responsive
-          ? "start-1/2 top-[calc(var(--progress-step-size)/2)] h-[var(--progress-line-size)] w-full -translate-y-1/2"
-          : "start-[calc((var(--progress-step-size)-var(--progress-line-size))/2)] top-[var(--progress-step-size)] -bottom-6 w-[var(--progress-line-size)]",
-        {
-          "sm:start-1/2 sm:top-[calc(var(--progress-step-size)/2)] sm:bottom-auto sm:h-[var(--progress-line-size)] sm:w-full sm:-translate-y-1/2":
-            horizontal && responsive,
-        },
-        {
-          "transition-colors duration-200 ease-out motion-reduce:transition-none":
-            motion,
-        },
-      )}
-    />
-  );
-}
-
-function ProgressStepTarget({
-  model,
-  step,
-  disabled,
-  reason,
-  reasonId,
-  children,
-}: {
-  model: ProgressIndicatorModel;
-  step: ProgressStep;
-  disabled: boolean;
-  reason: string | undefined;
-  reasonId: string;
-  children: React.ReactNode;
-}) {
-  if (!model.interactive) return children;
-
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      data-slot="progress-step-button"
-      disabled={disabled}
-      focusableWhenDisabled={disabled && Boolean(reason)}
-      aria-describedby={disabled && reason ? reasonId : undefined}
-      onClick={() => {
-        if (!disabled) model.onStepClick?.(step.value);
-      }}
-      className="relative z-10 h-auto min-h-6 w-full items-start rounded-lg p-0 whitespace-normal transition-none hover:bg-transparent focus-visible:ring-offset-2"
-    >
-      {children}
-    </Button>
-  );
-}
-
-function kiraProgressIndicatorNativeProps({
-  label: _label,
-  description: _description,
-  progress: _progress,
-  progressLabel: _progressLabel,
-  statusMessage: _statusMessage,
-  onRetry: _onRetry,
-  retryLabel: _retryLabel,
-  retrying: _retrying,
-  steps: _steps,
-  currentStep: _currentStep,
-  size: _size,
-  variant: _variant,
-  orientation: _orientation,
-  responsive: _responsive,
-  clickable: _clickable,
-  animated: _animated,
-  showDescription: _showDescription,
-  showLabel: _showLabel,
-  showStatus: _showStatus,
-  disabled: _disabled,
-  readOnly: _readOnly,
-  disabledReason: _disabledReason,
-  emptyMessage: _emptyMessage,
-  onStepClick: _onStepClick,
-  className: _className,
-  "aria-describedby": _describedBy,
-  ...props
-}: KiraProgressIndicatorProps) {
-  return props;
-}
-
-function useKiraProgressIndicatorModel(input: KiraProgressIndicatorProps) {
-  const display = useKiraProgressIndicatorOptions(input);
-  const behavior = useKiraProgressIndicatorOptions2(input);
-  const options = { ...display, ...behavior };
-  const id = React.useId();
-  const statusRef = React.useRef<HTMLParagraphElement>(null);
-  const current = normalizeCurrentStep(input.currentStep, input.steps.length);
-  const summary = milestoneSummary(input.steps, current);
-
-  const message =
-    input.statusMessage ??
-    (options.retrying && summary.failed
-      ? "Retrying: " + summary.failed.label
-      : summary.message);
-
-  return {
-    input,
-    options,
-    id,
-    statusRef,
-    summary,
-    message,
-    props: kiraProgressIndicatorNativeProps(input),
-  };
-}
-
-type KiraProgressIndicatorModel = ReturnType<
-  typeof useKiraProgressIndicatorModel
->;
-
-function KiraProgressIndicatorSteps({
-  input,
-  options,
-}: KiraProgressIndicatorModel) {
-  return (
-    <ProgressIndicator
-      size={options.size}
-      variant={options.variant}
-      orientation={options.orientation}
-      responsive={options.responsive}
-      clickable={options.clickable}
-      animated={options.animated}
-      showDescription={options.showDescription}
-      showLabel={options.showLabel}
-      showStatus={options.showStatus}
-      disabled={options.disabled}
-      readOnly={options.readOnly}
-      steps={input.steps}
-      currentStep={input.currentStep}
-      disabledReason={input.disabledReason}
-      emptyMessage={input.emptyMessage}
-      onStepClick={input.onStepClick}
-      aria-label={input.label + " steps"}
-    />
-  );
-}
-
-function KiraProgressIndicatorPhase({
-  input,
-  options,
-  summary,
-}: KiraProgressIndicatorModel) {
-  if (input.progress === undefined) return null;
-
-  return (
-    <div data-slot="kira-progress-indicator-progress" className="space-y-2">
-      <p
-        data-slot="kira-progress-indicator-progress-label"
-        className="text-xs text-muted-foreground"
-      >
-        {input.progressLabel ?? summary.active?.label ?? "Current phase"}
-      </p>
-      <Progress
-        value={input.progress}
-        size="sm"
-        variant={options.variant}
-        animated={options.animated}
-        showLabel
-        paused={Boolean(summary.paused)}
-        aria-label={
-          input.progressLabel ??
-          (summary.active?.label ?? input.label) + " progress"
-        }
-      />
-    </div>
-  );
-}
-
-function KiraProgressIndicatorRecovery({
-  input,
-  options,
-  summary,
-  statusRef,
-}: KiraProgressIndicatorModel) {
-  const failed = summary.failed;
-  const onRetry = input.onRetry;
-
-  if (!failed || !onRetry || options.readOnly) return null;
-
-  return (
-    <Button
-      type="button"
-      variant="outline"
-      size="sm"
-      data-slot="kira-progress-indicator-retry"
-      disabled={options.disabled || options.retrying}
-      aria-busy={options.retrying || undefined}
-      focusableWhenDisabled={options.retrying}
-      className="h-auto min-h-8 max-w-full shrink-0 py-2 whitespace-normal"
-      onClick={() => {
-        if (options.disabled || options.retrying) return;
-        statusRef.current?.focus();
-        onRetry(failed.value);
-      }}
-    >
-      {input.retryLabel ?? "Retry " + (failed.label.trim() || "step")}
-    </Button>
-  );
-}
-
-function KiraProgressIndicatorView(model: KiraProgressIndicatorModel) {
-  const { input, id, statusRef, message, summary, props } = model;
-
-  return (
-    <div
-      data-slot="kira-progress-indicator"
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This ARIA group preserves the composite layout without form semantics.
-      role="group"
-      {...props}
-      aria-labelledby={id + "-label"}
-      aria-describedby={
-        [
-          input["aria-describedby"],
-          input.description == null ? undefined : id + "-description",
-        ]
-          .filter(Boolean)
-          .join(" ") || undefined
-      }
-      className={cn("w-full min-w-0 space-y-5", input.className)}
-    >
-      <div data-slot="kira-progress-indicator-heading" className="space-y-1">
-        <p
-          id={id + "-label"}
-          data-slot="kira-progress-indicator-label"
-          className="wrap-anywhere text-sm font-medium"
-        >
-          {input.label}
-        </p>
-        {input.description != null && (
-          <div
-            id={id + "-description"}
-            data-slot="kira-progress-indicator-description"
-            className="wrap-anywhere text-sm text-muted-foreground"
-          >
-            {input.description}
-          </div>
-        )}
-      </div>
-      <KiraProgressIndicatorSteps {...model} />
-      <KiraProgressIndicatorPhase {...model} />
-      <div
-        data-slot="kira-progress-indicator-footer"
-        className="flex flex-wrap items-center gap-3"
-      >
-        <KiraProgressIndicatorStatusView
-          statusRef={statusRef}
-          message={message}
-          steps={input.steps}
-          summary={summary}
-        />
-        <KiraProgressIndicatorRecovery {...model} />
-      </div>
-    </div>
-  );
-}
-
-function useKiraProgressIndicatorOptions({
-  retrying: retryingInput,
-  size: sizeInput,
-  variant: variantInput,
-  orientation: orientationInput,
-  responsive: responsiveInput,
-  clickable: clickableInput,
-}: Parameters<typeof resolveKiraProgressIndicatorOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraProgressIndicatorOptions({
-        retrying: retryingInput,
-        size: sizeInput,
-        variant: variantInput,
-        orientation: orientationInput,
-        responsive: responsiveInput,
-        clickable: clickableInput,
-      }),
-    [
-      retryingInput,
-      sizeInput,
-      variantInput,
-      orientationInput,
-      responsiveInput,
-      clickableInput,
-    ],
-  );
-}
-
-function useKiraProgressIndicatorOptions2({
-  animated: animatedInput,
-  showDescription: showDescriptionInput,
-  showLabel: showLabelInput,
-  showStatus: showStatusInput,
-  disabled: disabledInput,
-  readOnly: readOnlyInput,
-}: Parameters<typeof resolveKiraProgressIndicatorOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraProgressIndicatorOptions2({
-        animated: animatedInput,
-        showDescription: showDescriptionInput,
-        showLabel: showLabelInput,
-        showStatus: showStatusInput,
-        disabled: disabledInput,
-        readOnly: readOnlyInput,
-      }),
-    [
-      animatedInput,
-      showDescriptionInput,
-      showLabelInput,
-      showStatusInput,
-      disabledInput,
-      readOnlyInput,
-    ],
-  );
-}
-
-function progressIndicatorUseEffect(
-  ref: React.RefObject<HTMLOListElement | null>,
-) {
-  const element = ref.current;
-
-  if (!element) return;
-
-  let intersecting = false;
-
-  const update = () => {
-    element.style.setProperty(
-      "--progress-step-play-state",
-      intersecting && document.visibilityState !== "hidden"
-        ? "running"
-        : "paused",
-    );
-  };
-
-  const rect = element.getBoundingClientRect();
-  intersecting =
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.bottom > 0 &&
-    rect.top < window.innerHeight;
-  update();
-
-  const observer = new IntersectionObserver(([entry]) => {
-    intersecting = entry.isIntersecting;
-    update();
-  });
-
-  observer.observe(element);
-  document.addEventListener("visibilitychange", update);
-
-  return () => {
-    observer.disconnect();
-    document.removeEventListener("visibilitychange", update);
-  };
-}
