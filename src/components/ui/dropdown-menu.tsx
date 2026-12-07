@@ -21,10 +21,7 @@ import {
   IconX,
   IconSearch,
 } from "@tabler/icons-react";
-import {
-  isFunctionProp,
-  resolveComponentDefaults,
-} from "@/lib/component-utils";
+import { isFunctionProp } from "@/lib/component-utils";
 
 /*                                  Helpers                                   */
 
@@ -343,11 +340,8 @@ export function createDropdownMenuHandle<Payload = unknown>() {
   return Menu.createHandle<Payload>();
 }
 
-function DropdownMenu<Payload = unknown>({
-  children,
-  ...props
-}: DropdownMenuProps<Payload>) {
-  return <Menu.Root {...props}>{children}</Menu.Root>;
+function DropdownMenu<Payload = unknown>(props: DropdownMenuProps<Payload>) {
+  return <Menu.Root {...props} />;
 }
 
 function DropdownMenuPortal(props: DropdownMenuPortalProps) {
@@ -386,21 +380,19 @@ function DropdownMenuBackdrop({
   );
 }
 
-function DropdownMenuContent(input: DropdownMenuContentProps) {
-  const {
-    className,
-    style,
-    side,
-    align,
-    sideOffset,
-    alignOffset,
-    keepMounted,
-    showBackdrop,
-    portalProps,
-    positionerProps,
-    ...props
-  } = resolveComponentDefaults(input, DROPDOWN_MENU_CONTENT_DEFAULTS_1);
-
+function DropdownMenuContent({
+  className,
+  style,
+  side = "bottom",
+  align = "start",
+  sideOffset = 4,
+  alignOffset = 0,
+  keepMounted = false,
+  showBackdrop = false,
+  portalProps,
+  positionerProps,
+  ...props
+}: DropdownMenuContentProps) {
   const {
     className: positionerClassName,
     collisionPadding = 8,
@@ -445,7 +437,7 @@ function DropdownMenuArrow({ className, ...props }: DropdownMenuArrowProps) {
   );
 }
 
-function DropdownMenuGroup({ ...props }: DropdownMenuGroupProps) {
+function DropdownMenuGroup(props: DropdownMenuGroupProps) {
   return <Menu.Group data-slot="dropdown-menu-group" {...props} />;
 }
 
@@ -555,15 +547,7 @@ function DropdownMenuLinkItem({
       className={cn(dropdownMenuItemVariants({ variant, inset }), className)}
       {...props}
     >
-      {icon && (
-        <span
-          data-slot="dropdown-menu-item-icon"
-          className="flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      )}
+      {icon && menuItemIcon(undefined, icon)}
       {menuItemLabel(children)}
       {shortcut && (
         <DropdownMenuShortcut aria-hidden="true">
@@ -574,7 +558,7 @@ function DropdownMenuLinkItem({
   );
 }
 
-function DropdownMenuSub({ ...props }: DropdownMenuSubProps) {
+function DropdownMenuSub(props: DropdownMenuSubProps) {
   return <Menu.SubmenuRoot {...props} />;
 }
 
@@ -593,11 +577,11 @@ function DropdownMenuSubTrigger({
     <Menu.SubmenuTrigger
       data-slot="dropdown-menu-sub-trigger"
       data-inset={inset || undefined}
-      aria-describedby={
-        disabledReason
-          ? [describedBy, reasonId].filter(Boolean).join(" ")
-          : describedBy
-      }
+      aria-describedby={describedWithReason(
+        describedBy,
+        reasonId,
+        disabledReason,
+      )}
       className={cn(
         dropdownMenuItemVariants({ inset }),
         !disabledReason && "data-disabled:pointer-events-none",
@@ -605,15 +589,7 @@ function DropdownMenuSubTrigger({
       )}
       {...props}
     >
-      {icon && (
-        <span
-          data-slot="dropdown-menu-item-icon"
-          className="flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      )}
+      {icon && menuItemIcon(undefined, icon)}
       {menuItemLabel(children, reasonId, disabledReason)}
       <IconChevronRight
         data-slot="dropdown-menu-sub-trigger-chevron"
@@ -624,19 +600,17 @@ function DropdownMenuSubTrigger({
   );
 }
 
-function DropdownMenuSubContent(input: DropdownMenuSubContentProps) {
-  const {
-    className,
-    style,
-    align,
-    sideOffset,
-    alignOffset,
-    keepMounted,
-    portalProps,
-    positionerProps,
-    ...props
-  } = resolveComponentDefaults(input, DROPDOWN_MENU_SUB_CONTENT_DEFAULTS_2);
-
+function DropdownMenuSubContent({
+  className,
+  style,
+  align = "start",
+  sideOffset = 4,
+  alignOffset = 0,
+  keepMounted = false,
+  portalProps,
+  positionerProps,
+  ...props
+}: DropdownMenuSubContentProps) {
   const {
     className: positionerClassName,
     collisionPadding = 8,
@@ -684,11 +658,11 @@ function DropdownMenuCheckboxItem({
     <Menu.CheckboxItem
       data-slot="dropdown-menu-checkbox-item"
       data-inset={inset || undefined}
-      aria-describedby={
-        disabledReason
-          ? [describedBy, reasonId].filter(Boolean).join(" ")
-          : describedBy
-      }
+      aria-describedby={describedWithReason(
+        describedBy,
+        reasonId,
+        disabledReason,
+      )}
       disabled={disabled}
       closeOnClick={closeOnClick}
       className={cn(
@@ -707,21 +681,13 @@ function DropdownMenuCheckboxItem({
           {iconChecked || <IconCheck className="size-4" />}
         </Menu.CheckboxItemIndicator>
       </span>
-      {icon && (
-        <span
-          data-slot="dropdown-menu-item-icon"
-          className="flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      )}
+      {icon && menuItemIcon(undefined, icon)}
       {menuItemLabel(children, reasonId, disabledReason)}
     </Menu.CheckboxItem>
   );
 }
 
-function DropdownMenuRadioGroup({ ...props }: DropdownMenuRadioGroupProps) {
+function DropdownMenuRadioGroup(props: DropdownMenuRadioGroupProps) {
   return <Menu.RadioGroup data-slot="dropdown-menu-radio-group" {...props} />;
 }
 
@@ -742,11 +708,11 @@ function DropdownMenuRadioItem({
     <Menu.RadioItem
       data-slot="dropdown-menu-radio-item"
       data-inset={inset || undefined}
-      aria-describedby={
-        disabledReason
-          ? [describedBy, reasonId].filter(Boolean).join(" ")
-          : describedBy
-      }
+      aria-describedby={describedWithReason(
+        describedBy,
+        reasonId,
+        disabledReason,
+      )}
       disabled={disabled}
       closeOnClick={closeOnClick}
       className={cn(
@@ -765,15 +731,7 @@ function DropdownMenuRadioItem({
           <IconCheck className="size-4" />
         </Menu.RadioItemIndicator>
       </span>
-      {icon && (
-        <span
-          data-slot="dropdown-menu-item-icon"
-          className="flex h-4 w-4 shrink-0 items-center justify-center [&>svg]:h-full [&>svg]:w-full"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      )}
+      {icon && menuItemIcon(undefined, icon)}
       {menuItemLabel(children, reasonId, disabledReason)}
     </Menu.RadioItem>
   );
@@ -1071,7 +1029,86 @@ function kiraItemNode(
 export function KiraDropdownMenu<Payload = unknown>(
   props: KiraDropdownMenuProps<Payload>,
 ): React.JSX.Element {
-  return <KiraDropdownMenuSession<Payload> {...props} />;
+  // Base UI detached menu handles are intentionally mutable; preserve the session's manual identity memo.
+  "use no memo";
+
+  const {
+    rootProps,
+    triggerProps,
+    contentProps,
+    searchable = false,
+    searchLabel = kiraSearchLabelDefault,
+    emptyMessage = kiraEmptyMessageDefault,
+    onActionError,
+  } = props;
+
+  const { handle, detachedItems, staticItems, childrenProp, triggerProp } =
+    resolveKiraMode(props);
+
+  if (handle && !detachedItems) {
+    throw new Error("KiraDropdownMenu: handle mode requires items(payload).");
+  }
+
+  const statusId = React.useId();
+
+  const { open, announcement, actionsRef, action, handleOpenChange } =
+    useKiraDropdownSession({ rootProps, handle, onActionError });
+
+  const menu = (
+    <DropdownMenu<Payload>
+      {...rootProps}
+      handle={handle}
+      open={open}
+      actionsRef={actionsRef}
+      onOpenChange={handleOpenChange}
+    >
+      {({ payload }) => (
+        <>
+          {triggerProp && (
+            <DropdownMenuTrigger {...triggerProps} render={triggerProp} />
+          )}
+          <DropdownMenuContent
+            {...contentProps}
+            aria-describedby={[contentProps?.["aria-describedby"], statusId]
+              .filter(Boolean)
+              .join(" ")}
+          >
+            <KiraPopupBody<Payload>
+              payload={payload}
+              action={action}
+              staticItems={staticItems}
+              detachedItems={detachedItems}
+              childrenProp={childrenProp}
+              searchable={searchable}
+              searchLabel={searchLabel}
+              emptyMessage={emptyMessage}
+            />
+          </DropdownMenuContent>
+        </>
+      )}
+    </DropdownMenu>
+  );
+
+  return (
+    <>
+      {/* One polite status per root, OUTSIDE the Portal: survives closing. */}
+      <output
+        id={statusId}
+        aria-live="polite"
+        className="sr-only"
+        data-slot="kira-dropdown-menu-status"
+      >
+        {action.message || announcement}
+      </output>
+      {searchable ? (
+        <DropdownMenuFilterProvider autoHighlight>
+          {menu}
+        </DropdownMenuFilterProvider>
+      ) : (
+        menu
+      )}
+    </>
+  );
 }
 
 /**
@@ -1152,32 +1189,22 @@ function KiraPopupBody<Payload = unknown>({
   emptyMessage: React.ReactNode;
 }) {
   const body = React.useMemo(() => {
-    if (detachedItems) {
-      if (payload === undefined) return emptyMenuState(kiraNoItem);
-
-      const data = detachedItems(payload);
-      assertTreeIds(data);
-
-      if (data.length === 0) {
-        return emptyMenuState(kiraNoActions);
-      }
-
-      return data.map((item) => kiraItemNode(item, action, emptyMessage));
+    if (detachedItems && payload === undefined) {
+      return emptyMenuState(kiraNoItem);
     }
 
-    if (staticItems) {
-      if (staticItems.length === 0) {
-        return emptyMenuState(kiraNoActions);
-      }
+    const items =
+      detachedItems && payload !== undefined
+        ? detachedItems(payload)
+        : staticItems;
 
-      assertTreeIds(staticItems);
+    if (!items) return childrenProp;
 
-      return staticItems.map((item) =>
-        kiraItemNode(item, action, emptyMessage),
-      );
-    }
+    if (items.length === 0) return emptyMenuState(kiraNoActions);
 
-    return childrenProp;
+    assertTreeIds(items);
+
+    return items.map((item) => kiraItemNode(item, action, emptyMessage));
   }, [detachedItems, staticItems, childrenProp, payload, action, emptyMessage]);
 
   if (!searchable) return <>{body}</>;
@@ -1204,21 +1231,6 @@ function emptyMenuState(message: string) {
   );
 }
 
-/**
- * Colocated trigger via `render`. Detached mode uses the external triggers
- * registered with its handle; never add an empty extra trigger.
- */
-function sessionTrigger<Payload>(
-  triggerProp: React.ReactElement | undefined,
-  triggerProps: DropdownMenuTriggerProps<Payload>,
-) {
-  if (triggerProp) {
-    return <DropdownMenuTrigger {...triggerProps} render={triggerProp} />;
-  }
-
-  return null;
-}
-
 const kiraSearchLabelDefault = "Filter actions";
 const kiraEmptyMessageDefault = "No matching actions.";
 
@@ -1226,30 +1238,17 @@ const kiraEmptyMessageDefault = "No matching actions.";
  * Opening-generation session for detached/data menus: bumps a generation on
  * every accepted closed→open so useMenuAction invalidates stale operations.
  */
-function KiraDropdownMenuSession<Payload = unknown>(
-  props: KiraDropdownMenuProps<Payload>,
-): React.JSX.Element {
+function useKiraDropdownSession<Payload = unknown>({
+  rootProps,
+  handle,
+  onActionError,
+}: {
+  rootProps: KiraDropdownMenuProps<Payload>["rootProps"];
+  handle: Menu.Handle<Payload> | undefined;
+  onActionError: KiraDropdownMenuProps<Payload>["onActionError"];
+}) {
   // Base UI detached menu handles are intentionally mutable; preserve the session's manual identity memo.
   "use no memo";
-
-  const sessionProps = resolveKiraDropdownSessionProps(props);
-
-  const {
-    rootProps,
-    triggerProps,
-    contentProps,
-    searchable,
-    searchLabel,
-    emptyMessage,
-    onActionError,
-    handle,
-    detachedItems,
-    staticItems,
-    childrenProp,
-    triggerProp,
-  } = sessionProps;
-
-  const statusId = React.useId();
 
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(
     rootProps?.defaultOpen ?? false,
@@ -1268,93 +1267,7 @@ function KiraDropdownMenuSession<Payload = unknown>(
     [open, generation, handle],
   );
 
-  const action = useKiraDropdownSessionAction(
-    sessionKey,
-    onActionError,
-    setAnnouncement,
-    actionsRef,
-  );
-
-  const handleOpenChange = createKiraDropdownOpenChangeHandler({
-    rootProps,
-    setUncontrolledOpen,
-    setGeneration,
-    setAnnouncement,
-    resetAction: action.reset,
-  });
-
-  const popup = (payload: Payload | undefined) =>
-    renderPopupSectionPart1({
-      contentProps,
-      statusId,
-      payload,
-      action,
-      staticItems,
-      detachedItems,
-      childrenProp,
-      searchable,
-      searchLabel,
-      emptyMessage,
-    });
-
-  const triggerEl = sessionTrigger(triggerProp, triggerProps ?? {});
-
-  const menu = (
-    <RenderKiraDropdownMenuSessionSectionPart2
-      {...{
-        rootProps,
-        handle,
-        open,
-        actionsRef,
-        handleOpenChange,
-        triggerEl,
-        popup,
-      }}
-    />
-  );
-
-  return renderKiraDropdownMenuSessionSectionPart3({
-    statusId,
-    action,
-    announcement,
-    searchable,
-    menu,
-  });
-}
-
-function createKiraDropdownOpenChangeHandler<Payload>({
-  rootProps,
-  setUncontrolledOpen,
-  setGeneration,
-  setAnnouncement,
-  resetAction,
-}: {
-  rootProps: KiraDropdownMenuProps<Payload>["rootProps"];
-  setUncontrolledOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  setGeneration: React.Dispatch<React.SetStateAction<number>>;
-  setAnnouncement: React.Dispatch<React.SetStateAction<string>>;
-  resetAction: () => void;
-}) {
-  return (nextOpen: boolean, details: Menu.Root.ChangeEventDetails) => {
-    rootProps?.onOpenChange?.(nextOpen, details);
-
-    if (details.isCanceled) return;
-    setUncontrolledOpen(nextOpen);
-
-    if (!nextOpen) return;
-    setGeneration((value) => value + 1);
-    setAnnouncement("");
-    resetAction();
-  };
-}
-
-function useKiraDropdownSessionAction<Payload>(
-  sessionKey: object,
-  onActionError: KiraDropdownMenuProps<Payload>["onActionError"],
-  setAnnouncement: React.Dispatch<React.SetStateAction<string>>,
-  actionsRef: React.RefObject<Menu.Root.Actions | null>,
-) {
-  return useMenuAction({
+  const action = useMenuAction({
     sessionKey,
     onError: onActionError,
     onSuccess: (item) => {
@@ -1363,24 +1276,23 @@ function useKiraDropdownSessionAction<Payload>(
       if (item.closeOnSuccess !== false) actionsRef.current?.close();
     },
   });
-}
 
-function resolveKiraDropdownSessionProps<Payload>(
-  props: KiraDropdownMenuProps<Payload>,
-) {
-  const defaults = resolveComponentDefaults(props, {
-    searchable: false,
-    searchLabel: kiraSearchLabelDefault,
-    emptyMessage: kiraEmptyMessageDefault,
-  });
+  const handleOpenChange = (
+    nextOpen: boolean,
+    details: Menu.Root.ChangeEventDetails,
+  ) => {
+    rootProps?.onOpenChange?.(nextOpen, details);
 
-  const mode = resolveKiraMode(props);
+    if (details.isCanceled) return;
+    setUncontrolledOpen(nextOpen);
 
-  if (mode.handle && !mode.detachedItems) {
-    throw new Error("KiraDropdownMenu: handle mode requires items(payload).");
-  }
+    if (!nextOpen) return;
+    setGeneration((value) => value + 1);
+    setAnnouncement("");
+    action.reset();
+  };
 
-  return { ...defaults, ...mode };
+  return { open, announcement, actionsRef, action, handleOpenChange };
 }
 
 /*                        Filtering parts (Base UI 1.9)                       */
@@ -1562,144 +1474,3 @@ export type {
   MenuItemData,
   MenuActionState,
 } from "@/hooks/use-menu-action";
-
-type renderPopupSectionPart1Args<Payload = unknown> = {
-  contentProps: Omit<DropdownMenuContentProps, "children"> | undefined;
-  statusId: string;
-  payload: Payload | undefined;
-  action: ReturnType<typeof useMenuAction>;
-  staticItems: ReturnType<typeof resolveKiraMode>["staticItems"];
-  detachedItems: ((payload: Payload) => readonly MenuItemData[]) | undefined;
-  childrenProp: ReturnType<typeof resolveKiraMode>["childrenProp"];
-  searchable: boolean;
-  searchLabel: string;
-  emptyMessage: React.ReactNode;
-};
-
-function renderPopupSectionPart1<Payload = unknown>({
-  contentProps,
-  statusId,
-  payload,
-  action,
-  staticItems,
-  detachedItems,
-  childrenProp,
-  searchable,
-  searchLabel,
-  emptyMessage,
-}: renderPopupSectionPart1Args<Payload>) {
-  return (
-    <DropdownMenuContent
-      {...contentProps}
-      aria-describedby={[contentProps?.["aria-describedby"], statusId]
-        .filter(Boolean)
-        .join(" ")}
-    >
-      <KiraPopupBody<Payload>
-        payload={payload}
-        action={action}
-        staticItems={staticItems}
-        detachedItems={detachedItems}
-        childrenProp={childrenProp}
-        searchable={searchable}
-        searchLabel={searchLabel}
-        emptyMessage={emptyMessage}
-      />
-    </DropdownMenuContent>
-  );
-}
-
-type renderKiraDropdownMenuSessionSectionPart2Args<Payload = unknown> = {
-  rootProps: Omit<Menu.Root.Props<Payload>, "children" | "handle"> | undefined;
-  handle: Menu.Handle<Payload> | undefined;
-  open: boolean;
-  actionsRef: React.RefObject<Menu.Root.Actions | null>;
-  handleOpenChange: (
-    nextOpen: boolean,
-    details: Menu.Root.ChangeEventDetails,
-  ) => void;
-  triggerEl: ReturnType<typeof sessionTrigger>;
-  popup: (payload: Payload | undefined) => React.JSX.Element;
-};
-
-function RenderKiraDropdownMenuSessionSectionPart2<Payload = unknown>({
-  rootProps,
-  handle,
-  open,
-  actionsRef,
-  handleOpenChange,
-  triggerEl,
-  popup,
-}: renderKiraDropdownMenuSessionSectionPart2Args<Payload>) {
-  return (
-    <DropdownMenu<Payload>
-      {...rootProps}
-      handle={handle}
-      open={open}
-      actionsRef={actionsRef}
-      onOpenChange={handleOpenChange}
-    >
-      {({ payload }) => (
-        <>
-          {triggerEl}
-          {popup(payload)}
-        </>
-      )}
-    </DropdownMenu>
-  );
-}
-
-type renderKiraDropdownMenuSessionSectionPart3Args = {
-  statusId: string;
-  action: ReturnType<typeof useMenuAction>;
-  announcement: string;
-  searchable: boolean;
-  menu: ReturnType<typeof RenderKiraDropdownMenuSessionSectionPart2>;
-};
-
-function renderKiraDropdownMenuSessionSectionPart3({
-  statusId,
-  action,
-  announcement,
-  searchable,
-  menu,
-}: renderKiraDropdownMenuSessionSectionPart3Args) {
-  return (
-    <>
-      {/* One polite status per root, OUTSIDE the Portal: survives closing. */}
-      <output
-        id={statusId}
-        aria-live="polite"
-        className="sr-only"
-        data-slot="kira-dropdown-menu-status"
-      >
-        {action.message || announcement}
-      </output>
-      {searchable ? (
-        <DropdownMenuFilterProvider autoHighlight>
-          {menu}
-        </DropdownMenuFilterProvider>
-      ) : (
-        menu
-      )}
-    </>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const DROPDOWN_MENU_CONTENT_DEFAULTS_1 = {
-  side: "bottom",
-  align: "start",
-  sideOffset: 4,
-  alignOffset: 0,
-  keepMounted: false,
-  showBackdrop: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const DROPDOWN_MENU_SUB_CONTENT_DEFAULTS_2 = {
-  align: "start",
-  sideOffset: 4,
-  alignOffset: 0,
-  keepMounted: false,
-} as const;
