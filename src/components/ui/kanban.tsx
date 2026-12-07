@@ -1386,7 +1386,7 @@ function KanbanColumnHeader({
       </CollapsiblePrimitive.Trigger>
       <h3
         data-slot="kanban-column-title"
-        className="min-w-0 flex-1 self-center break-words text-sm font-semibold"
+        className="min-w-0 flex-1 self-center wrap-break-word text-sm font-semibold"
       >
         {title || "Untitled column"}
       </h3>
@@ -1547,7 +1547,7 @@ function KanbanCardLabels({ card }: { card: KanbanCardData }) {
           <span
             data-slot="kanban-card-tag"
             key={key}
-            className="max-w-full rounded-md border px-1.5 py-0.5 text-muted-foreground [overflow-wrap:anywhere]"
+            className="max-w-full rounded-md border px-1.5 py-0.5 text-muted-foreground wrap-anywhere"
           >
             {tag}
           </span>
@@ -1567,7 +1567,7 @@ function KanbanCardMetadata({ card }: { card: KanbanCardData }) {
       {card.dueDate && (
         <span
           data-slot="kanban-card-due"
-          className="inline-flex min-w-0 items-center gap-1 [overflow-wrap:anywhere]"
+          className="inline-flex min-w-0 items-center gap-1 wrap-anywhere"
         >
           {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
           <IconCalendarDue aria-hidden="true" className="size-3.5 shrink-0" />
@@ -1636,9 +1636,7 @@ function KanbanCardFooter({
             <AvatarImage src={card.assignee.avatar} alt="" />
             <AvatarFallback>{card.assignee.name.charAt(0)}</AvatarFallback>
           </Avatar>
-          <span className="min-w-0 [overflow-wrap:anywhere]">
-            {card.assignee.name}
-          </span>
+          <span className="min-w-0 wrap-anywhere">{card.assignee.name}</span>
         </span>
       )}
       {moveAction}
@@ -1666,7 +1664,7 @@ function KanbanCardContent({
       >
         <div
           data-slot="kanban-card-content"
-          className="min-w-0 flex-1 [overflow-wrap:anywhere]"
+          className="min-w-0 flex-1 wrap-anywhere"
         >
           {children ?? (
             <>
@@ -1704,7 +1702,7 @@ function KanbanCardContent({
         // kira-kit-ignore spacing-scale: compact card-metadata tier keeps optical metrics
         <p
           data-slot="kanban-card-blocked"
-          className="mt-3 rounded-md bg-destructive/10 px-2.5 py-2 text-xs leading-5 text-destructive [overflow-wrap:anywhere]"
+          className="mt-3 rounded-md bg-destructive/10 px-2.5 py-2 text-xs leading-5 text-destructive wrap-anywhere"
         >
           <strong>Blocked: </strong>
           {card.blockedReason}

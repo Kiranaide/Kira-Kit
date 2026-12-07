@@ -1118,7 +1118,7 @@ function renderCodeBlockHeader(state: CodeBlockState) {
             <TabsTrigger
               data-slot="code-block-formatted-tab"
               value="formatted"
-              className="min-h-11 px-2.5 py-1 text-xs data-[active]:bg-muted data-[active]:font-medium data-[active]:shadow-none transition-[color,background-color] duration-150 sm:min-h-8"
+              className="min-h-11 px-2.5 py-1 text-xs data-active:bg-muted data-active:font-medium data-active:shadow-none transition-[color,background-color] duration-150 sm:min-h-8"
             >
               Formatted
             </TabsTrigger>
@@ -1126,7 +1126,7 @@ function renderCodeBlockHeader(state: CodeBlockState) {
             <TabsTrigger
               data-slot="code-block-source-tab"
               value="source"
-              className="min-h-11 px-2.5 py-1 text-xs data-[active]:bg-muted data-[active]:font-medium data-[active]:shadow-none transition-[color,background-color] duration-150 sm:min-h-8"
+              className="min-h-11 px-2.5 py-1 text-xs data-active:bg-muted data-active:font-medium data-active:shadow-none transition-[color,background-color] duration-150 sm:min-h-8"
             >
               Source
             </TabsTrigger>
@@ -1268,13 +1268,13 @@ function renderCodeBlockChildren(
       >
         <TabsTrigger
           value="preview"
-          className="min-h-11 py-2 data-[active]:border-foreground data-[active]:text-foreground data-[active]:font-medium transition-[color,border-color] duration-150 sm:min-h-10"
+          className="min-h-11 py-2 data-active:border-foreground data-active:text-foreground data-active:font-medium transition-[color,border-color] duration-150 sm:min-h-10"
         >
           Preview
         </TabsTrigger>
         <TabsTrigger
           value="code"
-          className="min-h-11 py-2 data-[active]:border-foreground data-[active]:text-foreground data-[active]:font-medium transition-[color,border-color] duration-150 sm:min-h-10"
+          className="min-h-11 py-2 data-active:border-foreground data-active:text-foreground data-active:font-medium transition-[color,border-color] duration-150 sm:min-h-10"
         >
           Code
         </TabsTrigger>

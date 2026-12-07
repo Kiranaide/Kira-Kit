@@ -17,8 +17,6 @@ import {
 import { IconChevronDown, IconMenu2 } from "@tabler/icons-react";
 import { isFunctionProp } from "@/lib/component-utils";
 
-/*                                  Variants                                  */
-
 /**
  * Trigger and link row styling. Active page is marked with weight +
  * underline (never colour alone, §9).
@@ -72,8 +70,6 @@ export const navigationMenuContentVariants = cva(
     defaultVariants: { megaMenu: false },
   },
 );
-
-/*                                    Types                                   */
 
 type NavigationMenuProps<Value = string> = Omit<
   NavigationMenuPrimitive.Root.Props<Value>,
@@ -148,8 +144,6 @@ type NavigationMenuBackdropProps = Omit<
   NavigationMenuPrimitive.Backdrop.Props,
   "className"
 > & { className?: string };
-
-/*                                Components                                  */
 
 /**
  * Website disclosure navigation built on the Base UI primitive (50ms

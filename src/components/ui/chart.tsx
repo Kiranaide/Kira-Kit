@@ -9051,7 +9051,7 @@ function TableBodyRows({
                 aria-pressed={isSelected}
                 onClick={() => onSelectPoint(point.x)}
                 className={cn(
-                  "inline-flex min-h-7 w-full items-center rounded px-2 text-left font-medium outline-none transition-colors hover:text-primary focus-visible:ring-ring focus-visible:ring-[2px]",
+                  "inline-flex min-h-7 w-full items-center rounded px-2 text-left font-medium outline-none transition-colors hover:text-primary focus-visible:ring-ring focus-visible:ring-2",
                   isSelected ? "text-primary" : "text-foreground",
                 )}
               >

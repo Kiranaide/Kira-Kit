@@ -3022,7 +3022,7 @@ function DataTableBulkActionsBar({
       className={cn(
         "flex max-w-full flex-wrap items-center gap-3 rounded-lg border border-border bg-muted/50 px-3 py-2",
         sticky
-          ? "pointer-events-auto rounded-xl border-border/80 bg-popover/95 text-popover-foreground shadow-[var(--shadow-modal,var(--shadow-xl))] ring-1 ring-foreground/5 backdrop-blur-md"
+          ? "pointer-events-auto rounded-xl border-border/80 bg-popover/95 text-popover-foreground shadow-(--shadow-modal,var(--shadow-xl)) ring-1 ring-foreground/5 backdrop-blur-md"
           : "motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-top-1 motion-safe:duration-200 motion-safe:ease-[cubic-bezier(0.22,1,0.36,1)]",
         className,
       )}
@@ -5364,7 +5364,7 @@ function DataTableCardItem<TData extends RowData>({
       style={stagger ? { animationDelay: `${index * 35}ms` } : undefined}
       onClick={handleClick}
       className={cn(
-        "rounded-xl border border-border bg-card p-4 shadow-[var(--shadow-card,0_0_transparent)]",
+        "rounded-xl border border-border bg-card p-4 shadow-(--shadow-card,0_0_transparent)",
         "motion-safe:transition-[transform,border-color,box-shadow] motion-reduce:transition-none",
         "[@media(hover:hover)]:hover:-translate-y-0.5 [@media(hover:hover)]:hover:border-primary/40",
         stagger && "motion-safe:animate-fade-in",

@@ -432,7 +432,7 @@ function KiraEmptyDisabledReasonView({
         onClick={() => {
           void run(action, kind);
         }}
-        className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
+        className="max-w-full whitespace-normal wrap-anywhere"
       >
         {isPending && <Spinner size="sm" aria-hidden="true" />}
         {isPending ? (action.pendingLabel ?? "Working…") : action.label}
@@ -440,7 +440,7 @@ function KiraEmptyDisabledReasonView({
       {action.disabledReason && (
         <span
           data-slot="kira-empty-disabled-reason"
-          className="text-xs leading-5 text-muted-foreground [overflow-wrap:anywhere]"
+          className="text-xs leading-5 text-muted-foreground wrap-anywhere"
         >
           {action.disabledReason}
         </span>
@@ -494,7 +494,7 @@ function KiraEmptyStatusView({
         role="status"
         aria-live="polite"
         className={cn(
-          "min-h-6 max-w-sm text-sm [overflow-wrap:anywhere]",
+          "min-h-6 max-w-sm text-sm wrap-anywhere",
           current.status === "error"
             ? "text-destructive"
             : "text-muted-foreground",

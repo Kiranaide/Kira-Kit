@@ -457,7 +457,7 @@ function CommandDialog(input: CommandDialogProps) {
               reducedMotion &&
                 "transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100",
               showCloseButton &&
-                "[&:not(:has([data-slot=command-breadcrumb]))]:**:data-[slot=command-input-wrapper]:pe-12 [&:has([data-slot=command-breadcrumb])]:**:data-[slot=command-breadcrumb]:pe-12",
+                "[&:not(:has([data-slot=command-breadcrumb]))]:**:data-[slot=command-input-wrapper]:pe-12 has-data-[slot=command-breadcrumb]:**:data-[slot=command-breadcrumb]:pe-12",
               className,
               popupClassName,
             )}

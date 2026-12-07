@@ -1175,7 +1175,7 @@ function PaginationSizeSelector({
         className={cn(
           "w-fit max-w-full motion-reduce:transition-none pointer-coarse:min-h-11",
           "**:data-[slot=select-field-input]:w-[5ch] **:data-[slot=select-field-input]:flex-none **:data-[slot=select-field-input]:tabular-nums",
-          "supports-[field-sizing:content]:**:data-[slot=select-field-input]:w-auto supports-[field-sizing:content]:**:data-[slot=select-field-input]:min-w-[3ch] supports-[field-sizing:content]:[&_[data-slot=select-field-input]]:field-sizing-content",
+          "supports-[field-sizing:content]:**:data-[slot=select-field-input]:w-auto supports-[field-sizing:content]:**:data-[slot=select-field-input]:min-w-[3ch] supports-[field-sizing:content]:**:data-[slot=select-field-input]:field-sizing-content",
           "**:data-[slot=select-field-clear]:hidden",
         )}
         onChange={(value) => {

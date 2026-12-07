@@ -832,10 +832,10 @@ function ChangeRowList({ changes }: { changes: readonly Change[] }) {
             key={`${change.type}-${change.title}`}
             className="flex flex-col gap-1.5 py-3.5 sm:flex-row sm:items-start sm:gap-3"
           >
-            <div className="flex shrink-0 sm:w-[100px]">
+            <div className="flex shrink-0 sm:w-25">
               <span
                 className={cn(
-                  "inline-flex h-[23px] items-center rounded-[4px] px-2 text-xs font-semibold leading-[1.42]",
+                  "inline-flex h-5.75 items-center rounded-lg px-2 text-xs font-semibold leading-[1.42]",
                   badge.className,
                 )}
               >
@@ -947,7 +947,7 @@ function EarlierReleaseRow({
       className="scroll-mt-20"
     >
       <CollapsiblePrimitive.Trigger className="docs-focus-ring flex min-h-11 w-full items-center gap-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-muted/30">
-        <span className="w-[87px] shrink-0 font-mono text-[13px] font-semibold leading-[1.42] docs-accent sm:w-[110px]">
+        <span className="w-21.75 shrink-0 font-mono text-[13px] font-semibold leading-[1.42] docs-accent sm:w-27.5">
           {release.version}
         </span>
         <span className="min-w-0 flex-1 text-[13px] leading-[1.53] text-muted-foreground">
@@ -961,7 +961,7 @@ function EarlierReleaseRow({
         <IconChevronDown
           aria-hidden="true"
           className={cn(
-            "size-[15px] shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+            "size-3.75 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
             open && "rotate-180",
           )}
         />
@@ -1029,7 +1029,7 @@ function HowWeVersionSection() {
         className="docs-focus-ring inline-flex min-h-11 w-fit items-center gap-1.5 rounded-[6px] text-sm font-semibold leading-[1.42] docs-accent underline-offset-4 hover:underline"
       >
         <span>Browse full commit history on GitHub</span>
-        <IconArrowUpRight aria-hidden="true" className="size-[15px]" />
+        <IconArrowUpRight aria-hidden="true" className="size-3.75" />
       </a>
     </DocSection>
   );
