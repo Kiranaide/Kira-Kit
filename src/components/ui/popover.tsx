@@ -5,6 +5,8 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "cn";
 import { Button } from "@/components/ui/button";
 
+type WithClassName<T> = Omit<T, "className"> & { className?: string };
+
 type PopoverProps<Payload = unknown> = PopoverPrimitive.Root.Props<Payload>;
 
 type PopoverTriggerProps<Payload = unknown> =
@@ -15,27 +17,16 @@ type PopoverPayloadTriggerProps<Payload = unknown> =
 
 type PopoverPortalProps = PopoverPrimitive.Portal.Props;
 
-type PopoverPositionerProps = Omit<
-  PopoverPrimitive.Positioner.Props,
-  "className"
-> & { className?: string };
+type PopoverPositionerProps = WithClassName<PopoverPrimitive.Positioner.Props>;
 
-type PopoverViewportProps = Omit<
-  PopoverPrimitive.Viewport.Props,
-  "className"
-> & { className?: string };
+type PopoverViewportProps = WithClassName<PopoverPrimitive.Viewport.Props>;
 
 type PopoverCloseProps = PopoverPrimitive.Close.Props;
 
-type PopoverBackdropProps = Omit<
-  PopoverPrimitive.Backdrop.Props,
-  "className"
-> & { className?: string };
+type PopoverBackdropProps = WithClassName<PopoverPrimitive.Backdrop.Props>;
 
-type PopoverDescriptionProps = Omit<
-  PopoverPrimitive.Description.Props,
-  "className"
-> & { className?: string };
+type PopoverDescriptionProps =
+  WithClassName<PopoverPrimitive.Description.Props>;
 
 function Popover<Payload = unknown>(props: PopoverProps<Payload>) {
   return <PopoverPrimitive.Root {...props} />;
@@ -112,10 +103,9 @@ type Positioning = Pick<
 
 interface PopoverContentProps
   extends
-    Omit<PopoverPrimitive.Popup.Props, "className">,
+    WithClassName<PopoverPrimitive.Popup.Props>,
     VariantProps<typeof popoverContentVariants>,
     Positioning {
-  className?: string;
   positionerProps?: PopoverPositionerProps;
   portalProps?: PopoverPortalProps;
 }
@@ -220,10 +210,8 @@ const popoverArrowVariants = cva("", {
 
 interface PopoverArrowProps
   extends
-    Omit<PopoverPrimitive.Arrow.Props, "className">,
-    VariantProps<typeof popoverArrowVariants> {
-  className?: string;
-}
+    WithClassName<PopoverPrimitive.Arrow.Props>,
+    VariantProps<typeof popoverArrowVariants> {}
 
 function PopoverArrow({ className, variant, ...props }: PopoverArrowProps) {
   return (
@@ -235,11 +223,7 @@ function PopoverArrow({ className, variant, ...props }: PopoverArrowProps) {
   );
 }
 
-interface PopoverTitleProps extends Omit<
-  PopoverPrimitive.Title.Props,
-  "className"
-> {
-  className?: string;
+interface PopoverTitleProps extends WithClassName<PopoverPrimitive.Title.Props> {
   as?: "h2" | "h3" | "h4" | "h5" | "h6";
 }
 
@@ -454,52 +438,48 @@ function KiraPopover<Payload = unknown>({
     onOpenChange,
   });
 
-  const buildContent = (payload: Payload | undefined) => (
-    <PopoverContent {...contentProps}>
-      {arrow && <PopoverArrow variant={contentProps?.variant} />}
-      {title && (
-        <PopoverTitle>{resolvePopoverSlot(title, payload)}</PopoverTitle>
-      )}
-      {description && (
-        <PopoverDescription>
-          {resolvePopoverSlot(description, payload)}
-        </PopoverDescription>
-      )}
-      <div data-slot="kira-popover-body" className="min-w-0 mt-3">
-        {resolvePopoverSlot(children, payload)}
-      </div>
-      {footer && (
-        <div
-          data-slot="kira-popover-footer"
-          className="mt-4 flex flex-wrap gap-2"
-        >
-          {resolvePopoverSlot(footer, payload)}
-        </div>
-      )}
-      {guard.confirmationContent}
-      {showClose && (
-        <PopoverClose
-          disabled={preventClose}
-          render={
-            <Button className="mt-3" variant="outline" size="sm">
-              Close
-            </Button>
-          }
-        />
-      )}
-    </PopoverContent>
-  );
-
-  const wrapRoot = () => (
+  return (
     <>
       {trigger && <PopoverTrigger handle={guard.handle} render={trigger} />}
       <Popover {...props} handle={guard.handle} onOpenChange={guard.change}>
-        {({ payload }) => buildContent(payload)}
+        {({ payload }) => (
+          <PopoverContent {...contentProps}>
+            {arrow && <PopoverArrow variant={contentProps?.variant} />}
+            {title && (
+              <PopoverTitle>{resolvePopoverSlot(title, payload)}</PopoverTitle>
+            )}
+            {description && (
+              <PopoverDescription>
+                {resolvePopoverSlot(description, payload)}
+              </PopoverDescription>
+            )}
+            <div data-slot="kira-popover-body" className="min-w-0 mt-3">
+              {resolvePopoverSlot(children, payload)}
+            </div>
+            {footer && (
+              <div
+                data-slot="kira-popover-footer"
+                className="mt-4 flex flex-wrap gap-2"
+              >
+                {resolvePopoverSlot(footer, payload)}
+              </div>
+            )}
+            {guard.confirmationContent}
+            {showClose && (
+              <PopoverClose
+                disabled={preventClose}
+                render={
+                  <Button className="mt-3" variant="outline" size="sm">
+                    Close
+                  </Button>
+                }
+              />
+            )}
+          </PopoverContent>
+        )}
       </Popover>
     </>
   );
-
-  return wrapRoot();
 }
 
 interface PopoverFlowNavigation {
@@ -523,17 +503,15 @@ interface KiraPopoverFlowProps extends Omit<
   onValueChange?: (id: string) => void;
 }
 
-interface PopoverFlowContentProps {
-  view: PopoverFlowView | undefined;
-  navigation: PopoverFlowNavigation;
-  ref: React.Ref<HTMLDivElement>;
-}
-
 function PopoverFlowContent({
   view,
   navigation,
   ref,
-}: PopoverFlowContentProps) {
+}: {
+  view: PopoverFlowView | undefined;
+  navigation: PopoverFlowNavigation;
+  ref: React.Ref<HTMLDivElement>;
+}) {
   return (
     <div
       data-slot="popover-flow-view"
@@ -612,7 +590,7 @@ function KiraPopoverFlow({
 
   const view = views.find((item) => item.id === current);
 
-  const wrapPopover = () => (
+  return (
     <KiraPopover
       {...props}
       title={view?.title ?? "No view available"}
@@ -632,8 +610,6 @@ function KiraPopoverFlow({
       />
     </KiraPopover>
   );
-
-  return wrapPopover();
 }
 
 export {
