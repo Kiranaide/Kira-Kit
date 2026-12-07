@@ -341,6 +341,7 @@ interface ComboboxFieldProps<T extends SelectOption = SelectOption> {
   variant?: "default" | "ghost" | "outline";
   leftIcon?: React.ReactNode;
   hideChevron?: boolean;
+  clearable?: boolean;
   emptyMessage?: string | React.ReactNode;
   loadingMessage?: string | React.ReactNode;
   searchingMessage?: string | React.ReactNode;
@@ -414,6 +415,7 @@ interface KiraSelectProps<T extends SelectOption = SelectOption> {
   variant?: "default" | "ghost" | "outline";
   leftIcon?: React.ReactNode;
   hideChevron?: boolean;
+  clearable?: boolean;
   maxDisplayedTags?: number;
   /** Windowed rendering for very long lists. Renders a flat window; grouping is ignored. */
   virtualized?: boolean;
@@ -1209,6 +1211,7 @@ function renderComboboxField<T extends SelectOption = SelectOption>(
           />
         )}
         {!state.isLoading &&
+          state.clearable &&
           !state.multiple &&
           state.selectedOptions.length > 0 && (
             <ComboboxPrimitive.Clear
@@ -1225,6 +1228,7 @@ function renderComboboxField<T extends SelectOption = SelectOption>(
             </ComboboxPrimitive.Clear>
           )}
         {!state.isLoading &&
+          state.clearable &&
           state.multiple &&
           state.selectedOptions.length > 0 && (
             <ComboboxPrimitive.Clear
@@ -1400,6 +1404,7 @@ const KIRA_SELECT_DEFAULTS_2 = {
   size: "default",
   variant: "default",
   hideChevron: false,
+  clearable: true,
   maxDisplayedTags: 3,
   virtualized: false,
 } as const;
@@ -1423,6 +1428,7 @@ const USE_COMBOBOX_FIELD_SETUP_DEFAULTS_3 = {
   virtualized: false,
   variant: "default",
   hideChevron: false,
+  clearable: true,
 } as const;
 
 function useSelectSetup<T extends SelectOption = SelectOption>(
@@ -1494,6 +1500,7 @@ function renderSelect<T extends SelectOption = SelectOption>({
   variant,
   leftIcon,
   hideChevron,
+  clearable,
   maxDisplayedTags,
   virtualized,
   emptyMessage,
@@ -1535,6 +1542,7 @@ function renderSelect<T extends SelectOption = SelectOption>({
       variant={variant}
       leftIcon={leftIcon}
       hideChevron={hideChevron}
+      clearable={clearable}
       maxDisplayedTags={maxDisplayedTags}
       virtualized={virtualized}
       emptyMessage={emptyMessage}
