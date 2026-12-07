@@ -64,8 +64,6 @@ function Drawer<Payload = unknown>({
   modal = true,
   ...props
 }: DrawerProps<Payload>) {
-  const nonModal = modal === false;
-
   return (
     <DrawerModalContext.Provider
       value={{
@@ -82,7 +80,7 @@ function Drawer<Payload = unknown>({
         // non-modal drawers stay open while the page is used; Esc, Drawer.Close
         // and swipe still dismiss. An explicit consumer prop wins.
         disablePointerDismissal={
-          nonModal && props.disablePointerDismissal === undefined
+          modal === false && props.disablePointerDismissal === undefined
             ? true
             : props.disablePointerDismissal
         }
@@ -92,15 +90,15 @@ function Drawer<Payload = unknown>({
   );
 }
 
-function DrawerTrigger({ ...props }: DrawerPrimitive.Trigger.Props) {
+function DrawerTrigger(props: DrawerPrimitive.Trigger.Props) {
   return <DrawerPrimitive.Trigger data-slot="drawer-trigger" {...props} />;
 }
 
-function DrawerPortal({ ...props }: DrawerPrimitive.Portal.Props) {
+function DrawerPortal(props: DrawerPrimitive.Portal.Props) {
   return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
 }
 
-function DrawerClose({ ...props }: DrawerPrimitive.Close.Props) {
+function DrawerClose(props: DrawerPrimitive.Close.Props) {
   return <DrawerPrimitive.Close data-slot="drawer-close" {...props} />;
 }
 
@@ -333,31 +331,20 @@ function KiraDrawer({
   contentProps,
   handle,
 }: KiraDrawerProps) {
-  const buildHeader = () => (
-    <DrawerHeader>
-      <DrawerTitle>{title}</DrawerTitle>
-      {description != null && (
-        <DrawerDescription>{description}</DrawerDescription>
-      )}
-    </DrawerHeader>
-  );
-
-  const buildFooter = () =>
-    footer != null && <DrawerFooter>{footer}</DrawerFooter>;
-
-  const wrapContent = () => (
-    <DrawerContent {...contentProps}>
-      {handle}
-      {buildHeader()}
-      <DrawerBody>{children}</DrawerBody>
-      {buildFooter()}
-    </DrawerContent>
-  );
-
   return (
     <Drawer {...rootProps}>
       <DrawerTrigger render={trigger} />
-      {wrapContent()}
+      <DrawerContent {...contentProps}>
+        {handle}
+        <DrawerHeader>
+          <DrawerTitle>{title}</DrawerTitle>
+          {description != null && (
+            <DrawerDescription>{description}</DrawerDescription>
+          )}
+        </DrawerHeader>
+        <DrawerBody>{children}</DrawerBody>
+        {footer != null && <DrawerFooter>{footer}</DrawerFooter>}
+      </DrawerContent>
     </Drawer>
   );
 }
