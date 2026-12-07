@@ -2,7 +2,12 @@
 "use client";
 
 import * as React from "react";
-import { isStringProp, withOccurrenceKeys } from "@/lib/component-utils";
+import {
+  isStringProp,
+  omitComponentProps,
+  resolveComponentDefaults,
+  withOccurrenceKeys,
+} from "@/lib/component-utils";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { useRender } from "@base-ui/react/use-render";
 import { IconPhotoOff, IconPlayerPlay, IconRefresh } from "@tabler/icons-react";
@@ -89,12 +94,12 @@ interface AspectRatioProps
 }
 
 function AspectRatio({
-  ratio: ratioInput,
-  fit: fitInput,
-  position: positionInput,
-  loading: loadingInput,
-  skeleton: skeletonInput,
-  zoomOnHover: zoomOnHoverInput,
+  ratio = "1:1",
+  fit = "cover",
+  position = "center",
+  loading = false,
+  skeleton,
+  zoomOnHover = false,
   focalPoint,
   className,
   children,
@@ -103,17 +108,8 @@ function AspectRatio({
   render,
   ...props
 }: AspectRatioProps) {
-  const { ratio, fit, position, loading, skeleton, zoomOnHover } =
-    useAspectRatioOptions({
-      ratio: ratioInput,
-      fit: fitInput,
-      position: positionInput,
-      loading: loadingInput,
-      skeleton: skeletonInput,
-      zoomOnHover: zoomOnHoverInput,
-    });
-
   const reducedMotion = useReducedMotion();
+  const dataLoading = loading || undefined;
 
   // SAFETY: Native element props are valid; data attributes and numeric CSS custom properties extend React's closed types.
   return useRender({
@@ -123,8 +119,8 @@ function AspectRatio({
     props: mergeProps<"div">(
       {
         "data-slot": "aspect-ratio",
-        "data-loading": loading || undefined,
-        "aria-busy": loading || undefined,
+        "data-loading": dataLoading,
+        "aria-busy": dataLoading,
         className: cn(
           aspectRatioVariants({ fit, position: focalPoint ? null : position }),
           "aspect-[var(--aspect-ratio)]",
@@ -162,7 +158,7 @@ function AspectRatio({
 
 function AspectRatioContent({
   loading,
-  skeleton,
+  skeleton = loading,
   position,
   children,
 }: Pick<AspectRatioProps, "loading" | "skeleton" | "position" | "children">) {
@@ -225,8 +221,8 @@ function ResponsiveAspectRatio({
       ratio={base}
       className={cn(
         query === "container"
-          ? "@sm/aspect-ratio:aspect-[var(--aspect-ratio-sm)] @md/aspect-ratio:aspect-[var(--aspect-ratio-md)] @lg/aspect-ratio:aspect-[var(--aspect-ratio-lg)] @xl/aspect-ratio:aspect-[var(--aspect-ratio-xl)]"
-          : "sm:aspect-[var(--aspect-ratio-sm)] md:aspect-[var(--aspect-ratio-md)] lg:aspect-[var(--aspect-ratio-lg)] xl:aspect-[var(--aspect-ratio-xl)]",
+          ? "@sm/aspect-ratio:aspect-(--aspect-ratio-sm) @md/aspect-ratio:aspect-(--aspect-ratio-md) @lg/aspect-ratio:aspect-(--aspect-ratio-lg) @xl/aspect-ratio:aspect-(--aspect-ratio-xl)"
+          : "sm:aspect-(--aspect-ratio-sm) md:aspect-(--aspect-ratio-md) lg:aspect-(--aspect-ratio-lg) xl:aspect-(--aspect-ratio-xl)",
         className,
       )}
       style={
@@ -269,10 +265,144 @@ interface AspectRatioImageProps extends React.ComponentProps<"img"> {
   sources?: AspectRatioSource[];
 }
 
-function AspectRatioImageResource(arg0: AspectRatioImageProps) {
-  const model = useAspectRatioImageResourceModel(arg0);
+function useAspectRatioImage({
+  src,
+  srcSet,
+  alt = "",
+  onStatusChange,
+  onLoad,
+  onError,
+  className,
+  style,
+  ref,
+  loading = "lazy",
+  decoding = "async",
+  ...props
+}: Omit<AspectRatioImageProps, "placeholderSrc" | "fallback" | "sources">) {
+  const [status, setStatus] = React.useState<AspectRatioMediaStatus>(
+    src || srcSet ? "loading" : "error",
+  );
 
-  return <AspectRatioImageResourceView {...model} />;
+  const reducedMotion = useReducedMotion();
+
+  const notifyStatus = React.useEffectEvent((value: AspectRatioMediaStatus) =>
+    onStatusChange?.(value),
+  );
+
+  React.useEffect(() => {
+    notifyStatus(status);
+  }, [status]);
+
+  const imageRef = React.useCallback((image: HTMLImageElement | null) => {
+    if (image?.complete && (image.currentSrc || image.src))
+      setStatus(image.naturalWidth > 0 ? "loaded" : "error");
+  }, []);
+
+  // SAFETY: Native element props are valid; data attributes and numeric CSS custom properties extend React's closed types.
+  const image = useRender({
+    defaultTagName: "img",
+    ref: [ref ?? null, imageRef],
+    props: mergeProps<"img">(
+      {
+        "data-slot": "aspect-ratio-image",
+        src,
+        srcSet,
+        alt,
+        loading,
+        decoding,
+        className: cn(
+          "absolute inset-0 h-full w-full",
+          { "opacity-0": status !== "loaded" },
+          { invisible: status === "error" },
+          {
+            "transition-opacity duration-200 motion-reduce:transition-none":
+              !reducedMotion,
+          },
+          className,
+        ),
+        style,
+        onLoad: (event) => {
+          setStatus("loaded");
+          onLoad?.(event);
+        },
+        onError: (event) => {
+          setStatus("error");
+          onError?.(event);
+        },
+      } as React.ComponentProps<"img">,
+      props,
+    ),
+  });
+
+  return { status, image };
+}
+
+function AspectRatioImageResource({
+  placeholderSrc,
+  fallback,
+  sources,
+  alt = "",
+  ...props
+}: AspectRatioImageProps) {
+  const { status, image } = useAspectRatioImage({ alt, ...props });
+
+  return (
+    <span
+      data-slot="aspect-ratio-image-wrapper"
+      data-state={status}
+      aria-busy={status === "loading" || undefined}
+      className="relative block h-full w-full overflow-hidden"
+    >
+      {status === "loading" &&
+        (placeholderSrc ? (
+          <img
+            data-slot="aspect-ratio-placeholder"
+            src={placeholderSrc}
+            alt=""
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full scale-105 blur-md"
+          />
+        ) : (
+          <Skeleton
+            data-slot="aspect-ratio-image-skeleton"
+            aria-hidden="true"
+            className="absolute inset-0 h-full w-full rounded-none"
+          />
+        ))}
+      {sources?.length ? (
+        <picture
+          data-slot="aspect-ratio-picture"
+          className="block h-full w-full"
+        >
+          {withOccurrenceKeys(
+            sources,
+            (source) =>
+              `${source.media}:${source.type}:${source.srcSet}:${source.sizes}`,
+          ).map(({ item: source, key }) => (
+            <source data-slot="aspect-ratio-source" key={key} {...source} />
+          ))}
+          {image}
+        </picture>
+      ) : (
+        image
+      )}
+      {status === "error" && (
+        <span
+          data-slot="aspect-ratio-image-error"
+          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted p-4 text-center text-sm text-muted-foreground"
+        >
+          {fallback === undefined ? (
+            <>
+              <IconPhotoOff aria-hidden="true" className="size-6" />
+              <span>{alt ? `Unable to load ${alt}` : "Image unavailable"}</span>
+            </>
+          ) : (
+            fallback
+          )}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function AspectRatioImage(props: AspectRatioImageProps) {
@@ -357,133 +487,47 @@ interface KiraAspectRatioProps extends Omit<AspectRatioProps, "children"> {
   onMediaStatusChange?: (status: AspectRatioMediaStatus) => void;
 }
 
-function KiraAspectRatio(input: KiraAspectRatioProps) {
-  const model = useKiraAspectRatioModel(input);
+const kiraAspectRatioDefaults = {
+  type: "image",
+  alt: "",
+  deferEmbed: true,
+  activateLabel: "Load embedded content",
+  errorMessage: "Media could not be loaded.",
+  emptyMessage: "No media selected",
+  loading: false,
+} as const;
 
-  return <KiraAspectRatioFrame {...model} />;
-}
-
-type KiraAspectRatioOptions = ReturnType<typeof useKiraAspectRatioOptions> &
-  ReturnType<typeof useKiraAspectRatioOptions2>;
-
-function aspectRatioResourceIdentity(
-  input: KiraAspectRatioProps,
-  type: KiraAspectRatioOptions["type"],
-) {
-  const sourceSets =
-    input.sources?.map((source) => source.srcSet).join("|") ?? "";
-
-  return `${type}|${input.src ?? ""}|${input.imageProps?.srcSet ?? ""}|${input.embedProps?.srcDoc ?? ""}|${sourceSets}`;
-}
-
-function isAspectRatioSourceAvailable(
-  input: KiraAspectRatioProps,
-  type: KiraAspectRatioOptions["type"],
-) {
-  return Boolean(
-    input.src ||
-    (type === "embed" && input.embedProps?.srcDoc) ||
-    (type === "video" && input.videoProps?.children),
-  );
-}
-
-function isAspectRatioBusy(
-  loading: boolean,
-  resource: ReturnType<typeof useAspectRatioResource>,
-  custom: boolean,
-  available: boolean,
-  deferred: boolean,
-  videoNeedsActivation: boolean,
-) {
-  return (
-    loading ||
-    resource.retrying ||
-    (!custom &&
-      available &&
-      !deferred &&
-      !videoNeedsActivation &&
-      resource.status === "loading")
-  );
-}
-
-function useKiraAspectRatioModel(input: KiraAspectRatioProps) {
-  const display = useKiraAspectRatioOptions(input);
-  const loading = useKiraAspectRatioOptions2(input);
-  const options = { ...display, ...loading };
-  const identity = aspectRatioResourceIdentity(input, options.type);
-
-  const resource = useAspectRatioResource(
-    identity,
-    input.onRetry,
-    input.onMediaStatusChange,
-  );
-
-  const custom = input.children !== undefined;
-  const available = isAspectRatioSourceAvailable(input, options.type);
-
-  const deferred =
-    options.type === "embed" &&
-    options.deferEmbed &&
-    !resource.activated &&
-    available &&
-    !custom;
-
-  const videoNeedsActivation =
-    options.type === "video" && input.videoProps?.preload === "none";
-
-  const busy = isAspectRatioBusy(
-    options.loading,
-    resource,
-    custom,
-    available,
-    deferred,
-    videoNeedsActivation,
-  );
-
-  React.useEffect(
-    () =>
-      aspectRatioUseEffect2(
-        busy,
-        resource.loadedEmbed,
-        resource.focusEmbedAfterActivation,
-      ),
-    [busy, resource.loadedEmbed, resource.focusEmbedAfterActivation],
-  );
-
-  return {
-    input,
-    options,
-    resource,
-    custom,
-    available,
-    deferred,
-    busy,
-    resourceKey: `${identity}:${resource.revision}`,
-  };
-}
-
-type AspectRatioRetryControls = {
-  retryRequest: React.RefObject<number>;
-  retryPending: React.RefObject<boolean>;
-  setRetrying: React.Dispatch<React.SetStateAction<boolean>>;
-  setRetryError: React.Dispatch<React.SetStateAction<string>>;
-  setStatus: React.Dispatch<React.SetStateAction<AspectRatioMediaStatus>>;
-  setRevision: React.Dispatch<React.SetStateAction<number>>;
-};
+const kiraAspectRatioOmittedProps = [
+  "src",
+  "type",
+  "alt",
+  "placeholderSrc",
+  "imageProps",
+  "videoProps",
+  "embedProps",
+  "children",
+  "sources",
+  "responsive",
+  "deferEmbed",
+  "posterSrc",
+  "activateLabel",
+  "errorMessage",
+  "emptyMessage",
+  "onRetry",
+  "onMediaStatusChange",
+  "loading",
+  "skeleton",
+] as const;
 
 async function retryAspectRatioResource(
   onRetry: KiraAspectRatioProps["onRetry"],
-  controls: AspectRatioRetryControls,
+  retryRequest: React.RefObject<number>,
+  retryPending: React.RefObject<boolean>,
+  setRetrying: React.Dispatch<React.SetStateAction<boolean>>,
+  setRetryError: React.Dispatch<React.SetStateAction<string>>,
+  setStatus: React.Dispatch<React.SetStateAction<AspectRatioMediaStatus>>,
+  setRevision: React.Dispatch<React.SetStateAction<number>>,
 ) {
-  const {
-    retryRequest,
-    retryPending,
-    setRetrying,
-    setRetryError,
-    setStatus,
-    setRevision,
-  } = controls;
-
   if (retryPending.current) return;
   const attempt = ++retryRequest.current;
   retryPending.current = true;
@@ -537,15 +581,16 @@ function useAspectRatioResource(
     setRetryError("");
   }
 
-  React.useEffect(
-    () =>
-      aspectRatioUseEffect(
-        retryRequest,
-        retryPending,
-        focusEmbedAfterActivation,
-      ),
-    [identity],
-  );
+  React.useEffect(() => {
+    retryRequest.current += 1;
+    retryPending.current = false;
+
+    return () => {
+      retryRequest.current += 1;
+      retryPending.current = false;
+      focusEmbedAfterActivation.current = false;
+    };
+  }, [identity]);
 
   const updateStatus = (next: AspectRatioMediaStatus) => {
     setStatus(next);
@@ -553,14 +598,15 @@ function useAspectRatioResource(
   };
 
   const retry = () =>
-    retryAspectRatioResource(onRetry, {
+    retryAspectRatioResource(
+      onRetry,
       retryRequest,
       retryPending,
       setRetrying,
       setRetryError,
       setStatus,
       setRevision,
-    });
+    );
 
   const activate = () => {
     focusEmbedAfterActivation.current = true;
@@ -568,177 +614,154 @@ function useAspectRatioResource(
     setStatus("loading");
   };
 
+  const transferEmbedFocus = React.useCallback(() => {
+    if (!loadedEmbed || !focusEmbedAfterActivation.current) return;
+    focusEmbedAfterActivation.current = false;
+    const ownerDoc = loadedEmbed.ownerDocument;
+
+    // Loading makes the media inert. Transfer focus after that state clears,
+    // unless the reader has already moved to another control while waiting.
+    if (loadedEmbed.isConnected && ownerDoc.activeElement === ownerDoc.body)
+      loadedEmbed.focus();
+  }, [loadedEmbed]);
+
   return {
     status,
     revision,
     activated,
     retrying,
     retryError,
-    loadedEmbed,
     setLoadedEmbed,
-    focusEmbedAfterActivation,
+    transferEmbedFocus,
     updateStatus,
     retry,
     activate,
   };
 }
 
-type KiraAspectRatioModel = ReturnType<typeof useKiraAspectRatioModel>;
+function getAspectRatioAvailability(
+  input: KiraAspectRatioProps,
+  type: "image" | "video" | "embed",
+  deferEmbed: boolean,
+  activated: boolean,
+) {
+  const custom = input.children !== undefined;
 
-function KiraAspectRatioMedia(model: KiraAspectRatioModel) {
-  const { input, options, custom, available, deferred, resourceKey, resource } =
-    model;
+  const sources = {
+    image: input.src,
+    embed: input.src || input.embedProps?.srcDoc,
+    video: input.src || input.videoProps?.children,
+  };
 
-  if (custom) return input.children;
+  const available = Boolean(sources[type]);
 
-  if (!available) return null;
+  const deferred =
+    type === "embed" && deferEmbed && !activated && available && !custom;
 
-  if (deferred) return <AspectRatioEmbedPreview {...model} />;
+  return { custom, available, deferred };
+}
 
-  if (options.type === "video") return <KiraAspectRatioVideoMedia {...model} />;
+function getAspectRatioFrameState({
+  custom,
+  available,
+  deferred,
+  loading,
+  type,
+  preload,
+  status,
+  retrying,
+}: {
+  custom: boolean;
+  available: boolean;
+  deferred: boolean;
+  loading: boolean;
+  type: "image" | "video" | "embed";
+  preload: string | undefined;
+  status: AspectRatioMediaStatus;
+  retrying: boolean;
+}) {
+  const activeMedia = !custom && available && !deferred;
+  const awaitsPlay = type === "video" && preload === "none";
 
-  if (options.type === "embed") return <KiraAspectRatioEmbedMedia {...model} />;
+  const busy = [
+    loading,
+    retrying,
+    activeMedia && !awaitsPlay && status === "loading",
+  ].some(Boolean);
 
-  return (
-    <AspectRatioImage
-      key={resourceKey}
-      {...input.imageProps}
-      src={input.src}
-      alt={options.alt}
-      placeholderSrc={input.placeholderSrc}
-      sources={input.sources}
-      fallback={null}
-      onStatusChange={resource.updateStatus}
-    />
+  let dataState: string = "empty";
+
+  if (custom) dataState = "custom";
+  else if (deferred) dataState = "deferred";
+  else if (available) dataState = status;
+
+  return { busy, dataState };
+}
+
+function aspectRatioResourceIdentity(
+  input: KiraAspectRatioProps,
+  type: "image" | "video" | "embed",
+) {
+  const sourceSets =
+    input.sources?.map((source) => source.srcSet).join("|") ?? "";
+
+  return `${type}|${input.src ?? ""}|${input.imageProps?.srcSet ?? ""}|${input.embedProps?.srcDoc ?? ""}|${sourceSets}`;
+}
+
+function KiraAspectRatio(input: KiraAspectRatioProps) {
+  const options = resolveComponentDefaults(input, kiraAspectRatioDefaults);
+  const identity = aspectRatioResourceIdentity(input, options.type);
+
+  const resource = useAspectRatioResource(
+    identity,
+    input.onRetry,
+    input.onMediaStatusChange,
   );
-}
 
-function AspectRatioEmbedPreview({
-  input,
-  options,
-  resource,
-}: KiraAspectRatioModel) {
-  return (
-    <div
-      data-slot="aspect-ratio-embed-preview"
-      className="relative flex h-full w-full items-center justify-center bg-muted"
-    >
-      {input.posterSrc && <AspectRatioImage src={input.posterSrc} alt="" />}
-      <div
-        data-slot="aspect-ratio-embed-control"
-        className="absolute inset-0 flex items-center justify-center p-4"
-      >
-        <Button
-          data-slot="aspect-ratio-embed-activate"
-          variant="secondary"
-          className="min-h-11 max-w-full whitespace-normal"
-          onClick={resource.activate}
-        >
-          <IconPlayerPlay className="size-4" aria-hidden="true" />
-          {options.activateLabel}
-        </Button>
-      </div>
-    </div>
+  const { custom, available, deferred } = getAspectRatioAvailability(
+    input,
+    options.type,
+    options.deferEmbed,
+    resource.activated,
   );
-}
 
-function KiraAspectRatioVideoMedia({
-  input,
-  resourceKey,
-  resource,
-}: KiraAspectRatioModel) {
-  const { videoProps } = input;
+  const { busy, dataState } = getAspectRatioFrameState({
+    custom,
+    available,
+    deferred,
+    loading: options.loading,
+    type: options.type,
+    preload: input.videoProps?.preload,
+    status: resource.status,
+    retrying: resource.retrying,
+  });
 
-  return (
-    <AspectRatioVideo
-      key={resourceKey}
-      {...videoProps}
-      src={input.src}
-      controls={videoProps?.controls ?? true}
-      preload={videoProps?.preload ?? "metadata"}
-      onLoadedMetadata={(event) => {
-        resource.updateStatus("loaded");
-        videoProps?.onLoadedMetadata?.(event);
-      }}
-      onError={(event) => {
-        resource.updateStatus("error");
-        videoProps?.onError?.(event);
-      }}
-    />
-  );
-}
+  const { transferEmbedFocus } = resource;
 
-function KiraAspectRatioEmbedMedia({
-  input,
-  options,
-  resourceKey,
-  resource,
-}: KiraAspectRatioModel) {
-  const { embedProps } = input;
-
-  return (
-    <AspectRatioEmbed
-      key={resourceKey}
-      {...embedProps}
-      src={input.src}
-      title={embedProps?.title || options.alt || "Embedded content"}
-      onLoad={(event) => {
-        resource.updateStatus("loaded");
-        resource.setLoadedEmbed(event.currentTarget);
-        embedProps?.onLoad?.(event);
-      }}
-      onError={(event) => {
-        resource.updateStatus("error");
-        embedProps?.onError?.(event);
-      }}
-    />
-  );
-}
-
-function aspectRatioFrameNativeProps({
-  src: _src,
-  type: _type,
-  alt: _alt,
-  placeholderSrc: _placeholderSrc,
-  imageProps: _imageProps,
-  videoProps: _videoProps,
-  embedProps: _embedProps,
-  children: _children,
-  sources: _sources,
-  responsive: _responsive,
-  deferEmbed: _deferEmbed,
-  posterSrc: _posterSrc,
-  activateLabel: _activateLabel,
-  errorMessage: _errorMessage,
-  emptyMessage: _emptyMessage,
-  onRetry: _onRetry,
-  onMediaStatusChange: _onMediaStatusChange,
-  loading: _loading,
-  skeleton: _skeleton,
-  ...props
-}: KiraAspectRatioProps) {
-  return props;
-}
-
-function KiraAspectRatioFrame(model: KiraAspectRatioModel) {
-  const { input, options, resource, custom, available, deferred, busy } = model;
+  React.useEffect(() => {
+    if (!busy) transferEmbedFocus();
+  }, [busy, transferEmbedFocus]);
 
   const frameProps = {
-    ...aspectRatioFrameNativeProps(input),
+    ...omitComponentProps(input, kiraAspectRatioOmittedProps),
     loading: busy,
     skeleton:
       input.skeleton ?? (options.loading || (options.type !== "image" && busy)),
-    "data-state": aspectRatioValueValue(
-      custom,
-      available,
-      deferred,
-      resource.status,
-    ),
+    "data-state": dataState,
   };
 
   const content = (
     <>
-      <KiraAspectRatioMedia {...model} />
+      <KiraAspectRatioMedia
+        input={input}
+        type={options.type}
+        alt={options.alt}
+        activateLabel={options.activateLabel}
+        available={available}
+        deferred={deferred}
+        resourceKey={`${identity}:${resource.revision}`}
+        resource={resource}
+      />
       {!custom && (!available || resource.status === "error") && !deferred && (
         <AspectRatioStateMessageView
           available={available}
@@ -762,92 +785,174 @@ function KiraAspectRatioFrame(model: KiraAspectRatioModel) {
   );
 }
 
-export {
-  AspectRatio,
-  ResponsiveAspectRatio,
-  AspectRatioImage,
-  AspectRatioVideo,
-  AspectRatioEmbed,
-  KiraAspectRatio,
-  aspectRatioVariants,
-  presetRatios,
-};
+type AspectRatioResourceState = ReturnType<typeof useAspectRatioResource>;
 
-export type {
-  AspectRatioProps,
-  ResponsiveAspectRatioProps,
-  AspectRatioImageProps,
-  AspectRatioVideoProps,
-  AspectRatioEmbedProps,
-  KiraAspectRatioProps,
-  AspectRatioPreset,
-  AspectRatioMediaStatus,
-  AspectRatioSource,
-};
+function KiraAspectRatioMedia({
+  input,
+  type,
+  alt,
+  activateLabel,
+  available,
+  deferred,
+  resourceKey,
+  resource,
+}: {
+  input: KiraAspectRatioProps;
+  type: "image" | "video" | "embed";
+  alt: string;
+  activateLabel: string;
+  available: boolean;
+  deferred: boolean;
+  resourceKey: string;
+  resource: AspectRatioResourceState;
+}) {
+  if (input.children !== undefined) return input.children;
 
-function aspectRatioValueValue(
-  custom: boolean,
-  available: boolean,
-  deferred: boolean,
-  status: AspectRatioMediaStatus,
-) {
-  if (custom) {
-    return "custom";
+  if (!available) return null;
+
+  if (deferred) {
+    return (
+      <AspectRatioEmbedPreview
+        posterSrc={input.posterSrc}
+        activateLabel={activateLabel}
+        onActivate={resource.activate}
+      />
+    );
   }
 
-  if (available) {
-    if (deferred) {
-      return "deferred";
-    }
-
-    return status;
+  if (type === "video") {
+    return (
+      <KiraAspectRatioVideoMedia
+        src={input.src}
+        videoProps={input.videoProps}
+        resourceKey={resourceKey}
+        updateStatus={resource.updateStatus}
+      />
+    );
   }
 
-  return "empty";
+  if (type === "embed") {
+    return (
+      <KiraAspectRatioEmbedMedia
+        src={input.src}
+        alt={alt}
+        embedProps={input.embedProps}
+        resourceKey={resourceKey}
+        updateStatus={resource.updateStatus}
+        setLoadedEmbed={resource.setLoadedEmbed}
+      />
+    );
+  }
+
+  return (
+    <AspectRatioImage
+      key={resourceKey}
+      {...input.imageProps}
+      src={input.src}
+      alt={alt}
+      placeholderSrc={input.placeholderSrc}
+      sources={input.sources}
+      fallback={null}
+      onStatusChange={resource.updateStatus}
+    />
+  );
 }
 
-function resolveAspectRatioOptions({
-  ratio = "1:1",
-  fit = "cover",
-  position = "center",
-  loading = false,
-  skeleton = loading,
-  zoomOnHover = false,
+function KiraAspectRatioVideoMedia({
+  src,
+  videoProps,
+  resourceKey,
+  updateStatus,
 }: {
-  ratio?: AspectRatioProps["ratio"];
-  fit?: AspectRatioProps["fit"];
-  position?: AspectRatioProps["position"];
-  loading?: AspectRatioProps["loading"];
-  skeleton?: AspectRatioProps["skeleton"];
-  zoomOnHover?: AspectRatioProps["zoomOnHover"];
+  src?: string;
+  videoProps?: AspectRatioVideoProps;
+  resourceKey: string;
+  updateStatus: (status: AspectRatioMediaStatus) => void;
 }) {
-  return { ratio, fit, position, loading, skeleton, zoomOnHover };
+  return (
+    <AspectRatioVideo
+      key={resourceKey}
+      {...videoProps}
+      src={src}
+      controls={videoProps?.controls ?? true}
+      preload={videoProps?.preload ?? "metadata"}
+      onLoadedMetadata={(event) => {
+        updateStatus("loaded");
+        videoProps?.onLoadedMetadata?.(event);
+      }}
+      onError={(event) => {
+        updateStatus("error");
+        videoProps?.onError?.(event);
+      }}
+    />
+  );
 }
 
-function resolveKiraAspectRatioOptions({
-  type = "image",
-  alt = "",
-  deferEmbed = true,
-  activateLabel = "Load embedded content",
-  errorMessage = "Media could not be loaded.",
-  emptyMessage = "No media selected",
+function KiraAspectRatioEmbedMedia({
+  src,
+  alt,
+  embedProps,
+  resourceKey,
+  updateStatus,
+  setLoadedEmbed,
 }: {
-  type?: KiraAspectRatioProps["type"];
-  alt?: KiraAspectRatioProps["alt"];
-  deferEmbed?: KiraAspectRatioProps["deferEmbed"];
-  activateLabel?: KiraAspectRatioProps["activateLabel"];
-  errorMessage?: KiraAspectRatioProps["errorMessage"];
-  emptyMessage?: KiraAspectRatioProps["emptyMessage"];
+  src?: string;
+  alt: string;
+  embedProps?: React.ComponentProps<"iframe">;
+  resourceKey: string;
+  updateStatus: (status: AspectRatioMediaStatus) => void;
+  setLoadedEmbed: (element: HTMLIFrameElement | null) => void;
 }) {
-  return { type, alt, deferEmbed, activateLabel, errorMessage, emptyMessage };
+  return (
+    <AspectRatioEmbed
+      key={resourceKey}
+      {...embedProps}
+      src={src}
+      title={embedProps?.title || alt || "Embedded content"}
+      onLoad={(event) => {
+        updateStatus("loaded");
+        setLoadedEmbed(event.currentTarget);
+        embedProps?.onLoad?.(event);
+      }}
+      onError={(event) => {
+        updateStatus("error");
+        embedProps?.onError?.(event);
+      }}
+    />
+  );
 }
 
-function resolveKiraAspectRatioOptions2({
-  loading = false,
+function AspectRatioEmbedPreview({
+  posterSrc,
+  activateLabel,
+  onActivate,
 }: {
-  loading?: KiraAspectRatioProps["loading"];
+  posterSrc?: string;
+  activateLabel: string;
+  onActivate: () => void;
 }) {
-  return { loading };
+  return (
+    <div
+      data-slot="aspect-ratio-embed-preview"
+      className="relative flex h-full w-full items-center justify-center bg-muted"
+    >
+      {posterSrc && <AspectRatioImage src={posterSrc} alt="" />}
+      <div
+        data-slot="aspect-ratio-embed-control"
+        className="absolute inset-0 flex items-center justify-center p-4"
+      >
+        <Button
+          data-slot="aspect-ratio-embed-activate"
+          variant="secondary"
+          className="min-h-11 max-w-full whitespace-normal"
+          onClick={onActivate}
+        >
+          <IconPlayerPlay className="size-4" aria-hidden="true" />
+          {activateLabel}
+        </Button>
+      </div>
+    </div>
+  );
 }
 
 function AspectRatioStateMessageView({
@@ -906,241 +1011,25 @@ function AspectRatioStateMessageView({
   );
 }
 
-function useAspectRatioImageResourceModel({
-  src,
-  srcSet,
-  alt = "",
-  placeholderSrc,
-  fallback,
-  onStatusChange,
-  onLoad,
-  onError,
-  className,
-  style,
-  ref,
-  sources,
-  loading = "lazy",
-  decoding = "async",
-  ...props
-}: AspectRatioImageProps) {
-  const [status, setStatus] = React.useState<AspectRatioMediaStatus>(
-    src || srcSet ? "loading" : "error",
-  );
+export {
+  AspectRatio,
+  ResponsiveAspectRatio,
+  AspectRatioImage,
+  AspectRatioVideo,
+  AspectRatioEmbed,
+  KiraAspectRatio,
+  aspectRatioVariants,
+  presetRatios,
+};
 
-  const reducedMotion = useReducedMotion();
-
-  const notifyStatus = React.useEffectEvent((value: AspectRatioMediaStatus) =>
-    onStatusChange?.(value),
-  );
-
-  React.useEffect(() => {
-    notifyStatus(status);
-  }, [status]);
-
-  const imageRef = React.useCallback((image: HTMLImageElement | null) => {
-    if (image?.complete && (image.currentSrc || image.src))
-      setStatus(image.naturalWidth > 0 ? "loaded" : "error");
-  }, []);
-
-  // SAFETY: Native element props are valid; data attributes and numeric CSS custom properties extend React's closed types.
-  const image = useRender({
-    defaultTagName: "img",
-    ref: [ref ?? null, imageRef],
-    props: mergeProps<"img">(
-      {
-        "data-slot": "aspect-ratio-image",
-        src,
-        srcSet,
-        alt,
-        loading,
-        decoding,
-        className: cn(
-          "absolute inset-0 h-full w-full",
-          { "opacity-0": status !== "loaded" },
-          { invisible: status === "error" },
-          {
-            "transition-opacity duration-200 motion-reduce:transition-none":
-              !reducedMotion,
-          },
-          className,
-        ),
-        style,
-        onLoad: (event) => {
-          setStatus("loaded");
-          onLoad?.(event);
-        },
-        onError: (event) => {
-          setStatus("error");
-          onError?.(event);
-        },
-      } as React.ComponentProps<"img">,
-      props,
-    ),
-  });
-
-  return { status, placeholderSrc, sources, image, fallback, alt };
-}
-
-function AspectRatioImageResourceView({
-  status,
-  placeholderSrc,
-  sources,
-  image,
-  fallback,
-  alt,
-}: ReturnType<typeof useAspectRatioImageResourceModel>) {
-  return (
-    <span
-      data-slot="aspect-ratio-image-wrapper"
-      data-state={status}
-      aria-busy={status === "loading" || undefined}
-      className="relative block h-full w-full overflow-hidden"
-    >
-      {status === "loading" &&
-        (placeholderSrc ? (
-          <img
-            data-slot="aspect-ratio-placeholder"
-            src={placeholderSrc}
-            alt=""
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full scale-105 blur-md"
-          />
-        ) : (
-          <Skeleton
-            data-slot="aspect-ratio-image-skeleton"
-            aria-hidden="true"
-            className="absolute inset-0 h-full w-full rounded-none"
-          />
-        ))}
-      {sources?.length ? (
-        <picture
-          data-slot="aspect-ratio-picture"
-          className="block h-full w-full"
-        >
-          {withOccurrenceKeys(
-            sources,
-            (source) =>
-              `${source.media}:${source.type}:${source.srcSet}:${source.sizes}`,
-          ).map(({ item: source, key }) => (
-            <source data-slot="aspect-ratio-source" key={key} {...source} />
-          ))}
-          {image}
-        </picture>
-      ) : (
-        image
-      )}
-      {status === "error" && (
-        <span
-          data-slot="aspect-ratio-image-error"
-          className="absolute inset-0 flex flex-col items-center justify-center gap-2 bg-muted p-4 text-center text-sm text-muted-foreground"
-        >
-          {fallback === undefined ? (
-            <>
-              <IconPhotoOff aria-hidden="true" className="size-6" />
-              <span>{alt ? `Unable to load ${alt}` : "Image unavailable"}</span>
-            </>
-          ) : (
-            fallback
-          )}
-        </span>
-      )}
-    </span>
-  );
-}
-
-function useAspectRatioOptions({
-  ratio: ratioInput,
-  fit: fitInput,
-  position: positionInput,
-  loading: loadingInput,
-  skeleton: skeletonInput,
-  zoomOnHover: zoomOnHoverInput,
-}: Parameters<typeof resolveAspectRatioOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveAspectRatioOptions({
-        ratio: ratioInput,
-        fit: fitInput,
-        position: positionInput,
-        loading: loadingInput,
-        skeleton: skeletonInput,
-        zoomOnHover: zoomOnHoverInput,
-      }),
-    [
-      ratioInput,
-      fitInput,
-      positionInput,
-      loadingInput,
-      skeletonInput,
-      zoomOnHoverInput,
-    ],
-  );
-}
-
-function useKiraAspectRatioOptions({
-  type: typeInput,
-  alt: altInput,
-  deferEmbed: deferEmbedInput,
-  activateLabel: activateLabelInput,
-  errorMessage: errorMessageInput,
-  emptyMessage: emptyMessageInput,
-}: Parameters<typeof resolveKiraAspectRatioOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraAspectRatioOptions({
-        type: typeInput,
-        alt: altInput,
-        deferEmbed: deferEmbedInput,
-        activateLabel: activateLabelInput,
-        errorMessage: errorMessageInput,
-        emptyMessage: emptyMessageInput,
-      }),
-    [
-      typeInput,
-      altInput,
-      deferEmbedInput,
-      activateLabelInput,
-      errorMessageInput,
-      emptyMessageInput,
-    ],
-  );
-}
-
-function useKiraAspectRatioOptions2({
-  loading: loadingInput,
-}: Parameters<typeof resolveKiraAspectRatioOptions2>[0]) {
-  return React.useMemo(
-    () => resolveKiraAspectRatioOptions2({ loading: loadingInput }),
-    [loadingInput],
-  );
-}
-
-function aspectRatioUseEffect(
-  retryRequest: React.RefObject<number>,
-  retryPending: React.RefObject<boolean>,
-  focusEmbedAfterActivation: React.RefObject<boolean>,
-) {
-  retryRequest.current += 1;
-  retryPending.current = false;
-
-  return () => {
-    retryRequest.current += 1;
-    retryPending.current = false;
-    focusEmbedAfterActivation.current = false;
-  };
-}
-
-function aspectRatioUseEffect2(
-  busy: boolean,
-  loadedEmbed: HTMLIFrameElement | null,
-  focusEmbedAfterActivation: React.RefObject<boolean>,
-) {
-  if (busy || !loadedEmbed || !focusEmbedAfterActivation.current) return;
-  focusEmbedAfterActivation.current = false;
-  const document = loadedEmbed.ownerDocument;
-
-  // Loading makes the media inert. Transfer focus after that state clears,
-  // unless the reader has already moved to another control while waiting.
-  if (loadedEmbed.isConnected && document.activeElement === document.body)
-    loadedEmbed.focus();
-}
+export type {
+  AspectRatioProps,
+  ResponsiveAspectRatioProps,
+  AspectRatioImageProps,
+  AspectRatioVideoProps,
+  AspectRatioEmbedProps,
+  KiraAspectRatioProps,
+  AspectRatioPreset,
+  AspectRatioMediaStatus,
+  AspectRatioSource,
+};
