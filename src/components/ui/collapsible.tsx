@@ -6,10 +6,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { IconChevronRight } from "@tabler/icons-react";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "cn";
-import {
-  isFunctionProp,
-  resolveComponentDefaults,
-} from "@/lib/component-utils";
+import { isFunctionProp } from "@/lib/component-utils";
 
 const CollapsibleContext = React.createContext({
   open: false,
@@ -124,223 +121,10 @@ function CollapsibleTrigger({
   const { open, motion } = React.useContext(CollapsibleContext);
   const reduced = useReducedMotion();
 
-  const arrow = showArrow && (
-    <span
-      data-slot="collapsible-chevron"
-      aria-hidden="true"
-      className={cn(
-        "flex shrink-0 items-center",
-        open && "rotate-90",
-        motion && !reduced && "transition-transform duration-200 ease-out",
-      )}
-    >
-      {chevronIcon ?? <IconChevronRight className="size-4" />}
-    </span>
-  );
+  const arrow =
+    showArrow &&
+    renderCollapsibleChevron(open, motion && !reduced, chevronIcon);
 
-  return renderCollapsibleTriggerPart1({
-    props,
-    variant,
-    size,
-    className,
-    chevronPosition,
-    arrow,
-    icon,
-    children,
-  });
-}
-
-type CollapsibleContentProps = CollapsiblePrimitive.Panel.Props &
-  VariantProps<typeof collapsibleContentVariants> & {
-    inset?: boolean;
-    /** Retain children after the first opening. Default panels mount only while open. */
-    lazyMount?: boolean;
-    loading?: boolean;
-    skeletonLines?: number;
-  };
-
-function CollapsibleContent(input: CollapsibleContentProps) {
-  const {
-    className,
-    children,
-    inset,
-    lazyMount,
-    loading,
-    skeletonLines,
-    size,
-    keepMounted,
-    ...props
-  } = resolveComponentDefaults(input, COLLAPSIBLE_CONTENT_DEFAULTS_1);
-
-  const { hasOpened, motion } = React.useContext(CollapsibleContext);
-  const reduced = useReducedMotion();
-
-  const lines = Number.isFinite(skeletonLines)
-    ? Math.max(1, Math.min(8, Math.floor(skeletonLines)))
-    : 3;
-
-  return (
-    <CollapsiblePrimitive.Panel
-      data-slot="collapsible-panel"
-      {...props}
-      keepMounted={keepMounted ?? (lazyMount && hasOpened)}
-      aria-busy={loading || undefined}
-      className={(state) =>
-        cn(
-          "min-w-0 overflow-hidden",
-          motion &&
-            !reduced &&
-            // kira-kit-ignore layout-transitions: Base UI collapsible panel height var is the standard expand/collapse animation
-            "h-(--collapsible-panel-height) transition-[height,opacity] duration-200 ease-out data-starting-style:h-0 data-starting-style:opacity-0 data-ending-style:h-0 data-ending-style:opacity-0 data-ending-style:duration-150",
-          isFunctionProp(className) ? className(state) : className,
-        )
-      }
-    >
-      <div
-        data-slot="collapsible-content"
-        className={cn(collapsibleContentVariants({ size }), inset && "ps-8")}
-      >
-        {loading ? (
-          <output
-            data-slot="collapsible-loading"
-
-            className="block space-y-2"
-          >
-            <span className="sr-only">Loading details…</span>
-            {Array.from({ length: lines }, (_, index) => (
-              <span
-                key={`line-${index}`}
-                aria-hidden="true"
-                className={cn(
-                  "block h-3 rounded-sm bg-muted",
-                  index % 2 ? "w-3/4" : "w-full",
-                )}
-              />
-            ))}
-          </output>
-        ) : (
-          children
-        )}
-      </div>
-    </CollapsiblePrimitive.Panel>
-  );
-}
-
-interface KiraCollapsibleProps extends Omit<
-  CollapsibleRootProps,
-  "children" | "title"
-> {
-  title: React.ReactNode;
-  children?: React.ReactNode;
-  description?: string;
-  disabledReason?: string;
-  icon?: React.ReactNode;
-  variant?: CollapsibleTriggerProps["variant"];
-  size?: CollapsibleTriggerProps["size"];
-  loading?: boolean;
-  keepMounted?: boolean;
-}
-
-function KiraCollapsible({
-  title,
-  description,
-  disabledReason,
-  icon,
-  variant,
-  size,
-  loading,
-  keepMounted,
-  children,
-  ...props
-}: KiraCollapsibleProps) {
-  const descriptionId = React.useId();
-
-  const buildTrigger = () => (
-    <CollapsibleTrigger
-      variant={variant}
-      size={size}
-      icon={icon}
-      aria-describedby={
-        description || disabledReason ? descriptionId : undefined
-      }
-    >
-      {title}
-    </CollapsibleTrigger>
-  );
-
-  const buildContent = () => (
-    <CollapsibleContent size={size} loading={loading} keepMounted={keepMounted}>
-      {children}
-    </CollapsibleContent>
-  );
-
-  return (
-    <Collapsible {...props}>
-      {buildTrigger()}
-      {(description || disabledReason) && (
-        <p
-          data-slot="collapsible-description"
-          id={descriptionId}
-          className="px-4 py-2 text-sm text-muted-foreground"
-        >
-          {props.disabled && disabledReason ? disabledReason : description}
-        </p>
-      )}
-      {buildContent()}
-    </Collapsible>
-  );
-}
-
-export {
-  Collapsible,
-  CollapsibleTrigger,
-  CollapsibleContent,
-  KiraCollapsible,
-  collapsibleTriggerVariants,
-  collapsibleContentVariants,
-};
-
-export type {
-  CollapsibleRootProps,
-  CollapsibleTriggerProps,
-  CollapsibleContentProps,
-  KiraCollapsibleProps,
-};
-
-type renderCollapsibleTriggerPart1Args = {
-  props: Omit<
-    CollapsibleTriggerProps,
-    | "className"
-    | "children"
-    | "variant"
-    | "size"
-    | "showArrow"
-    | "chevronIcon"
-    | "chevronPosition"
-    | "icon"
-  >;
-  variant: CollapsibleTriggerProps["variant"];
-  size: CollapsibleTriggerProps["size"];
-  className: CollapsibleTriggerProps["className"];
-  chevronPosition: Exclude<
-    CollapsibleTriggerProps["chevronPosition"],
-    undefined
-  >;
-  arrow: false | React.JSX.Element;
-  icon: CollapsibleTriggerProps["icon"];
-  children: CollapsibleTriggerProps["children"];
-};
-
-function renderCollapsibleTriggerPart1({
-  props,
-  variant,
-  size,
-  className,
-  chevronPosition,
-  arrow,
-  icon,
-  children,
-}: renderCollapsibleTriggerPart1Args) {
   return (
     <CollapsiblePrimitive.Trigger
       data-slot="collapsible-trigger"
@@ -373,10 +157,171 @@ function renderCollapsibleTriggerPart1({
   );
 }
 
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const COLLAPSIBLE_CONTENT_DEFAULTS_1 = {
-  inset: false,
-  lazyMount: false,
-  loading: false,
-  skeletonLines: 3,
-} as const;
+function renderCollapsibleChevron(
+  open: boolean,
+  animate: boolean,
+  chevronIcon?: React.ReactNode,
+) {
+  return (
+    <span
+      data-slot="collapsible-chevron"
+      aria-hidden="true"
+      className={cn(
+        "flex shrink-0 items-center",
+        open && "rotate-90",
+        animate && "transition-transform duration-200 ease-out",
+      )}
+    >
+      {chevronIcon ?? <IconChevronRight className="size-4" />}
+    </span>
+  );
+}
+
+type CollapsibleContentProps = CollapsiblePrimitive.Panel.Props &
+  VariantProps<typeof collapsibleContentVariants> & {
+    inset?: boolean;
+    /** Retain children after the first opening. Default panels mount only while open. */
+    lazyMount?: boolean;
+    loading?: boolean;
+    skeletonLines?: number;
+  };
+
+function CollapsibleContent({
+  className,
+  children,
+  inset = false,
+  lazyMount = false,
+  loading = false,
+  skeletonLines,
+  size,
+  keepMounted,
+  ...props
+}: CollapsibleContentProps) {
+  const { hasOpened, motion } = React.useContext(CollapsibleContext);
+  const reduced = useReducedMotion();
+
+  return (
+    <CollapsiblePrimitive.Panel
+      data-slot="collapsible-panel"
+      {...props}
+      keepMounted={keepMounted ?? (lazyMount && hasOpened)}
+      aria-busy={loading || undefined}
+      className={(state) =>
+        cn(
+          "min-w-0 overflow-hidden",
+          motion &&
+            !reduced &&
+            // kira-kit-ignore layout-transitions: Base UI collapsible panel height var is the standard expand/collapse animation
+            "h-(--collapsible-panel-height) transition-[height,opacity] duration-200 ease-out data-starting-style:h-0 data-starting-style:opacity-0 data-ending-style:h-0 data-ending-style:opacity-0 data-ending-style:duration-150",
+          isFunctionProp(className) ? className(state) : className,
+        )
+      }
+    >
+      <div
+        data-slot="collapsible-content"
+        className={cn(collapsibleContentVariants({ size }), inset && "ps-8")}
+      >
+        {loading ? renderCollapsibleSkeleton(skeletonLines) : children}
+      </div>
+    </CollapsiblePrimitive.Panel>
+  );
+}
+
+function renderCollapsibleSkeleton(skeletonLines = 3) {
+  const lines = Number.isFinite(skeletonLines)
+    ? Math.max(1, Math.min(8, Math.floor(skeletonLines)))
+    : 3;
+
+  return (
+    <output data-slot="collapsible-loading" className="block space-y-2">
+      <span className="sr-only">Loading details…</span>
+      {Array.from({ length: lines }, (_, index) => (
+        <span
+          key={`line-${index}`}
+          aria-hidden="true"
+          className={cn(
+            "block h-3 rounded-sm bg-muted",
+            index % 2 ? "w-3/4" : "w-full",
+          )}
+        />
+      ))}
+    </output>
+  );
+}
+
+interface KiraCollapsibleProps extends Omit<
+  CollapsibleRootProps,
+  "children" | "title"
+> {
+  title: React.ReactNode;
+  children?: React.ReactNode;
+  description?: string;
+  disabledReason?: string;
+  icon?: React.ReactNode;
+  variant?: CollapsibleTriggerProps["variant"];
+  size?: CollapsibleTriggerProps["size"];
+  loading?: boolean;
+  keepMounted?: boolean;
+}
+
+function KiraCollapsible({
+  title,
+  description,
+  disabledReason,
+  icon,
+  variant,
+  size,
+  loading,
+  keepMounted,
+  children,
+  ...props
+}: KiraCollapsibleProps) {
+  const descriptionId = React.useId();
+
+  return (
+    <Collapsible {...props}>
+      <CollapsibleTrigger
+        variant={variant}
+        size={size}
+        icon={icon}
+        aria-describedby={
+          description || disabledReason ? descriptionId : undefined
+        }
+      >
+        {title}
+      </CollapsibleTrigger>
+      {(description || disabledReason) && (
+        <p
+          data-slot="collapsible-description"
+          id={descriptionId}
+          className="px-4 py-2 text-sm text-muted-foreground"
+        >
+          {props.disabled && disabledReason ? disabledReason : description}
+        </p>
+      )}
+      <CollapsibleContent
+        size={size}
+        loading={loading}
+        keepMounted={keepMounted}
+      >
+        {children}
+      </CollapsibleContent>
+    </Collapsible>
+  );
+}
+
+export {
+  Collapsible,
+  CollapsibleTrigger,
+  CollapsibleContent,
+  KiraCollapsible,
+  collapsibleTriggerVariants,
+  collapsibleContentVariants,
+};
+
+export type {
+  CollapsibleRootProps,
+  CollapsibleTriggerProps,
+  CollapsibleContentProps,
+  KiraCollapsibleProps,
+};
