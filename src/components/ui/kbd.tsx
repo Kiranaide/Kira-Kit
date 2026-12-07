@@ -33,20 +33,10 @@ const kbdVariants = cva(
  * A trailing "+" is a literal plus key, so "ctrl++" parses to Ctrl, +.
  */
 function parseShortcut(shortcut: string): string[] {
-  const match = /^(.*)\+$/.exec(shortcut);
+  const trailingPlus = /^(.*)\+$/.exec(shortcut);
+  const tokens = (trailingPlus?.[1] ?? shortcut).split("+").filter(Boolean);
 
-  if (match) {
-    const base = match[1].split("+").filter(Boolean);
-
-    return [...base, "+"];
-  }
-
-  return shortcut.split("+").filter(Boolean);
-}
-
-interface KeySym {
-  mac: string;
-  other: string;
+  return trailingPlus ? [...tokens, "+"] : tokens;
 }
 
 const KEY_SYMBOLS = {
@@ -68,18 +58,46 @@ const KEY_SYMBOLS = {
   down: { mac: "↓", other: "↓" },
   left: { mac: "←", other: "←" },
   right: { mac: "→", other: "→" },
-} satisfies Record<string, KeySym>;
+} satisfies Record<string, { mac: string; other: string }>;
 
 type KeyToken = keyof typeof KEY_SYMBOLS;
 
+const ARIA_MODIFIERS = new Map([
+  ["meta", "Meta"],
+  ["cmd", "Meta"],
+  ["ctrl", "Control"],
+  ["control", "Control"],
+  ["alt", "Alt"],
+  ["option", "Alt"],
+  ["shift", "Shift"],
+]);
+
 /** Resolve grammar tokens to platform-appropriate keycap labels. */
 function formatKeys(keys: string[], platform: Platform): string[] {
-  return keys.map((key) => kbdMap(key, platform));
+  return keys.map((key) => {
+    // SAFETY: tokens outside KEY_SYMBOLS are literal keys; the cast only
+    // types the lookup — a miss yields undefined and falls through below.
+    const symbol = KEY_SYMBOLS[key.toLowerCase() as KeyToken];
+
+    if (symbol) return platform === "mac" ? symbol.mac : symbol.other;
+
+    return key.length === 1 ? key.toUpperCase() : key;
+  });
 }
 
 /** Normalize grammar to ARIA `aria-keyshortcuts` accelerator syntax. */
 function ariaKeys(keys: string[], platform: Platform): string {
-  return keys.map((key) => kbdMap2(key, platform)).join("+");
+  return keys
+    .map((key) => {
+      const k = key.toLowerCase();
+
+      if (k === "mod") return platform === "mac" ? "Meta" : "Control";
+
+      return (
+        ARIA_MODIFIERS.get(k) ?? key.charAt(0).toUpperCase() + key.slice(1)
+      );
+    })
+    .join("+");
 }
 
 /** Repeated keycaps keep distinct identities without tying them to array positions. */
@@ -212,39 +230,3 @@ function KbdShortcut({
 }
 
 export { Kbd, KbdGroup, KbdShortcut, kbdVariants };
-
-function kbdMap(key: string, platform: Platform) {
-  // SAFETY: tokens outside KEY_SYMBOLS are literal keys; the cast only
-  // types the lookup — a miss yields undefined and falls through below.
-  const symbol = KEY_SYMBOLS[key.toLowerCase() as KeyToken];
-
-  if (symbol) return platform === "mac" ? symbol.mac : symbol.other;
-
-  if (key.length === 1) return key.toUpperCase();
-
-  return key;
-}
-
-function kbdMap2(key: string, platform: Platform) {
-  const k = key.toLowerCase();
-
-  if (k === "mod") return platform === "mac" ? "Meta" : "Control";
-
-  const modifiers = new Map([
-    ["meta", "Meta"],
-    ["cmd", "Meta"],
-    ["ctrl", "Control"],
-    ["control", "Control"],
-    ["alt", "Alt"],
-    ["option", "Alt"],
-    ["shift", "Shift"],
-  ]);
-
-  const modifier = modifiers.get(k);
-
-  if (modifier) return modifier;
-
-  if (key.length === 1) return key.toUpperCase();
-
-  return key.charAt(0).toUpperCase() + key.slice(1);
-}
