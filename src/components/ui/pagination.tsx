@@ -26,14 +26,11 @@ import {
 } from "@/hooks/use-pagination";
 import { KiraSelect } from "@/components/ui/select";
 import { Spinner } from "@/components/ui/spinner";
-import { isStringProp, omitComponentProps } from "@/lib/component-utils";
-
-const paginationNavigationIcons = {
-  first: IconChevronsLeft,
-  previous: IconChevronLeft,
-  next: IconChevronRight,
-  last: IconChevronsRight,
-};
+import {
+  isStringProp,
+  omitComponentProps,
+  resolveComponentDefaults,
+} from "@/lib/component-utils";
 
 const paginationVariants = cva(
   "@container/pagination flex min-w-0 w-full flex-wrap items-center gap-3",
@@ -157,6 +154,92 @@ interface PaginationJumpPayload {
   getPageHref?: (page: number) => string;
 }
 
+const PAGINATION_DEFAULTS = {
+  size: "default",
+  variant: "default",
+  color: "default",
+  disabled: false,
+  loading: false,
+  loadingText: "Loading results…",
+  locale: "en-US",
+  "aria-label": "Pagination",
+} as const;
+
+const KIRA_CURSOR_DEFAULTS = {
+  hasPreviousPage: false,
+  size: "default",
+  variant: "outline",
+  color: "default",
+  loading: false,
+  loadingText: "Loading results…",
+  disabled: false,
+  locale: "en-US",
+  "aria-label": "Results pagination",
+} as const;
+
+const KIRA_PAGE_DEFAULTS = {
+  showInfo: true,
+  showSizeSelector: false,
+  showJump: false,
+  showEdges: false,
+  showLabels: false,
+  mobileMaxPages: 1,
+} as const;
+
+// SAFETY: Lists non-DOM pagination options omitted before spreading onto <nav>.
+const PAGINATION_DOM_OMIT_KEYS = [
+  "className",
+  "children",
+  "id",
+  "error",
+  "onRetry",
+  "disabledReason",
+  "disabled",
+  "loading",
+  "loadingText",
+  "controlsId",
+  "locale",
+  "size",
+  "variant",
+  "color",
+  "total",
+  "defaultTotal",
+  "pageSize",
+  "defaultPageSize",
+  "defaultPage",
+  "page",
+  "onPageChange",
+  "onPageSizeChange",
+  "onTotalChange",
+  "onPaginationChange",
+  "maxPages",
+  "keepInBounds",
+  "aria-label",
+] as const;
+
+function joinAriaIds(...ids: (string | false | undefined)[]) {
+  return ids.filter(Boolean).join(" ") || undefined;
+}
+
+function pickToken<T>(
+  prop: T | null | undefined,
+  fallback: T | undefined,
+  base: T,
+): T {
+  return prop ?? fallback ?? base;
+}
+
+function paginationUnavailable(
+  disabled: boolean | undefined,
+  context: PaginationContextValue | null,
+) {
+  return Boolean(disabled || context?.disabled || context?.loading);
+}
+
+function isNativePaginationLink(element: HTMLElement) {
+  return element.tagName === "A" && element.hasAttribute("href");
+}
+
 interface PaginationProps
   extends
     Omit<React.ComponentProps<"nav">, "color">,
@@ -174,10 +257,161 @@ interface PaginationProps
   locale?: string;
 }
 
-function Pagination(arg0: PaginationProps) {
-  const model = usePaginationModel(arg0);
+function createPaginationContext(
+  input: ReturnType<
+    typeof resolveComponentDefaults<PaginationProps, typeof PAGINATION_DEFAULTS>
+  >,
+  pagination: UsePaginationReturn,
+  paginationId: string,
+): PaginationContextValue {
+  const formatter = new Intl.NumberFormat(input.locale);
 
-  return <PaginationView {...model} />;
+  return {
+    ...pagination,
+    size: input.size ?? "default",
+    variant: input.variant,
+    color: input.color,
+    disabled: input.disabled,
+    loading: input.loading,
+    error: input.error,
+    hasRetry: input.onRetry !== undefined,
+    managed: input.total !== undefined || input.defaultTotal !== undefined,
+    paginationId,
+    descriptionId:
+      input.disabled && input.disabledReason
+        ? `${paginationId}-reason`
+        : undefined,
+    controlsId: input.controlsId,
+    formatNumber: (value) => formatter.format(value),
+  };
+}
+
+function PaginationErrorView({
+  error,
+  onRetry,
+  disabled,
+  size,
+}: {
+  error: React.ReactNode;
+  onRetry: (() => void) | undefined;
+  disabled: boolean;
+  size: "default" | "sm" | "lg" | null;
+}) {
+  return (
+    <div
+      data-slot="pagination-error"
+      className="flex w-full flex-wrap items-center gap-2 text-sm text-destructive"
+    >
+      <IconAlertCircle
+        data-slot="pagination-error-icon"
+        className="size-4 shrink-0"
+        aria-hidden="true"
+      />
+      <span
+        data-slot="pagination-error-message"
+        className="min-w-0 wrap-anywhere"
+      >
+        {error}
+      </span>
+      {onRetry && (
+        <ButtonPrimitive
+          type="button"
+          data-slot="pagination-retry"
+          disabled={disabled}
+          onClick={onRetry}
+          className={cn(
+            paginationLinkVariants({
+              size: size ?? "default",
+              variant: "outline",
+            }),
+            "text-foreground",
+          )}
+        >
+          Try again
+        </ButtonPrimitive>
+      )}
+    </div>
+  );
+}
+
+function Pagination(input: PaginationProps) {
+  const resolved = resolveComponentDefaults(input, PAGINATION_DEFAULTS);
+  const props = omitComponentProps(resolved, PAGINATION_DOM_OMIT_KEYS);
+  const generatedId = React.useId();
+  const paginationId = resolved.id ?? generatedId;
+  const [jumpOpen, setJumpOpen] = React.useState(false);
+  const [jumped, setJumped] = React.useState(false);
+  const pagination = usePagination(resolved);
+  const context = createPaginationContext(resolved, pagination, paginationId);
+
+  return (
+    <PaginationContext.Provider value={context}>
+      <PopoverPrimitive.Root<PaginationJumpPayload>
+        open={jumpOpen}
+        onOpenChange={(open) => {
+          if (open) setJumped(false);
+          setJumpOpen(open);
+        }}
+      >
+        {({ payload }) => (
+          <>
+            <nav
+              {...props}
+              id={paginationId}
+              tabIndex={props.tabIndex ?? -1}
+              data-slot="pagination"
+              data-size={resolved.size}
+              data-disabled={resolved.disabled || undefined}
+              data-loading={resolved.loading || undefined}
+              aria-label={resolved["aria-label"]}
+              aria-busy={resolved.loading || undefined}
+              className={cn(
+                paginationVariants({ size: resolved.size }),
+                "rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+                resolved.className,
+              )}
+            >
+              {resolved.children}
+              {resolved.loading && (
+                <p
+                  data-slot="pagination-loading"
+                  className="flex w-full items-center gap-2 text-sm text-muted-foreground"
+                >
+                  <Spinner size="sm" variant="muted" />
+                  {resolved.loadingText}
+                </p>
+              )}
+              {!resolved.loading && resolved.error && (
+                <PaginationErrorView
+                  error={resolved.error}
+                  onRetry={resolved.onRetry}
+                  disabled={resolved.disabled}
+                  size={resolved.size}
+                />
+              )}
+              {context.descriptionId && (
+                <p
+                  data-slot="pagination-disabled-reason"
+                  id={context.descriptionId}
+                  className="w-full text-sm text-muted-foreground"
+                >
+                  {resolved.disabledReason}
+                </p>
+              )}
+            </nav>
+            <PaginationEllipsisPopup
+              getPageHref={payload?.getPageHref}
+              focusCurrentPage={jumped}
+              onJump={() => {
+                setJumped(true);
+                setJumpOpen(false);
+              }}
+            />
+          </>
+        )}
+      </PopoverPrimitive.Root>
+    </PaginationContext.Provider>
+  );
 }
 
 function PaginationContent({
@@ -233,14 +467,266 @@ interface PaginationLinkProps
   download?: boolean | string;
 }
 
-function isNativePaginationLink(element: HTMLElement) {
-  return element.tagName === "A" && element.hasAttribute("href");
+function paginationAnchorProps({
+  linkHref,
+  disabled,
+  target,
+  rel,
+  download,
+}: {
+  linkHref: string | undefined;
+  disabled: boolean;
+  target: React.ComponentProps<"a">["target"];
+  rel: React.ComponentProps<"a">["rel"];
+  download: React.ComponentProps<"a">["download"];
+}): Pick<
+  React.ComponentProps<"a">,
+  "href" | "target" | "rel" | "download" | "onClick"
+> {
+  const props: Pick<
+    React.ComponentProps<"a">,
+    "href" | "target" | "rel" | "download" | "onClick"
+  > = {};
+
+  if (linkHref !== undefined || disabled)
+    props.href = disabled ? undefined : linkHref;
+
+  if (target !== undefined) props.target = target;
+
+  if (rel !== undefined) props.rel = rel;
+
+  if (download !== undefined) props.download = download;
+
+  if (disabled) props.onClick = undefined;
+
+  return props;
 }
 
-function PaginationLink(arg0: PaginationLinkProps) {
-  const model = usePaginationLinkModel(arg0);
+function paginationLinkTarget({
+  linkHref,
+  nativeButton,
+  render,
+  linkProps,
+  children,
+  role,
+}: {
+  linkHref: string | undefined;
+  nativeButton: boolean | undefined;
+  render: PaginationLinkProps["render"];
+  linkProps: ReturnType<typeof paginationAnchorProps>;
+  children: React.ReactNode;
+  role: React.AriaRole | undefined;
+}) {
+  const renderedElement = React.isValidElement(render)
+    ? React.cloneElement(render, linkProps)
+    : render;
 
-  return <PaginationLinkView {...model} />;
+  return {
+    type: linkHref === undefined ? ("button" as const) : undefined,
+    nativeButton: nativeButton ?? (linkHref === undefined && !render),
+    render:
+      renderedElement ??
+      (linkHref === undefined ? undefined : <a href={linkHref}>{children}</a>),
+    role: linkHref === undefined ? role : "link",
+  };
+}
+
+type PaginationKeyboardEvent = Parameters<
+  NonNullable<PaginationLinkProps["onKeyDown"]>
+>[0];
+
+function getAnchorHref(
+  render: PaginationLinkProps["render"],
+  href: string | undefined,
+) {
+  const anchor =
+    React.isValidElement<React.ComponentProps<"a">>(render) &&
+    render.type === "a"
+      ? render
+      : undefined;
+
+  return href ?? anchor?.props.href;
+}
+
+function paginationLinkMeta({
+  disabledProp,
+  isActive,
+  page,
+  href,
+  render,
+  ariaLabel,
+  context,
+}: {
+  disabledProp: boolean | undefined;
+  isActive: boolean | undefined;
+  page: number | undefined;
+  href: string | undefined;
+  render: PaginationLinkProps["render"];
+  ariaLabel: string | undefined;
+  context: PaginationContextValue | null;
+}) {
+  const active =
+    isActive ?? (page !== undefined && context?.isCurrentPage(page));
+
+  const pageContent =
+    page === undefined ? undefined : (context?.formatNumber(page) ?? page);
+
+  const defaultLabel =
+    pageContent === undefined
+      ? undefined
+      : `${active ? "Current page," : "Go to page"} ${pageContent}`;
+
+  return {
+    disabled: paginationUnavailable(disabledProp, context),
+    active,
+    linkHref: getAnchorHref(render, href),
+    pageContent,
+    ariaLabel: ariaLabel ?? defaultLabel,
+  };
+}
+
+function handlePaginationLinkKey(
+  event: PaginationKeyboardEvent,
+  callback: PaginationLinkProps["onKeyDown"] | PaginationLinkProps["onKeyUp"],
+) {
+  callback?.(event);
+
+  if (isNativePaginationLink(event.currentTarget) && event.key === " ")
+    event.preventBaseUIHandler();
+}
+
+function handlePaginationLinkClick(
+  event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
+  disabled: boolean,
+  onClick: PaginationLinkProps["onClick"],
+  page: number | undefined,
+  context: PaginationContextValue | null,
+) {
+  if (disabled) {
+    event.preventDefault();
+
+    return;
+  }
+
+  onClick?.(event);
+
+  if (
+    !event.defaultPrevented &&
+    !isNativePaginationLink(event.currentTarget) &&
+    page !== undefined
+  )
+    context?.setPage(page);
+}
+
+function PaginationLink({
+  className,
+  isActive,
+  size: sizeProp,
+  variant: variantProp,
+  color: colorProp,
+  page,
+  onClick,
+  onKeyDown,
+  onKeyUp,
+  children,
+  disabled: disabledProp,
+  href,
+  render,
+  nativeButton,
+  target,
+  rel,
+  download,
+  "aria-label": ariaLabel,
+  "aria-describedby": describedBy,
+  ...props
+}: PaginationLinkProps) {
+  const context = usePaginationContext();
+
+  const meta = paginationLinkMeta({
+    disabledProp,
+    isActive,
+    page,
+    href,
+    render,
+    ariaLabel,
+    context,
+  });
+
+  const linkProps = paginationAnchorProps({
+    linkHref: meta.linkHref,
+    disabled: meta.disabled,
+    target,
+    rel,
+    download,
+  });
+
+  const targetProps = paginationLinkTarget({
+    linkHref: meta.linkHref,
+    nativeButton,
+    render,
+    linkProps,
+    children,
+    role: props.role,
+  });
+
+  const classes = paginationLinkVariants({
+    size: pickToken(sizeProp, context?.size, "default"),
+    variant: pickToken(variantProp, context?.variant, "default"),
+    color: pickToken(colorProp, context?.color, "default"),
+  });
+
+  return (
+    <ButtonPrimitive
+      data-slot="pagination-link"
+      {...props}
+      {...linkProps}
+      {...targetProps}
+      data-active={meta.active || undefined}
+      aria-current={meta.active ? "page" : undefined}
+      aria-label={meta.ariaLabel}
+      aria-controls={props["aria-controls"] ?? context?.controlsId}
+      aria-describedby={joinAriaIds(describedBy, context?.descriptionId)}
+      disabled={meta.disabled}
+      className={cn(
+        classes,
+        "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
+        className,
+      )}
+      onClick={(event) =>
+        handlePaginationLinkClick(event, meta.disabled, onClick, page, context)
+      }
+      onKeyDown={(event) => handlePaginationLinkKey(event, onKeyDown)}
+      onKeyUp={(event) => handlePaginationLinkKey(event, onKeyUp)}
+    >
+      {children ?? meta.pageContent}
+    </ButtonPrimitive>
+  );
+}
+
+const NAVIGATION_META = {
+  first: { Icon: IconChevronsLeft, label: "First", leading: true },
+  previous: { Icon: IconChevronLeft, label: "Previous", leading: true },
+  next: { Icon: IconChevronRight, label: "Next", leading: false },
+  last: { Icon: IconChevronsRight, label: "Last", leading: false },
+} as const;
+
+function getNavigationControl(
+  direction: "first" | "previous" | "next" | "last",
+  context: PaginationContextValue | null,
+) {
+  const meta = NAVIGATION_META[direction];
+
+  const atBoundary =
+    context?.managed && (meta.leading ? !context.hasPrev : !context.hasNext);
+
+  const action = {
+    first: context?.firstPage,
+    previous: context?.prevPage,
+    next: context?.nextPage,
+    last: context?.lastPage,
+  }[direction];
+
+  return { ...meta, atBoundary, action };
 }
 
 type PaginationNavigationProps = Omit<
@@ -260,23 +746,20 @@ function PaginationNavigation({
 }: PaginationNavigationProps & {
   direction: "first" | "previous" | "next" | "last";
 }) {
-  const resolveAction2 = () => paginationResolveAction2(direction, context);
-
   const context = usePaginationContext();
-  const leading = direction === "first" || direction === "previous";
 
-  const atBoundary =
-    context?.managed && (leading ? !context.hasPrev : !context.hasNext);
+  const { Icon, label, leading, atBoundary, action } = getNavigationControl(
+    direction,
+    context,
+  );
 
-  const Icon = paginationNavigationIcons[direction];
-
-  const label =
-    text ??
-    { first: "First", previous: "Previous", next: "Next", last: "Last" }[
-      direction
-    ];
-
-  const action = resolveAction2();
+  const icon = (
+    <Icon
+      data-slot="pagination-navigation-icon"
+      className="size-4 rtl:rotate-180"
+      aria-hidden="true"
+    />
+  );
 
   return (
     // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
@@ -297,12 +780,18 @@ function PaginationNavigation({
       }}
     >
       {children ?? (
-        <PaginationNavigationIconView
-          leading={leading}
-          Icon={Icon}
-          showLabel={showLabel}
-          label={label}
-        />
+        <>
+          {leading && icon}
+          {showLabel && (
+            <span
+              data-slot="pagination-navigation-label"
+              className="hidden @sm/pagination:inline"
+            >
+              {text ?? label}
+            </span>
+          )}
+          {!leading && icon}
+        </>
       )}
     </PaginationLink>
   );
@@ -360,10 +849,7 @@ function PaginationEllipsis({
         disabled || context.disabled || context.loading || !context.pageCount
       }
       aria-label={ariaLabel}
-      aria-describedby={
-        [describedBy, context.descriptionId].filter(Boolean).join(" ") ||
-        undefined
-      }
+      aria-describedby={joinAriaIds(describedBy, context.descriptionId)}
       className={cn(
         paginationLinkVariants({
           size: context.size,
@@ -382,6 +868,28 @@ function PaginationEllipsis({
   );
 }
 
+function focusActivePageOrNav(paginationId: string) {
+  const nav = document.getElementById(paginationId);
+
+  const active = Array.from(
+    nav?.querySelectorAll<HTMLElement>('[aria-current="page"]') ?? [],
+  ).find(
+    (element) =>
+      element.getClientRects().length > 0 &&
+      element.tabIndex >= 0 &&
+      !element.matches(":disabled, [aria-disabled=true]"),
+  );
+
+  if (active) return active;
+
+  if (!nav) return true;
+  // Returning a non-tabbable nav lets Base UI choose its first
+  // tabbable child. Focus it explicitly without adding a tab stop.
+  nav.focus({ preventScroll: true });
+
+  return false;
+}
+
 function PaginationEllipsisPopup({
   getPageHref,
   onJump,
@@ -396,13 +904,45 @@ function PaginationEllipsisPopup({
   if (!context) return null;
 
   return (
-    <PaginationEllipsisPositionerView
-      focusCurrentPage={focusCurrentPage}
-      context={context}
-      reduced={reduced}
-      getPageHref={getPageHref}
-      onJump={onJump}
-    />
+    <PopoverPrimitive.Portal>
+      <PopoverPrimitive.Positioner
+        data-slot="pagination-ellipsis-positioner"
+        side="bottom"
+        sideOffset={6}
+        collisionPadding={16}
+        className="z-50"
+      >
+        <PopoverPrimitive.Popup
+          data-slot="pagination-ellipsis-popup"
+          initialFocus
+          finalFocus={
+            focusCurrentPage
+              ? () => focusActivePageOrNav(context.paginationId)
+              : undefined
+          }
+          className={cn(
+            "max-w-[min(var(--available-width),calc(100vw-2rem))] rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-md outline-none",
+            {
+              "origin-(--transform-origin) transition-[opacity,scale] duration-200 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0":
+                !reduced,
+            },
+          )}
+        >
+          <PopoverPrimitive.Title
+            data-slot="pagination-ellipsis-title"
+            className="sr-only"
+          >
+            Go to page
+          </PopoverPrimitive.Title>
+          <PaginationJump
+            showLabel={false}
+            aria-label={`Page number, 1 to ${context.formatNumber(context.pageCount)}`}
+            getPageHref={getPageHref}
+            onJump={onJump}
+          />
+        </PopoverPrimitive.Popup>
+      </PopoverPrimitive.Positioner>
+    </PopoverPrimitive.Portal>
   );
 }
 
@@ -553,6 +1093,33 @@ interface PaginationSizeSelectorProps {
   "aria-describedby"?: string;
 }
 
+function paginationSizeChoices(
+  options: readonly number[],
+  context: PaginationContextValue | null,
+) {
+  const format = (value: number) =>
+    context?.formatNumber(value) ?? String(value);
+
+  const values = Array.from(
+    new Set(
+      [...options, context?.pageSize ?? 10].filter(
+        (value) => Number.isSafeInteger(value) && value > 0,
+      ),
+    ),
+  );
+
+  const selected = context?.pageSize ?? values[0] ?? 10;
+
+  return {
+    sizes: values.map((value) => ({
+      value: String(value),
+      label: format(value),
+    })),
+    selected,
+    selectedLabel: format(selected),
+  };
+}
+
 function PaginationSizeSelector({
   className,
   options = [10, 20, 50, 100],
@@ -599,10 +1166,10 @@ function PaginationSizeSelector({
         placeholder={selectedLabel}
         disabled={paginationUnavailable(disabled, context)}
         aria-label={ariaLabel ?? label}
-        aria-describedby={paginationDescription(
-          [describedBy, suffix && suffixId].filter(Boolean).join(" ") ||
-            undefined,
-          context,
+        aria-describedby={joinAriaIds(
+          describedBy,
+          suffix && suffixId,
+          context?.descriptionId,
         )}
         size="xs"
         className={cn(
@@ -627,49 +1194,6 @@ function PaginationSizeSelector({
   );
 }
 
-function paginationUnavailable(
-  disabled: boolean | undefined,
-  context: PaginationContextValue | null,
-) {
-  return Boolean(disabled || context?.disabled || context?.loading);
-}
-
-function paginationDescription(
-  describedBy: string | undefined,
-  context: PaginationContextValue | null,
-) {
-  return (
-    [describedBy, context?.descriptionId].filter(Boolean).join(" ") || undefined
-  );
-}
-
-function paginationSizeChoices(
-  options: readonly number[],
-  context: PaginationContextValue | null,
-) {
-  const format = (value: number) =>
-    context?.formatNumber(value) ?? String(value);
-
-  const values = Array.from(
-    new Set(
-      [...options, context?.pageSize ?? 10].filter(
-        (value) => Number.isSafeInteger(value) && value > 0,
-      ),
-    ),
-  );
-
-  const selected = context?.pageSize ?? values[0] ?? 10;
-
-  return {
-    sizes: values.map((value) => ({
-      value: String(value),
-      label: format(value),
-    })),
-    selected,
-    selectedLabel: format(selected),
-  };
-}
-
 interface PaginationJumpProps extends Omit<
   InputPrimitive.Props,
   "className" | "value" | "defaultValue" | "onValueChange" | "type"
@@ -691,10 +1215,270 @@ function getValidJumpPage(value: string, pageCount: number) {
     : null;
 }
 
-function PaginationJump(arg0: PaginationJumpProps) {
-  const model = usePaginationJumpModel(arg0);
+function submitJumpPage(
+  event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
+  nextPage: number | null,
+  context: PaginationContextValue | null,
+  setError: React.Dispatch<React.SetStateAction<string>>,
+  onJump: ((page: number) => void) | undefined,
+  setValue: React.Dispatch<React.SetStateAction<string>>,
+) {
+  if (nextPage === null || !context) {
+    event.preventDefault();
+    setError(
+      `Enter a page from 1 to ${context?.formatNumber(context.pageCount) ?? 0}.`,
+    );
 
-  return <PaginationJumpView {...model} />;
+    return;
+  }
+
+  // Leave native URL activation and modified clicks untouched.
+  if (isNativePaginationLink(event.currentTarget)) return;
+  setError("");
+  onJump?.(nextPage);
+  setValue("");
+}
+
+type PaginationJumpInputNativeProps = Omit<
+  PaginationJumpProps,
+  | "className"
+  | "label"
+  | "showLabel"
+  | "onJump"
+  | "getPageHref"
+  | "disabled"
+  | "id"
+  | "onKeyDown"
+  | "aria-label"
+  | "aria-describedby"
+>;
+
+interface PaginationJumpInputProps {
+  inputId: string;
+  value: string;
+  placeholder: string;
+  unavailable: boolean;
+  hasError: boolean;
+  ariaLabel: string;
+  describedBy: string | undefined;
+  onKeyDown: PaginationJumpProps["onKeyDown"];
+  onValueChange: (next: string) => void;
+  onEnter: () => void;
+  props: PaginationJumpInputNativeProps;
+}
+
+function PaginationJumpInput({
+  inputId,
+  value,
+  placeholder,
+  unavailable,
+  hasError,
+  ariaLabel,
+  describedBy,
+  onKeyDown,
+  onValueChange,
+  onEnter,
+  props,
+}: PaginationJumpInputProps) {
+  return (
+    <InputPrimitive
+      {...props}
+      id={inputId}
+      data-slot="pagination-jump-input"
+      type="text"
+      inputMode="numeric"
+      value={value}
+      onValueChange={onValueChange}
+      onKeyDown={(event) => {
+        onKeyDown?.(event);
+
+        if (!event.defaultPrevented && event.key === "Enter") {
+          event.preventDefault();
+          onEnter();
+        }
+      }}
+      disabled={unavailable}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      aria-invalid={hasError || undefined}
+      aria-describedby={describedBy}
+      className="min-h-9 w-16 rounded-md border border-input bg-background px-2 text-center text-base tabular-nums outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-destructive sm:text-sm pointer-coarse:min-h-11"
+    />
+  );
+}
+
+function getJumpState(
+  value: string,
+  disabled: boolean | undefined,
+  context: PaginationContextValue | null,
+  getPageHref: ((page: number) => string) | undefined,
+) {
+  const nextPage = getValidJumpPage(value, context?.pageCount ?? 0);
+
+  const unavailable =
+    paginationUnavailable(disabled, context) || !context?.pageCount;
+
+  const submitHref =
+    !unavailable && nextPage !== null ? getPageHref?.(nextPage) : undefined;
+
+  return {
+    nextPage,
+    unavailable,
+    submitHref,
+    placeholder: String(context?.page ?? 1),
+  };
+}
+
+interface PaginationJumpControlsProps {
+  showLabel: boolean;
+  label: string;
+  inputId: string;
+  errorId: string | undefined;
+  describedBy: string | undefined;
+  ariaLabel: string | undefined;
+  value: string;
+  error: string;
+  onValueChange: (next: string) => void;
+  onKeyDown: PaginationJumpProps["onKeyDown"];
+  onJump: PaginationJumpProps["onJump"];
+  getPageHref: PaginationJumpProps["getPageHref"];
+  disabled: boolean | undefined;
+  setError: React.Dispatch<React.SetStateAction<string>>;
+  setValue: React.Dispatch<React.SetStateAction<string>>;
+  props: PaginationJumpInputNativeProps;
+}
+
+function PaginationJumpControls({
+  showLabel,
+  label,
+  inputId,
+  errorId,
+  describedBy,
+  ariaLabel,
+  value,
+  error,
+  onValueChange,
+  onKeyDown,
+  onJump,
+  getPageHref,
+  disabled,
+  setError,
+  setValue,
+  props,
+}: PaginationJumpControlsProps) {
+  const context = usePaginationContext();
+  const goRef = React.useRef<HTMLElement>(null);
+  const jump = getJumpState(value, disabled, context, getPageHref);
+
+  return (
+    <div
+      data-slot="pagination-jump-controls"
+      className="flex min-w-0 flex-wrap items-center gap-2"
+    >
+      {showLabel && (
+        <label
+          data-slot="pagination-jump-label"
+          htmlFor={inputId}
+          className="text-sm text-muted-foreground"
+        >
+          {label}
+        </label>
+      )}
+      <PaginationJumpInput
+        props={props}
+        inputId={inputId}
+        value={value}
+        placeholder={jump.placeholder}
+        unavailable={jump.unavailable}
+        hasError={Boolean(error)}
+        ariaLabel={ariaLabel ?? label}
+        describedBy={joinAriaIds(describedBy, context?.descriptionId, errorId)}
+        onKeyDown={onKeyDown}
+        onValueChange={onValueChange}
+        onEnter={() => goRef.current?.click()}
+      />
+      <PaginationLink
+        ref={goRef}
+        data-slot="pagination-jump-submit"
+        aria-label="Go"
+        page={jump.nextPage ?? undefined}
+        href={jump.submitHref}
+        disabled={jump.unavailable}
+        variant="outline"
+        onClick={(event) =>
+          submitJumpPage(
+            event,
+            jump.nextPage,
+            context,
+            setError,
+            onJump,
+            setValue,
+          )
+        }
+      >
+        Go
+      </PaginationLink>
+    </div>
+  );
+}
+
+function PaginationJump({
+  className,
+  label = "Go to page",
+  showLabel = true,
+  onJump,
+  getPageHref,
+  disabled,
+  id,
+  onKeyDown,
+  "aria-label": ariaLabel,
+  "aria-describedby": describedBy,
+  ...props
+}: PaginationJumpProps) {
+  const generatedId = React.useId();
+  const inputId = id ?? generatedId;
+  const [value, setValue] = React.useState("");
+  const [error, setError] = React.useState("");
+  const errorId = error ? `${inputId}-error` : undefined;
+
+  return (
+    <div
+      data-slot="pagination-jump"
+      className={cn("flex min-w-0 flex-col gap-2", className)}
+    >
+      <PaginationJumpControls
+        showLabel={showLabel}
+        label={label}
+        inputId={inputId}
+        errorId={errorId}
+        describedBy={describedBy}
+        ariaLabel={ariaLabel}
+        value={value}
+        error={error}
+        onValueChange={(next) => {
+          setValue(next);
+          setError("");
+        }}
+        onKeyDown={onKeyDown}
+        onJump={onJump}
+        getPageHref={getPageHref}
+        disabled={disabled}
+        setError={setError}
+        setValue={setValue}
+        props={props}
+      />
+      {error && (
+        <p
+          data-slot="pagination-jump-error"
+          id={errorId}
+          className="text-sm text-destructive"
+          role="alert"
+        >
+          {error}
+        </p>
+      )}
+    </div>
+  );
 }
 
 function getPaginationAnnouncement(
@@ -791,6 +1575,14 @@ interface KiraCursorPaginationProps extends Omit<
 
 type KiraPaginationProps = KiraPagePaginationProps | KiraCursorPaginationProps;
 
+function pageHrefIf(
+  enabled: boolean,
+  page: number,
+  getPageHref: ((page: number) => string) | undefined,
+) {
+  return enabled ? getPageHref?.(page) : undefined;
+}
+
 function KiraPaginationNavigation({
   getPageHref,
   showEdges,
@@ -805,20 +1597,346 @@ function KiraPaginationNavigation({
   if (!context) return null;
 
   return (
-    <PaginationContentView
-      showEdges={showEdges}
-      context={context}
-      getPageHref={getPageHref}
-      showLabels={showLabels}
-      mobileMaxPages={mobileMaxPages}
-    />
+    <PaginationContent>
+      {showEdges && (
+        <PaginationItem mobileHide>
+          <PaginationFirst href={pageHrefIf(context.hasPrev, 1, getPageHref)} />
+        </PaginationItem>
+      )}
+      <PaginationItem>
+        <PaginationPrevious
+          showLabel={showLabels}
+          href={pageHrefIf(context.hasPrev, context.page - 1, getPageHref)}
+        />
+      </PaginationItem>
+      <PaginationPages
+        getPageHref={getPageHref}
+        mobileMaxPages={mobileMaxPages}
+      />
+      <PaginationItem>
+        <PaginationNext
+          showLabel={showLabels}
+          href={pageHrefIf(context.hasNext, context.page + 1, getPageHref)}
+        />
+      </PaginationItem>
+      {showEdges && (
+        <PaginationItem mobileHide>
+          <PaginationLast
+            href={pageHrefIf(context.hasNext, context.pageCount, getPageHref)}
+          />
+        </PaginationItem>
+      )}
+    </PaginationContent>
   );
 }
 
-function KiraCursorPagination(arg0: KiraCursorPaginationProps) {
-  const model = useKiraCursorPaginationModel(arg0);
+function cursorPaginationStatus({
+  loading,
+  loadingText,
+  error,
+  onRetry,
+  page,
+  itemCount,
+  hasNextPage,
+  format,
+}: {
+  loading: boolean;
+  loadingText: string;
+  error: React.ReactNode;
+  onRetry: (() => void) | undefined;
+  page: number | undefined;
+  itemCount: number | undefined;
+  hasNextPage: boolean;
+  format: (value: number) => string;
+}) {
+  if (loading) return loadingText;
 
-  return <KiraCursorPaginationView {...model} />;
+  if (error) {
+    return (
+      <>
+        {error} {onRetry && "Try again is available."}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {page !== undefined && `Page ${format(Math.max(1, page))}. `}
+      {itemCount !== undefined && `Showing ${format(itemCount)} results. `}
+      {!hasNextPage && "End of results."}
+    </>
+  );
+}
+
+function CursorPaginationError({
+  error,
+  onRetry,
+  disabled,
+  size,
+}: {
+  error: React.ReactNode;
+  onRetry: (() => void) | undefined;
+  disabled: boolean;
+  size: PaginationContextValue["size"];
+}) {
+  return (
+    <div
+      data-slot="pagination-error"
+      className="flex flex-wrap items-center gap-2 text-sm text-destructive"
+    >
+      <IconAlertCircle
+        data-slot="pagination-error-icon"
+        className="size-4 shrink-0"
+        aria-hidden="true"
+      />
+      <span
+        data-slot="pagination-error-message"
+        className="min-w-0 wrap-anywhere"
+      >
+        {error}
+      </span>
+      {onRetry && (
+        <PaginationLink
+          data-slot="pagination-retry"
+          onClick={onRetry}
+          disabled={disabled}
+          size={size}
+          variant="outline"
+        >
+          Try again
+        </PaginationLink>
+      )}
+    </div>
+  );
+}
+
+function CursorPaginationFeedback(options: {
+  loading: boolean;
+  loadingText: string;
+  error: React.ReactNode;
+  onRetry: (() => void) | undefined;
+  disabled: boolean;
+  size: PaginationContextValue["size"];
+  reasonId: string | undefined;
+  disabledReason: React.ReactNode;
+  page: number | undefined;
+  itemCount: number | undefined;
+  hasNextPage: boolean;
+  format: (value: number) => string;
+}) {
+  const status = cursorPaginationStatus(options);
+
+  return (
+    <>
+      {options.loading && (
+        <p
+          data-slot="pagination-loading"
+          className="flex items-center gap-2 text-sm text-muted-foreground"
+        >
+          <Spinner size="sm" variant="muted" />
+          {options.loadingText}
+        </p>
+      )}
+      {!options.loading && options.error && (
+        <CursorPaginationError
+          error={options.error}
+          onRetry={options.onRetry}
+          disabled={options.disabled}
+          size={options.size}
+        />
+      )}
+      {options.reasonId && (
+        <p
+          data-slot="pagination-disabled-reason"
+          id={options.reasonId}
+          className="text-sm text-muted-foreground"
+        >
+          {options.disabledReason}
+        </p>
+      )}
+      <output
+        data-slot="pagination-status"
+        aria-live="polite"
+        aria-atomic="true"
+        className="block sr-only"
+      >
+        {status}
+      </output>
+    </>
+  );
+}
+
+const KIRA_CURSOR_OMIT_KEYS = [
+  "mode",
+  "hasPreviousPage",
+  "hasNextPage",
+  "onPreviousPage",
+  "onNextPage",
+  "previousHref",
+  "nextHref",
+  "page",
+  "itemCount",
+  "size",
+  "variant",
+  "color",
+  "loading",
+  "loadingText",
+  "error",
+  "onRetry",
+  "disabled",
+  "disabledReason",
+  "controlsId",
+  "locale",
+  "className",
+  "id",
+  "children",
+  "aria-label",
+] as const;
+
+function CursorPaginationNav({
+  unavailable,
+  resolved,
+  reasonId,
+  format,
+}: {
+  unavailable: boolean;
+  resolved: ReturnType<
+    typeof resolveComponentDefaults<
+      KiraCursorPaginationProps,
+      typeof KIRA_CURSOR_DEFAULTS
+    >
+  >;
+  reasonId: string | undefined;
+  format: (value: number) => string;
+}) {
+  const linkShared = {
+    size: resolved.size,
+    variant: resolved.variant,
+    color: resolved.color,
+    "aria-controls": resolved.controlsId,
+    "aria-describedby": reasonId,
+    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
+    className: "gap-1.5",
+  };
+
+  return (
+    <PaginationContent>
+      <PaginationItem>
+        <PaginationLink
+          {...linkShared}
+          data-slot="pagination-previous"
+          disabled={unavailable || !resolved.hasPreviousPage}
+          href={resolved.previousHref}
+          aria-label="Previous results"
+          onClick={resolved.onPreviousPage}
+        >
+          <IconChevronLeft
+            data-slot="pagination-navigation-icon"
+            className="size-4 rtl:rotate-180"
+            aria-hidden="true"
+          />
+          <span data-slot="pagination-navigation-label">Previous</span>
+        </PaginationLink>
+      </PaginationItem>
+      <PaginationItem>
+        <span
+          data-slot="pagination-cursor-position"
+          className="px-2 text-sm text-muted-foreground tabular-nums"
+        >
+          {resolved.page === undefined
+            ? "Results"
+            : `Page ${format(Math.max(1, resolved.page))}`}
+        </span>
+      </PaginationItem>
+      <PaginationItem>
+        <PaginationLink
+          {...linkShared}
+          data-slot="pagination-next"
+          disabled={unavailable || !resolved.hasNextPage}
+          href={resolved.nextHref}
+          aria-label="Next results"
+          onClick={resolved.onNextPage}
+        >
+          <span data-slot="pagination-navigation-label">Next</span>
+          <IconChevronRight
+            data-slot="pagination-navigation-icon"
+            className="size-4 rtl:rotate-180"
+            aria-hidden="true"
+          />
+        </PaginationLink>
+      </PaginationItem>
+    </PaginationContent>
+  );
+}
+
+function KiraCursorPagination(input: KiraCursorPaginationProps) {
+  const resolved = resolveComponentDefaults(input, KIRA_CURSOR_DEFAULTS);
+  const props = omitComponentProps(resolved, KIRA_CURSOR_OMIT_KEYS);
+  const generatedId = React.useId();
+  const rootId = resolved.id ?? generatedId;
+  const formatter = new Intl.NumberFormat(resolved.locale);
+
+  const format = (value: number) =>
+    formatter.format(
+      Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)),
+    );
+
+  const reasonId =
+    resolved.disabled && resolved.disabledReason
+      ? `${rootId}-reason`
+      : undefined;
+
+  const unavailable = resolved.disabled || resolved.loading;
+
+  return (
+    <nav
+      {...props}
+      id={rootId}
+      data-slot="pagination"
+      data-kira-pagination=""
+      data-mode={resolved.mode}
+      data-loading={resolved.loading || undefined}
+      aria-label={resolved["aria-label"]}
+      aria-busy={resolved.loading || undefined}
+      className={cn(
+        paginationVariants({ size: resolved.size }),
+        "flex-col items-start",
+        resolved.className,
+      )}
+    >
+      {resolved.itemCount !== undefined && (
+        <p
+          data-slot="pagination-info"
+          className="text-sm text-muted-foreground tabular-nums"
+        >
+          {resolved.itemCount === 0
+            ? "No results in this batch"
+            : `${format(resolved.itemCount)} results in this batch`}
+        </p>
+      )}
+      <CursorPaginationNav
+        unavailable={unavailable}
+        resolved={resolved}
+        reasonId={reasonId}
+        format={format}
+      />
+      <CursorPaginationFeedback
+        loading={resolved.loading}
+        loadingText={resolved.loadingText}
+        error={resolved.error}
+        onRetry={resolved.onRetry}
+        disabled={resolved.disabled}
+        size={resolved.size}
+        reasonId={reasonId}
+        disabledReason={resolved.disabledReason}
+        page={resolved.page}
+        itemCount={resolved.itemCount}
+        hasNextPage={resolved.hasNextPage}
+        format={format}
+      />
+      {resolved.children}
+    </nav>
+  );
 }
 
 function KiraPagination(props: KiraPaginationProps) {
@@ -826,42 +1944,24 @@ function KiraPagination(props: KiraPaginationProps) {
 
   const {
     mode: _mode,
-    showInfo = true,
+    showInfo,
     infoFormat,
     emptyInfoText,
     infoMobileCompact,
-    showSizeSelector = false,
+    showSizeSelector,
     pageSizeOptions,
     pageSizeLabel,
     pageSizeSuffix,
-    showJump = false,
-    showEdges = false,
-    showLabels = false,
-    mobileMaxPages = 1,
+    showJump,
+    showEdges,
+    showLabels,
+    mobileMaxPages,
     getPageHref,
     children,
     error,
     onRetry,
     ...paginationProps
-  } = props;
-
-  const buildInfo = () =>
-    showInfo ? (
-      <PaginationInfo
-        format={infoFormat}
-        emptyText={emptyInfoText}
-        mobileCompact={infoMobileCompact}
-      />
-    ) : null;
-
-  const buildNavigation = () => (
-    <KiraPaginationNavigation
-      getPageHref={getPageHref}
-      showEdges={showEdges}
-      showLabels={showLabels}
-      mobileMaxPages={mobileMaxPages}
-    />
-  );
+  } = resolveComponentDefaults(props, KIRA_PAGE_DEFAULTS);
 
   return (
     <Pagination
@@ -875,7 +1975,13 @@ function KiraPagination(props: KiraPaginationProps) {
         data-slot="pagination-overview"
         className="flex min-w-0 w-full flex-wrap items-center justify-between gap-3"
       >
-        {buildInfo()}
+        {showInfo ? (
+          <PaginationInfo
+            format={infoFormat}
+            emptyText={emptyInfoText}
+            mobileCompact={infoMobileCompact}
+          />
+        ) : null}
         <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-3">
           {showSizeSelector && (
             <PaginationSizeSelector
@@ -884,7 +1990,12 @@ function KiraPagination(props: KiraPaginationProps) {
               suffix={pageSizeSuffix}
             />
           )}
-          {buildNavigation()}
+          <KiraPaginationNavigation
+            getPageHref={getPageHref}
+            showEdges={showEdges}
+            showLabels={showLabels}
+            mobileMaxPages={mobileMaxPages}
+          />
         </div>
       </div>
       {showJump && (
@@ -893,30 +2004,8 @@ function KiraPagination(props: KiraPaginationProps) {
         </div>
       )}
       {children}
-      <KiraPaginationResultStatus
-        error={error}
-        onRetry={onRetry}
-        loadingText={paginationProps.loadingText}
-        loading={paginationProps.loading}
-      />
+      <PaginationStatus loadingText={paginationProps.loadingText} />
     </Pagination>
-  );
-}
-
-function KiraPaginationResultStatus({
-  error,
-  onRetry,
-  loadingText,
-  loading,
-}: Pick<PaginationProps, "error" | "onRetry" | "loadingText" | "loading">) {
-  return (
-    <PaginationStatus loadingText={loadingText}>
-      {error && !loading ? (
-        <>
-          {error} {onRetry && "Try again is available."}
-        </>
-      ) : undefined}
-    </PaginationStatus>
   );
 }
 
@@ -973,1643 +2062,3 @@ export type {
   PageRangeItem,
   PaginationRangeItem,
 } from "@/hooks/use-pagination";
-
-function resolvePaginationOptions({
-  size = "default",
-  variant = "default",
-  color = "default",
-  disabled = false,
-  loading = false,
-  loadingText = "Loading results…",
-}: {
-  size?: PaginationProps["size"];
-  variant?: PaginationProps["variant"];
-  color?: PaginationProps["color"];
-  disabled?: PaginationProps["disabled"];
-  loading?: PaginationProps["loading"];
-  loadingText?: PaginationProps["loadingText"];
-}) {
-  return { size, variant, color, disabled, loading, loadingText };
-}
-
-function resolvePaginationOptions2({
-  locale = "en-US",
-  ariaLabel = "Pagination",
-}: {
-  locale?: PaginationProps["locale"];
-  ariaLabel?: PaginationProps["aria-label"];
-}) {
-  return { locale, ariaLabel };
-}
-
-function resolveKiraCursorPaginationOptions({
-  hasPreviousPage = false,
-  size = "default",
-  variant = "outline",
-  color = "default",
-  loading = false,
-  loadingText = "Loading results…",
-}: {
-  hasPreviousPage?: KiraCursorPaginationProps["hasPreviousPage"];
-  size?: KiraCursorPaginationProps["size"];
-  variant?: KiraCursorPaginationProps["variant"];
-  color?: KiraCursorPaginationProps["color"];
-  loading?: KiraCursorPaginationProps["loading"];
-  loadingText?: KiraCursorPaginationProps["loadingText"];
-}) {
-  return { hasPreviousPage, size, variant, color, loading, loadingText };
-}
-
-function resolveKiraCursorPaginationOptions2({
-  disabled = false,
-  locale = "en-US",
-  ariaLabel = "Results pagination",
-}: {
-  disabled?: KiraCursorPaginationProps["disabled"];
-  locale?: KiraCursorPaginationProps["locale"];
-  ariaLabel?: KiraCursorPaginationProps["aria-label"];
-}) {
-  return { disabled, locale, ariaLabel };
-}
-
-function PaginationErrorView({
-  error,
-  onRetry,
-  disabled,
-  size,
-}: {
-  error: React.ReactNode;
-  onRetry: (() => void) | undefined;
-  disabled: boolean;
-  size: "default" | "sm" | "lg" | null;
-}) {
-  return (
-    <div
-      data-slot="pagination-error"
-      className="flex w-full flex-wrap items-center gap-2 text-sm text-destructive"
-    >
-      <IconAlertCircle
-        data-slot="pagination-error-icon"
-        className="size-4 shrink-0"
-        aria-hidden="true"
-      />
-      <span
-        data-slot="pagination-error-message"
-        className="min-w-0 wrap-anywhere"
-      >
-        {error}
-      </span>
-      {onRetry && (
-        <ButtonPrimitive
-          type="button"
-          data-slot="pagination-retry"
-          disabled={disabled}
-          onClick={onRetry}
-          className={cn(
-            paginationLinkVariants({
-              size: size ?? "default",
-              variant: "outline",
-            }),
-            "text-foreground",
-          )}
-        >
-          Try again
-        </ButtonPrimitive>
-      )}
-    </div>
-  );
-}
-
-function PaginationNavigationIconView({
-  leading,
-  Icon,
-  showLabel,
-  label,
-}: {
-  leading: boolean;
-  Icon: typeof IconChevronLeft;
-  showLabel: boolean;
-  label: string;
-}) {
-  return (
-    <>
-      {leading && (
-        <Icon
-          data-slot="pagination-navigation-icon"
-          className="size-4 rtl:rotate-180"
-          aria-hidden="true"
-        />
-      )}
-      {showLabel && (
-        <span
-          data-slot="pagination-navigation-label"
-          className="hidden @sm/pagination:inline"
-        >
-          {label}
-        </span>
-      )}
-      {!leading && (
-        <Icon
-          data-slot="pagination-navigation-icon"
-          className="size-4 rtl:rotate-180"
-          aria-hidden="true"
-        />
-      )}
-    </>
-  );
-}
-
-function PaginationEllipsisPositionerView({
-  focusCurrentPage,
-  context,
-  reduced,
-  getPageHref,
-  onJump,
-}: {
-  focusCurrentPage: boolean;
-  context: PaginationContextValue;
-  reduced: boolean;
-  getPageHref: ((page: number) => string) | undefined;
-  onJump: (page: number) => void;
-}) {
-  return (
-    <PopoverPrimitive.Portal>
-      <PopoverPrimitive.Positioner
-        data-slot="pagination-ellipsis-positioner"
-        side="bottom"
-        sideOffset={6}
-        collisionPadding={16}
-        className="z-50"
-      >
-        <PopoverPrimitive.Popup
-          data-slot="pagination-ellipsis-popup"
-          initialFocus
-          finalFocus={
-            focusCurrentPage
-              ? () => {
-                  const nav = document.getElementById(context.paginationId);
-
-                  const active = Array.from(
-                    nav?.querySelectorAll<HTMLElement>(
-                      '[aria-current="page"]',
-                    ) ?? [],
-                  ).find(
-                    (element) =>
-                      element.getClientRects().length > 0 &&
-                      element.tabIndex >= 0 &&
-                      !element.matches(":disabled, [aria-disabled=true]"),
-                  );
-
-                  if (active) return active;
-
-                  if (!nav) return true;
-                  // Returning a non-tabbable nav lets Base UI choose its first
-                  // tabbable child. Focus it explicitly without adding a tab stop.
-                  nav.focus({ preventScroll: true });
-
-                  return false;
-                }
-              : undefined
-          }
-          className={cn(
-            "max-w-[min(var(--available-width),calc(100vw-2rem))] rounded-lg border border-border bg-popover p-2 text-popover-foreground shadow-md outline-none",
-            {
-              "origin-(--transform-origin) transition-[opacity,scale] duration-200 ease-out data-starting-style:scale-95 data-starting-style:opacity-0 data-ending-style:scale-95 data-ending-style:opacity-0":
-                !reduced,
-            },
-          )}
-        >
-          <PopoverPrimitive.Title
-            data-slot="pagination-ellipsis-title"
-            className="sr-only"
-          >
-            Go to page
-          </PopoverPrimitive.Title>
-          <PaginationJump
-            showLabel={false}
-            aria-label={`Page number, 1 to ${context.formatNumber(context.pageCount)}`}
-            getPageHref={getPageHref}
-            onJump={onJump}
-          />
-        </PopoverPrimitive.Popup>
-      </PopoverPrimitive.Positioner>
-    </PopoverPrimitive.Portal>
-  );
-}
-
-// oxlint-disable-next-line eslint/complexity -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function PaginationContentView({
-  showEdges,
-  context,
-  getPageHref,
-  showLabels,
-  mobileMaxPages,
-}: {
-  showEdges: boolean | undefined;
-  context: PaginationContextValue;
-  getPageHref: ((page: number) => string) | undefined;
-  showLabels: boolean | undefined;
-  mobileMaxPages: number | undefined;
-}) {
-  return (
-    <PaginationContent>
-      {showEdges && (
-        <PaginationItem mobileHide>
-          <PaginationFirst
-            href={context.hasPrev ? getPageHref?.(1) : undefined}
-          />
-        </PaginationItem>
-      )}
-      <PaginationItem>
-        <PaginationPrevious
-          showLabel={showLabels}
-          href={context.hasPrev ? getPageHref?.(context.page - 1) : undefined}
-        />
-      </PaginationItem>
-      <PaginationPages
-        getPageHref={getPageHref}
-        mobileMaxPages={mobileMaxPages}
-      />
-      <PaginationItem>
-        <PaginationNext
-          showLabel={showLabels}
-          href={context.hasNext ? getPageHref?.(context.page + 1) : undefined}
-        />
-      </PaginationItem>
-      {showEdges && (
-        <PaginationItem mobileHide>
-          <PaginationLast
-            href={
-              context.hasNext ? getPageHref?.(context.pageCount) : undefined
-            }
-          />
-        </PaginationItem>
-      )}
-    </PaginationContent>
-  );
-}
-
-function PaginationErrorView2({
-  error,
-  onRetry,
-  disabled,
-  size,
-}: {
-  error: React.ReactNode;
-  onRetry: (() => void) | undefined;
-  disabled: boolean;
-  size: "default" | "sm" | "lg";
-}) {
-  return (
-    <div
-      data-slot="pagination-error"
-      className="flex flex-wrap items-center gap-2 text-sm text-destructive"
-    >
-      <IconAlertCircle
-        data-slot="pagination-error-icon"
-        className="size-4 shrink-0"
-        aria-hidden="true"
-      />
-      <span
-        data-slot="pagination-error-message"
-        className="min-w-0 wrap-anywhere"
-      >
-        {error}
-      </span>
-      {onRetry && (
-        <PaginationLink
-          data-slot="pagination-retry"
-          onClick={onRetry}
-          disabled={disabled}
-          size={size}
-          variant="outline"
-        >
-          Try again
-        </PaginationLink>
-      )}
-    </div>
-  );
-}
-
-// SAFETY: Lists non-DOM pagination options omitted before spreading onto <nav>.
-const PAGINATION_DOM_OMIT_KEYS = [
-  "className",
-  "children",
-  "id",
-  "error",
-  "onRetry",
-  "disabledReason",
-  "disabled",
-  "loading",
-  "loadingText",
-  "controlsId",
-  "locale",
-  "size",
-  "variant",
-  "color",
-  "total",
-  "defaultTotal",
-  "pageSize",
-  "defaultPageSize",
-  "defaultPage",
-  "page",
-  "onPageChange",
-  "onPageSizeChange",
-  "onTotalChange",
-  "onPaginationChange",
-  "maxPages",
-  "keepInBounds",
-  "aria-label",
-] as const;
-
-function usePaginationModel(input: PaginationProps) {
-  const { className, children, id, error, onRetry, disabledReason, pageSize } =
-    input;
-
-  const props = omitComponentProps(input, PAGINATION_DOM_OMIT_KEYS);
-
-  const presentation = usePaginationPresentation(input);
-  const generatedId = React.useId();
-  const paginationId = id ?? generatedId;
-  const [jumpOpen, setJumpOpen] = React.useState(false);
-  const [jumped, setJumped] = React.useState(false);
-  const pagination = usePaginationState(input, pageSize);
-
-  const context = usePaginationContextValue(
-    input,
-    pagination,
-    presentation,
-    paginationId,
-  );
-
-  return {
-    context,
-    jumpOpen,
-    setJumped,
-    setJumpOpen,
-    props,
-    paginationId,
-    size: presentation.size,
-    disabled: presentation.disabled,
-    loading: presentation.loading,
-    ariaLabel: presentation.ariaLabel,
-    className,
-    children,
-    loadingText: presentation.loadingText,
-    error,
-    onRetry,
-    descriptionId: context.descriptionId,
-    disabledReason,
-    jumped,
-  };
-}
-
-function usePaginationState(
-  input: PaginationProps,
-  pageSize: number | undefined,
-) {
-  return usePagination({
-    total: input.total,
-    defaultTotal: input.defaultTotal,
-    pageSize,
-    defaultPageSize: input.defaultPageSize,
-    defaultPage: input.defaultPage,
-    page: input.page,
-    onPageChange: input.onPageChange,
-    onPageSizeChange: input.onPageSizeChange,
-    onTotalChange: input.onTotalChange,
-    onPaginationChange: input.onPaginationChange,
-    maxPages: input.maxPages,
-    keepInBounds: input.keepInBounds,
-  });
-}
-
-function usePaginationContextValue(
-  input: PaginationProps,
-  pagination: ReturnType<typeof usePagination>,
-  presentation: ReturnType<typeof usePaginationPresentation>,
-  paginationId: string,
-) {
-  const formatter = new Intl.NumberFormat(presentation.locale);
-
-  return createPaginationContext({
-    pagination,
-    presentation,
-    input,
-    paginationId,
-    formatter,
-  });
-}
-
-function createPaginationContext({
-  pagination,
-  presentation,
-  input,
-  paginationId,
-  formatter,
-}: {
-  pagination: ReturnType<typeof usePagination>;
-  presentation: ReturnType<typeof usePaginationPresentation>;
-  input: PaginationProps;
-  paginationId: string;
-  formatter: Intl.NumberFormat;
-}): PaginationContextValue {
-  return {
-    ...pagination,
-    size: presentation.size ?? "default",
-    variant: presentation.variant,
-    color: presentation.color,
-    disabled: presentation.disabled,
-    loading: presentation.loading,
-    error: input.error,
-    hasRetry: input.onRetry !== undefined,
-    managed: input.total !== undefined || input.defaultTotal !== undefined,
-    paginationId,
-    descriptionId:
-      presentation.disabled && input.disabledReason
-        ? `${paginationId}-reason`
-        : undefined,
-    controlsId: input.controlsId,
-    formatNumber: (value) => formatter.format(value),
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function PaginationView({
-  context,
-  jumpOpen,
-  setJumped,
-  setJumpOpen,
-  props,
-  paginationId,
-  size,
-  disabled,
-  loading,
-  ariaLabel,
-  className,
-  children,
-  loadingText,
-  error,
-  onRetry,
-  descriptionId,
-  disabledReason,
-  jumped,
-}: ReturnType<typeof usePaginationModel>) {
-  return (
-    <PaginationContext.Provider value={context}>
-      <PopoverPrimitive.Root<PaginationJumpPayload>
-        open={jumpOpen}
-        onOpenChange={(open) => {
-          if (open) setJumped(false);
-          setJumpOpen(open);
-        }}
-      >
-        {({ payload }) => (
-          <>
-            <nav
-              {...props}
-              id={paginationId}
-              tabIndex={props.tabIndex ?? -1}
-              data-slot="pagination"
-              data-size={size}
-              data-disabled={disabled || undefined}
-              data-loading={loading || undefined}
-              aria-label={ariaLabel}
-              aria-busy={loading || undefined}
-              className={cn(
-                paginationVariants({ size }),
-                "rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-                className,
-              )}
-            >
-              {children}
-              {loading && (
-                <p
-                  data-slot="pagination-loading"
-                  className="flex w-full items-center gap-2 text-sm text-muted-foreground"
-                >
-                  <Spinner size="sm" variant="muted" />
-                  {loadingText}
-                </p>
-              )}
-              {!loading && error && (
-                <PaginationErrorView
-                  error={error}
-                  onRetry={onRetry}
-                  disabled={disabled}
-                  size={size}
-                />
-              )}
-              {descriptionId && (
-                <p
-                  data-slot="pagination-disabled-reason"
-                  id={descriptionId}
-                  className="w-full text-sm text-muted-foreground"
-                >
-                  {disabledReason}
-                </p>
-              )}
-            </nav>
-            <PaginationEllipsisPopup
-              getPageHref={payload?.getPageHref}
-              focusCurrentPage={jumped}
-              onJump={() => {
-                setJumped(true);
-                setJumpOpen(false);
-              }}
-            />
-          </>
-        )}
-      </PopoverPrimitive.Root>
-    </PaginationContext.Provider>
-  );
-}
-
-function usePaginationLinkModel({
-  className,
-  isActive,
-  size: sizeProp,
-  variant: variantProp,
-  color: colorProp,
-  page,
-  onClick,
-  onKeyDown,
-  onKeyUp,
-  children,
-  disabled: disabledProp,
-  href,
-  render,
-  nativeButton,
-  target,
-  rel,
-  download,
-  "aria-label": ariaLabel,
-  "aria-describedby": describedBy,
-  ...props
-}: PaginationLinkProps) {
-  const context = usePaginationContext();
-
-  const { disabled, active, size } = paginationLinkSemantics({
-    disabledProp,
-    isActive,
-    page,
-    sizeProp,
-    context,
-  });
-
-  const { linkHref, clonedLinkProps, renderedElement } = paginationLinkRender({
-    href,
-    render,
-    disabled,
-    target,
-    rel,
-    download,
-  });
-
-  return {
-    props,
-    linkProps: clonedLinkProps,
-    linkHref,
-    active,
-    ariaLabel,
-    page,
-    context,
-    describedBy,
-    disabled,
-    nativeButton,
-    render,
-    renderedElement,
-    size,
-    variantProp,
-    colorProp,
-    className,
-    onClick,
-    onKeyDown,
-    onKeyUp,
-    children,
-  };
-}
-
-function paginationLinkSemantics({
-  disabledProp,
-  isActive,
-  page,
-  sizeProp,
-  context,
-}: {
-  disabledProp: boolean | undefined;
-  isActive: boolean | undefined;
-  page: number | undefined;
-  sizeProp: PaginationLinkProps["size"];
-  context: PaginationContextValue | null;
-}) {
-  return {
-    disabled: paginationLinkDisabled(disabledProp, context),
-    active: paginationLinkActive(isActive, page, context),
-    size: paginationLinkSize(sizeProp, context),
-  };
-}
-
-function paginationLinkDisabled(
-  disabled: boolean | undefined,
-  context: PaginationContextValue | null,
-) {
-  return Boolean(disabled || context?.disabled || context?.loading);
-}
-
-function paginationLinkActive(
-  active: boolean | undefined,
-  page: number | undefined,
-  context: PaginationContextValue | null,
-) {
-  return active ?? (page !== undefined && context?.isCurrentPage(page));
-}
-
-function paginationLinkSize(
-  size: PaginationLinkProps["size"],
-  context: PaginationContextValue | null,
-) {
-  return size ?? context?.size ?? "default";
-}
-
-function paginationLinkRender({
-  href,
-  render,
-  disabled,
-  target,
-  rel,
-  download,
-}: {
-  href: string | undefined;
-  render: PaginationLinkProps["render"];
-  disabled: boolean;
-  target: React.HTMLAttributeAnchorTarget | undefined;
-  rel: string | undefined;
-  download: boolean | string | undefined;
-}) {
-  const anchor =
-    React.isValidElement<React.ComponentProps<"a">>(render) &&
-    render.type === "a"
-      ? render
-      : undefined;
-
-  const linkHref = href ?? anchor?.props.href;
-
-  const clonedLinkProps = paginationAnchorProps({
-    linkHref,
-    disabled,
-    target,
-    rel,
-    download,
-  });
-
-  return {
-    linkHref,
-    clonedLinkProps,
-    renderedElement: React.isValidElement(render)
-      ? React.cloneElement(render, clonedLinkProps)
-      : render,
-  };
-}
-
-function paginationAnchorProps({
-  linkHref,
-  disabled,
-  target,
-  rel,
-  download,
-}: {
-  linkHref: string | undefined;
-  disabled: boolean;
-  target: React.ComponentProps<"a">["target"];
-  rel: React.ComponentProps<"a">["rel"];
-  download: React.ComponentProps<"a">["download"];
-}): Pick<
-  React.ComponentProps<"a">,
-  "href" | "target" | "rel" | "download" | "onClick"
-> {
-  const props: Pick<
-    React.ComponentProps<"a">,
-    "href" | "target" | "rel" | "download" | "onClick"
-  > = {};
-
-  if (linkHref !== undefined || disabled)
-    props.href = disabled ? undefined : linkHref;
-
-  if (target !== undefined) props.target = target;
-
-  if (rel !== undefined) props.rel = rel;
-
-  if (download !== undefined) props.download = download;
-
-  if (disabled) props.onClick = undefined;
-
-  return props;
-}
-
-function PaginationLinkView({
-  props,
-  linkProps,
-  linkHref,
-  active,
-  ariaLabel,
-  page,
-  context,
-  describedBy,
-  disabled,
-  nativeButton,
-  render,
-  renderedElement,
-  size,
-  variantProp,
-  colorProp,
-  className,
-  onClick,
-  onKeyDown,
-  onKeyUp,
-  children,
-}: ReturnType<typeof usePaginationLinkModel>) {
-  const aria = paginationLinkAria({
-    ariaLabel,
-    page,
-    active,
-    context,
-    controlsId: props["aria-controls"],
-    describedBy,
-    descriptionId: context?.descriptionId,
-  });
-
-  const target = paginationLinkTarget({
-    linkHref,
-    nativeButton,
-    render,
-    renderedElement,
-    children,
-    role: props.role,
-  });
-
-  const keyboardHandlers = paginationLinkKeyboardHandlers(onKeyDown, onKeyUp);
-
-  const presentation = paginationLinkPresentation({
-    size,
-    variantProp,
-    colorProp,
-    context,
-    className,
-    children,
-    page,
-  });
-
-  return (
-    <ButtonPrimitive
-      data-slot="pagination-link"
-      {...props}
-      {...linkProps}
-      type={target.type}
-      data-active={active || undefined}
-      aria-current={active ? "page" : undefined}
-      aria-label={aria.label}
-      aria-controls={aria.controls}
-      aria-describedby={aria.describedBy}
-      disabled={disabled}
-      nativeButton={target.nativeButton}
-      render={target.render}
-      role={target.role}
-      className={presentation.className}
-      onClick={(event) =>
-        paginationCallback(event, disabled, onClick, page, context)
-      }
-      onKeyDown={keyboardHandlers.onKeyDown}
-      onKeyUp={keyboardHandlers.onKeyUp}
-    >
-      {presentation.children}
-    </ButtonPrimitive>
-  );
-}
-
-function paginationLinkPresentation({
-  size,
-  variantProp,
-  colorProp,
-  context,
-  className,
-  children,
-  page,
-}: {
-  size: PaginationLinkProps["size"];
-  variantProp: PaginationLinkProps["variant"];
-  colorProp: PaginationLinkProps["color"];
-  context: PaginationContextValue | null;
-  className: string | undefined;
-  children: React.ReactNode;
-  page: number | undefined;
-}) {
-  return {
-    className: cn(
-      paginationLinkClasses(size, variantProp, colorProp, context),
-      "pointer-coarse:min-h-11 pointer-coarse:min-w-11",
-      className,
-    ),
-    children: paginationLinkChildren(children, page, context),
-  };
-}
-
-function paginationLinkClasses(
-  size: PaginationLinkProps["size"],
-  variant: PaginationLinkProps["variant"],
-  color: PaginationLinkProps["color"],
-  context: PaginationContextValue | null,
-) {
-  return paginationLinkVariants({
-    size,
-    variant: variant ?? context?.variant ?? "default",
-    color: color ?? context?.color ?? "default",
-  });
-}
-
-function paginationLinkChildren(
-  children: React.ReactNode,
-  page: number | undefined,
-  context: PaginationContextValue | null,
-) {
-  if (children !== undefined && children !== null) return children;
-
-  if (page === undefined) return undefined;
-
-  return context?.formatNumber(page) ?? page;
-}
-
-type PaginationKeyboardEvent = Parameters<
-  NonNullable<PaginationLinkProps["onKeyDown"]>
->[0];
-
-function paginationLinkKeyboardHandlers(
-  onKeyDown: PaginationLinkProps["onKeyDown"],
-  onKeyUp: PaginationLinkProps["onKeyUp"],
-) {
-  const handleKey = (
-    event: PaginationKeyboardEvent,
-    callback: PaginationLinkProps["onKeyDown"] | PaginationLinkProps["onKeyUp"],
-  ) => {
-    callback?.(event);
-
-    if (isNativePaginationLink(event.currentTarget) && event.key === " ") {
-      event.preventBaseUIHandler();
-    }
-  };
-
-  return {
-    onKeyDown: (event: PaginationKeyboardEvent) => handleKey(event, onKeyDown),
-    onKeyUp: (event: PaginationKeyboardEvent) => handleKey(event, onKeyUp),
-  };
-}
-
-function paginationLinkAria({
-  ariaLabel,
-  page,
-  active,
-  context,
-  controlsId,
-  describedBy,
-  descriptionId,
-}: {
-  ariaLabel: string | undefined;
-  page: number | undefined;
-  active: boolean | undefined;
-  context: PaginationContextValue | null;
-  controlsId: string | undefined;
-  describedBy: string | undefined;
-  descriptionId: string | undefined;
-}) {
-  return {
-    label:
-      ariaLabel ??
-      (page === undefined
-        ? undefined
-        : `${active ? "Current page," : "Go to page"} ${context?.formatNumber(page) ?? page}`),
-    controls: controlsId ?? context?.controlsId,
-    describedBy:
-      [describedBy, descriptionId].filter(Boolean).join(" ") || undefined,
-  };
-}
-
-function paginationLinkTarget({
-  linkHref,
-  nativeButton,
-  render,
-  renderedElement,
-  children,
-  role,
-}: {
-  linkHref: string | undefined;
-  nativeButton: boolean | undefined;
-  render: PaginationLinkProps["render"];
-  renderedElement: PaginationLinkProps["render"];
-  children: React.ReactNode;
-  role: React.AriaRole | undefined;
-}) {
-  return {
-    type: linkHref === undefined ? ("button" as const) : undefined,
-    nativeButton: nativeButton ?? (linkHref === undefined && !render),
-    render:
-      renderedElement ??
-      (linkHref === undefined ? undefined : <a href={linkHref}>{children}</a>),
-    role: linkHref === undefined ? role : "link",
-  };
-}
-
-function usePaginationJumpModel({
-  className,
-  label = "Go to page",
-  showLabel = true,
-  onJump,
-  getPageHref,
-  disabled,
-  id,
-  onKeyDown,
-  "aria-label": ariaLabel,
-  "aria-describedby": describedBy,
-  ...props
-}: PaginationJumpProps) {
-  const context = usePaginationContext();
-  const generatedId = React.useId();
-  const inputId = id ?? generatedId;
-  const [value, setValue] = React.useState("");
-  const [error, setError] = React.useState("");
-  const goRef = React.useRef<HTMLElement>(null);
-  const nextPage = getValidJumpPage(value, context?.pageCount ?? 0);
-
-  const unavailable =
-    paginationUnavailable(disabled, context) || !context?.pageCount;
-
-  return {
-    className,
-    showLabel,
-    inputId,
-    label,
-    props,
-    value,
-    setValue,
-    setError,
-    onKeyDown,
-    goRef,
-    unavailable,
-    context,
-    ariaLabel,
-    error,
-    describedBy,
-    nextPage,
-    getPageHref,
-    onJump,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function, eslint/complexity -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function PaginationJumpView({
-  className,
-  showLabel,
-  inputId,
-  label,
-  props,
-  value,
-  setValue,
-  setError,
-  onKeyDown,
-  goRef,
-  unavailable,
-  context,
-  ariaLabel,
-  error,
-  describedBy,
-  nextPage,
-  getPageHref,
-  onJump,
-}: ReturnType<typeof usePaginationJumpModel>) {
-  return (
-    <div
-      data-slot="pagination-jump"
-      className={cn("flex min-w-0 flex-col gap-2", className)}
-    >
-      <div
-        data-slot="pagination-jump-controls"
-        className="flex min-w-0 flex-wrap items-center gap-2"
-      >
-        {showLabel && (
-          <label
-            data-slot="pagination-jump-label"
-            htmlFor={inputId}
-            className="text-sm text-muted-foreground"
-          >
-            {label}
-          </label>
-        )}
-        <InputPrimitive
-          {...props}
-          id={inputId}
-          data-slot="pagination-jump-input"
-          type="text"
-          inputMode="numeric"
-          value={value}
-          onValueChange={(next) => {
-            setValue(next);
-            setError("");
-          }}
-          onKeyDown={(event) => {
-            onKeyDown?.(event);
-
-            if (!event.defaultPrevented && event.key === "Enter") {
-              event.preventDefault();
-              goRef.current?.click();
-            }
-          }}
-          disabled={unavailable}
-          placeholder={String(context?.page ?? 1)}
-          aria-label={ariaLabel ?? label}
-          aria-invalid={Boolean(error) || undefined}
-          aria-describedby={
-            [
-              describedBy,
-              context?.descriptionId,
-              error ? `${inputId}-error` : undefined,
-            ]
-              .filter(Boolean)
-              .join(" ") || undefined
-          }
-          className="min-h-9 w-16 rounded-md border border-input bg-background px-2 text-center text-base tabular-nums outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 aria-invalid:border-destructive sm:text-sm pointer-coarse:min-h-11"
-        />
-        <PaginationLink
-          ref={goRef}
-          data-slot="pagination-jump-submit"
-          aria-label="Go"
-          page={nextPage ?? undefined}
-          href={
-            !unavailable && nextPage !== null
-              ? getPageHref?.(nextPage)
-              : undefined
-          }
-          disabled={unavailable}
-          variant="outline"
-          onClick={(event) =>
-            paginationCallback2(
-              event,
-              nextPage,
-              context,
-              setError,
-              onJump,
-              setValue,
-            )
-          }
-        >
-          Go
-        </PaginationLink>
-      </div>
-      {error && (
-        <p
-          data-slot="pagination-jump-error"
-          id={`${inputId}-error`}
-          className="text-sm text-destructive"
-          role="alert"
-        >
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-function useKiraCursorPaginationModel({
-  mode,
-  hasPreviousPage: hasPreviousPageInput,
-  hasNextPage,
-  onPreviousPage,
-  onNextPage,
-  previousHref,
-  nextHref,
-  page,
-  itemCount,
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
-  loading: loadingInput,
-  loadingText: loadingTextInput,
-  error,
-  onRetry,
-  disabled: disabledInput,
-  disabledReason,
-  controlsId,
-  locale: localeInput,
-  className,
-  id,
-  children,
-  "aria-label": ariaLabelInput,
-  ...props
-}: KiraCursorPaginationProps) {
-  const { hasPreviousPage, size, variant, color, loading, loadingText } =
-    useKiraCursorPaginationOptions({
-      hasPreviousPage: hasPreviousPageInput,
-      size: sizeInput,
-      variant: variantInput,
-      color: colorInput,
-      loading: loadingInput,
-      loadingText: loadingTextInput,
-    });
-
-  const { disabled, locale, ariaLabel } = useKiraCursorPaginationOptions2({
-    disabled: disabledInput,
-    locale: localeInput,
-    ariaLabel: ariaLabelInput,
-  });
-
-  const { rootId, format } = useCursorPaginationFormat(id, locale);
-
-  const reasonId = disabled && disabledReason ? `${rootId}-reason` : undefined;
-
-  const views = cursorPaginationViews({
-    hasPreviousPage,
-    hasNextPage,
-    previousHref,
-    nextHref,
-    page,
-    size,
-    variant,
-    color,
-    controlsId,
-    reasonId,
-    unavailable: disabled || loading,
-    onPreviousPage,
-    onNextPage,
-    format,
-    loading,
-    loadingText,
-    error,
-    onRetry,
-    disabled,
-    disabledReason,
-    itemCount,
-  });
-
-  return {
-    props,
-    rootId,
-    mode,
-    loading,
-    ariaLabel,
-    size,
-    className,
-    itemCount,
-    format,
-    ...views,
-    children,
-  };
-}
-
-function useCursorPaginationFormat(id: string | undefined, locale: string) {
-  const generatedId = React.useId();
-  const formatter = new Intl.NumberFormat(locale);
-
-  const format = (value: number) =>
-    formatter.format(
-      Math.max(0, Math.floor(Number.isFinite(value) ? value : 0)),
-    );
-
-  return { rootId: id ?? generatedId, format };
-}
-
-type CursorPaginationViewOptions = {
-  hasPreviousPage: boolean;
-  hasNextPage: boolean;
-  previousHref: string | undefined;
-  nextHref: string | undefined;
-  page: number | undefined;
-  size: PaginationContextValue["size"];
-  variant: PaginationContextValue["variant"];
-  color: PaginationContextValue["color"];
-  controlsId: string | undefined;
-  reasonId: string | undefined;
-  unavailable: boolean;
-  onPreviousPage: (() => void) | undefined;
-  onNextPage: (() => void) | undefined;
-  format: (value: number) => string;
-};
-
-function cursorPaginationViews(
-  options: CursorPaginationViewOptions &
-    Omit<
-      CursorPaginationFeedbackOptions,
-      "size" | "reasonId" | "page" | "format"
-    >,
-) {
-  return {
-    buildNavigation: () => cursorPaginationNavigation(options),
-    buildFeedback: () => cursorPaginationFeedback(options),
-  };
-}
-
-function cursorPaginationNavigation({
-  hasPreviousPage,
-  hasNextPage,
-  previousHref,
-  nextHref,
-  page,
-  size,
-  variant,
-  color,
-  controlsId,
-  reasonId,
-  unavailable,
-  onPreviousPage,
-  onNextPage,
-  format,
-}: CursorPaginationViewOptions) {
-  return (
-    <PaginationContent>
-      <PaginationItem>
-        {/* kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept */}
-        <PaginationLink
-          data-slot="pagination-previous"
-          disabled={unavailable || !hasPreviousPage}
-          href={previousHref}
-          size={size}
-          variant={variant}
-          color={color}
-          aria-label="Previous results"
-          aria-controls={controlsId}
-          aria-describedby={reasonId}
-          onClick={onPreviousPage}
-          className="gap-1.5"
-        >
-          <IconChevronLeft
-            data-slot="pagination-navigation-icon"
-            className="size-4 rtl:rotate-180"
-            aria-hidden="true"
-          />
-          <span data-slot="pagination-navigation-label">Previous</span>
-        </PaginationLink>
-      </PaginationItem>
-      <PaginationItem>
-        <span
-          data-slot="pagination-cursor-position"
-          className="px-2 text-sm text-muted-foreground tabular-nums"
-        >
-          {page === undefined ? "Results" : `Page ${format(Math.max(1, page))}`}
-        </span>
-      </PaginationItem>
-      <PaginationItem>
-        {/* kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept */}
-        <PaginationLink
-          data-slot="pagination-next"
-          disabled={unavailable || !hasNextPage}
-          href={nextHref}
-          size={size}
-          variant={variant}
-          color={color}
-          aria-label="Next results"
-          aria-controls={controlsId}
-          aria-describedby={reasonId}
-          onClick={onNextPage}
-          className="gap-1.5"
-        >
-          <span data-slot="pagination-navigation-label">Next</span>
-          <IconChevronRight
-            data-slot="pagination-navigation-icon"
-            className="size-4 rtl:rotate-180"
-            aria-hidden="true"
-          />
-        </PaginationLink>
-      </PaginationItem>
-    </PaginationContent>
-  );
-}
-
-type CursorPaginationFeedbackOptions = Pick<
-  CursorPaginationViewOptions,
-  "size" | "reasonId" | "page" | "format"
-> & {
-  loading: boolean;
-  loadingText: string;
-  error: React.ReactNode;
-  onRetry: (() => void) | undefined;
-  disabled: boolean;
-  disabledReason: React.ReactNode;
-  itemCount: number | undefined;
-  hasNextPage: boolean;
-};
-
-function cursorPaginationStatus({
-  loading,
-  loadingText,
-  error,
-  onRetry,
-  page,
-  itemCount,
-  hasNextPage,
-  format,
-}: CursorPaginationFeedbackOptions) {
-  if (loading) return loadingText;
-
-  if (error) {
-    return (
-      <>
-        {error} {onRetry && "Try again is available."}
-      </>
-    );
-  }
-
-  return (
-    <>
-      {page !== undefined && `Page ${format(Math.max(1, page))}. `}
-      {itemCount !== undefined && `Showing ${format(itemCount)} results. `}
-      {!hasNextPage && "End of results."}
-    </>
-  );
-}
-
-function cursorPaginationFeedback({
-  loading,
-  loadingText,
-  error,
-  onRetry,
-  disabled,
-  size,
-  reasonId,
-  disabledReason,
-  page,
-  itemCount,
-  hasNextPage,
-  format,
-}: CursorPaginationFeedbackOptions) {
-  const status = cursorPaginationStatus({
-    loading,
-    loadingText,
-    error,
-    onRetry,
-    page,
-    itemCount,
-    hasNextPage,
-    format,
-    size,
-    reasonId,
-    disabled,
-    disabledReason,
-  });
-
-  return (
-    <>
-      {loading && (
-        <p
-          data-slot="pagination-loading"
-          className="flex items-center gap-2 text-sm text-muted-foreground"
-        >
-          <Spinner size="sm" variant="muted" />
-          {loadingText}
-        </p>
-      )}
-      {!loading && error && (
-        <PaginationErrorView2
-          error={error}
-          onRetry={onRetry}
-          disabled={disabled}
-          size={size}
-        />
-      )}
-      {reasonId && (
-        <p
-          data-slot="pagination-disabled-reason"
-          id={reasonId}
-          className="text-sm text-muted-foreground"
-        >
-          {disabledReason}
-        </p>
-      )}
-      <output
-        data-slot="pagination-status"
-
-        aria-live="polite"
-        aria-atomic="true"
-        className="block sr-only"
-      >
-        {status}
-      </output>
-    </>
-  );
-}
-
-function KiraCursorPaginationView({
-  props,
-  rootId,
-  mode,
-  loading,
-  ariaLabel,
-  size,
-  className,
-  itemCount,
-  format,
-  buildNavigation,
-  buildFeedback,
-  children,
-}: ReturnType<typeof useKiraCursorPaginationModel>) {
-  return (
-    <nav
-      {...props}
-      id={rootId}
-      data-slot="pagination"
-      data-kira-pagination=""
-      data-mode={mode}
-      data-loading={loading || undefined}
-      aria-label={ariaLabel}
-      aria-busy={loading || undefined}
-      className={cn(
-        paginationVariants({ size }),
-        "flex-col items-start",
-        className,
-      )}
-    >
-      {itemCount !== undefined && (
-        <p
-          data-slot="pagination-info"
-          className="text-sm text-muted-foreground tabular-nums"
-        >
-          {itemCount === 0
-            ? "No results in this batch"
-            : `${format(itemCount)} results in this batch`}
-        </p>
-      )}
-      {buildNavigation()}
-      {buildFeedback()}
-      {children}
-    </nav>
-  );
-}
-
-function usePaginationOptions({
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
-  disabled: disabledInput,
-  loading: loadingInput,
-  loadingText: loadingTextInput,
-}: Parameters<typeof resolvePaginationOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolvePaginationOptions({
-        size: sizeInput,
-        variant: variantInput,
-        color: colorInput,
-        disabled: disabledInput,
-        loading: loadingInput,
-        loadingText: loadingTextInput,
-      }),
-    [
-      sizeInput,
-      variantInput,
-      colorInput,
-      disabledInput,
-      loadingInput,
-      loadingTextInput,
-    ],
-  );
-}
-
-function usePaginationOptions2({
-  locale: localeInput,
-  ariaLabel: ariaLabelInput,
-}: Parameters<typeof resolvePaginationOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolvePaginationOptions2({
-        locale: localeInput,
-        ariaLabel: ariaLabelInput,
-      }),
-    [localeInput, ariaLabelInput],
-  );
-}
-
-function usePaginationPresentation(input: PaginationProps) {
-  const options = usePaginationOptions({
-    size: input.size,
-    variant: input.variant,
-    color: input.color,
-    disabled: input.disabled,
-    loading: input.loading,
-    loadingText: input.loadingText,
-  });
-
-  const accessibility = usePaginationOptions2({
-    locale: input.locale,
-    ariaLabel: input["aria-label"],
-  });
-
-  return { ...options, ...accessibility };
-}
-
-function useKiraCursorPaginationOptions({
-  hasPreviousPage: hasPreviousPageInput,
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
-  loading: loadingInput,
-  loadingText: loadingTextInput,
-}: Parameters<typeof resolveKiraCursorPaginationOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraCursorPaginationOptions({
-        hasPreviousPage: hasPreviousPageInput,
-        size: sizeInput,
-        variant: variantInput,
-        color: colorInput,
-        loading: loadingInput,
-        loadingText: loadingTextInput,
-      }),
-    [
-      hasPreviousPageInput,
-      sizeInput,
-      variantInput,
-      colorInput,
-      loadingInput,
-      loadingTextInput,
-    ],
-  );
-}
-
-function useKiraCursorPaginationOptions2({
-  disabled: disabledInput,
-  locale: localeInput,
-  ariaLabel: ariaLabelInput,
-}: Parameters<typeof resolveKiraCursorPaginationOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraCursorPaginationOptions2({
-        disabled: disabledInput,
-        locale: localeInput,
-        ariaLabel: ariaLabelInput,
-      }),
-    [disabledInput, localeInput, ariaLabelInput],
-  );
-}
-
-function paginationResolveAction2(
-  direction: "first" | "last" | "next" | "previous",
-  context: PaginationContextValue | null,
-) {
-  if (direction === "first") {
-    return context?.firstPage;
-  }
-
-  if (direction === "previous") {
-    return context?.prevPage;
-  }
-
-  if (direction === "next") {
-    return context?.nextPage;
-  }
-
-  return context?.lastPage;
-}
-
-function paginationCallback(
-  event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
-  disabled: boolean,
-  onClick:
-    | ((
-        event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
-      ) => void)
-    | undefined,
-  page: number | undefined,
-  context: PaginationContextValue | null,
-) {
-  if (disabled) {
-    event.preventDefault();
-
-    return;
-  }
-
-  onClick?.(event);
-  const nativeLink = isNativePaginationLink(event.currentTarget);
-
-  if (!event.defaultPrevented && !nativeLink && page !== undefined)
-    context?.setPage(page);
-}
-
-function paginationCallback2(
-  event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
-  nextPage: number | null,
-  context: PaginationContextValue | null,
-  setError: React.Dispatch<React.SetStateAction<string>>,
-  onJump: ((page: number) => void) | undefined,
-  setValue: React.Dispatch<React.SetStateAction<string>>,
-) {
-  if (nextPage === null || !context) {
-    event.preventDefault();
-    setError(
-      `Enter a page from 1 to ${context?.formatNumber(context.pageCount) ?? 0}.`,
-    );
-
-    return;
-  }
-
-  // Leave native URL activation and modified clicks untouched.
-  if (isNativePaginationLink(event.currentTarget)) return;
-  setError("");
-  onJump?.(nextPage);
-  setValue("");
-}
