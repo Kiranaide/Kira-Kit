@@ -113,6 +113,70 @@ describe("mergeCssVarsText", () => {
   });
 });
 
+describe("mergeCssVarsText (prefers-color-scheme: dark)", () => {
+  it("merges dark vars into @media (prefers-color-scheme: dark) when no .dark block exists", () => {
+    const css = `@import "tailwindcss";
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  --popover: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --popover: #111;
+  }
+}
+`;
+
+    const merged = mergeCssVarsText(css, {
+      dark: { "--popover": "#222", "--popover-foreground": "#eee" },
+    });
+
+    expect(merged).not.toContain(".dark {");
+    expect(merged).toContain("--popover: #222;");
+    expect(merged).toContain("--popover-foreground: #eee;");
+  });
+
+  it("creates @media (prefers-color-scheme: dark) when @custom-variant dark uses prefers-color-scheme", () => {
+    const css = `@import "tailwindcss";
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+:root {
+  --popover: #fff;
+}
+`;
+
+    const merged = mergeCssVarsText(css, { dark: { "--popover": "#222" } });
+
+    expect(merged).not.toContain(".dark {");
+    expect(merged).toContain(
+      "@media (prefers-color-scheme: dark) {\n  :root {\n    --popover: #222;\n  }\n}",
+    );
+  });
+
+  it("updates both .dark and @media (prefers-color-scheme: dark) when both exist", () => {
+    const css = `:root {
+  --popover: #fff;
+}
+
+.dark {
+  --popover: #111;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --popover: #111;
+  }
+}
+`;
+
+    const merged = mergeCssVarsText(css, { dark: { "--popover": "#222" } });
+
+    expect(merged.match(/--popover: #222;/g)?.length).toBe(2);
+  });
+});
+
 describe("mergeCssVars (file)", () => {
   it("writes the merged file and reports change", () => {
     const dir = mkdtempSync(join(tmpdir(), "kira-css-"));
