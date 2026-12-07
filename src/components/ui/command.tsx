@@ -30,10 +30,7 @@ import {
 } from "@/components/ui/dialog";
 import { Kbd } from "@/components/ui/kbd";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
-import {
-  omitComponentProps,
-  resolveComponentDefaults,
-} from "@/lib/component-utils";
+import { resolveComponentDefaults } from "@/lib/component-utils";
 
 const commandVariants = cva(
   "group/command flex min-h-0 min-w-0 w-full flex-col overflow-hidden rounded-lg bg-background text-foreground",
@@ -407,6 +404,15 @@ interface CommandDialogProps extends Omit<DialogRootProps, "children"> {
   portalProps?: Omit<DialogPortalProps, "children">;
 }
 
+// SAFETY: Immutable fallback tokens preserve the component's public default values.
+const COMMAND_DIALOG_DEFAULTS = {
+  title: "Commands",
+  description:
+    "Search for an action. Use arrow keys to choose and Enter to run.",
+  showCloseButton: true,
+  modal: true,
+} as const;
+
 function CommandDialog(input: CommandDialogProps) {
   const {
     title,
@@ -420,26 +426,62 @@ function CommandDialog(input: CommandDialogProps) {
     portalProps,
     modal,
     ...props
-  } = resolveComponentDefaults(input, COMMAND_DIALOG_DEFAULTS_1);
+  } = resolveComponentDefaults(input, COMMAND_DIALOG_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
   const { className: popupClassName, ...popupProps } = contentProps ?? {};
 
-  return renderCommandDialogSectionPart1({
-    props,
-    modal,
-    trigger,
-    triggerRef,
-    portalProps,
-    reducedMotion,
-    popupProps,
-    showCloseButton,
-    className,
-    popupClassName,
-    title,
-    description,
-    children,
-  });
+  return (
+    <Dialog {...props} modal={modal}>
+      {trigger && <DialogTrigger ref={triggerRef} render={trigger} />}
+      <DialogPortal {...portalProps}>
+        {modal === true && (
+          <DialogOverlay
+            className={cn(
+              "backdrop-blur-none ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:duration-150",
+              reducedMotion &&
+                "transition-none data-starting-style:opacity-100 data-ending-style:opacity-100",
+            )}
+          />
+        )}
+        <div
+          data-slot="command-dialog-viewport"
+          className="pointer-events-none fixed inset-0 z-50 flex items-start justify-center px-4 py-8 sm:pt-24"
+        >
+          <DialogPopup
+            {...popupProps}
+            data-slot="command-dialog"
+            className={cn(
+              dialogContentVariants(),
+              "max-h-[calc(100dvh-4rem)] overflow-hidden p-0 transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-starting-style:scale-97 data-starting-style:opacity-0 data-ending-style:scale-97 data-ending-style:opacity-0 data-ending-style:duration-150 motion-reduce:transition-none motion-reduce:data-starting-style:scale-100 motion-reduce:data-starting-style:opacity-100 motion-reduce:data-ending-style:scale-100 motion-reduce:data-ending-style:opacity-100 *:data-[slot=command]:rounded-none *:data-[slot=command]:border-0",
+              reducedMotion &&
+                "transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100",
+              showCloseButton &&
+                "[&:not(:has([data-slot=command-breadcrumb]))]:**:data-[slot=command-input-wrapper]:pe-12 [&:has([data-slot=command-breadcrumb])]:**:data-[slot=command-breadcrumb]:pe-12",
+              className,
+              popupClassName,
+            )}
+          >
+            <DialogTitle className="sr-only">{title}</DialogTitle>
+            {description != null && (
+              <DialogDescription className="sr-only">
+                {description}
+              </DialogDescription>
+            )}
+            {children}
+            {showCloseButton && (
+              <DialogClose
+                aria-label="Close commands"
+                className="absolute inset-e-3.5 top-3.5 flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
+              >
+                <IconX aria-hidden="true" className="size-4" />
+              </DialogClose>
+            )}
+          </DialogPopup>
+        </div>
+      </DialogPortal>
+    </Dialog>
+  );
 }
 
 interface CommandActionBase {
@@ -518,14 +560,84 @@ function findCommandAction(
   return undefined;
 }
 
-function KiraCommand(input0: KiraCommandProps) {
-  const state0 = useCommandSetup(input0);
-  const state1 = useCommandState2(state0);
-  const state2 = useCommandState3(state1);
-  const state3 = useCommandState4(state2);
-  const state4 = useCommandActions(state3);
+function KiraCommand({
+  actions,
+  placeholder = "Search actions…",
+  search,
+  defaultSearch = "",
+  onSearchChange,
+  loading = false,
+  loadingLabel = "Loading commands…",
+  loadError,
+  onRetryLoad,
+  emptyMessage = "No matching actions. Try another search.",
+  onActionComplete,
+  inputProps,
+  listProps,
+  label = "Command menu",
+  onKeyDown,
+  ...props
+}: KiraCommandProps) {
+  const inputRef = React.useRef<HTMLInputElement>(null);
 
-  return renderCommand(state4);
+  const { exec, pageActions, trail, selectAction, goBack, handleKeyDown } =
+    useCommandController({
+      actions,
+      inputRef,
+      search,
+      defaultSearch,
+      onSearchChange,
+      loading,
+      loadError,
+      onActionComplete,
+      onKeyDown,
+    });
+
+  return (
+    <Command
+      {...props}
+      label={
+        trail.length ? `${label}: ${trail[trail.length - 1].label}` : label
+      }
+      onKeyDown={handleKeyDown}
+    >
+      {trail.length > 0 && (
+        <CommandBreadcrumb
+          trail={trail}
+          pending={exec.pending}
+          onBack={goBack}
+        />
+      )}
+      <CommandInput
+        {...inputProps}
+        ref={inputRef}
+        value={exec.query}
+        onValueChange={exec.setQuery}
+        readOnly={exec.pending}
+        placeholder={placeholder}
+      />
+      <CommandResults
+        commandId={exec.id}
+        trail={trail}
+        pageActions={pageActions}
+        listProps={listProps}
+        loading={loading}
+        loadingLabel={loadingLabel}
+        loadError={loadError}
+        onRetryLoad={onRetryLoad}
+        emptyMessage={emptyMessage}
+        pending={exec.pending}
+        onSelect={selectAction}
+      />
+      <CommandFooter
+        actions={actions}
+        execution={exec.execution}
+        pending={exec.pending}
+        onCancel={exec.cancelAction}
+        onRetry={(action) => void exec.runAction(action)}
+      />
+    </Command>
+  );
 }
 
 interface KiraCommandDialogProps extends Omit<
@@ -540,11 +652,87 @@ interface KiraCommandDialogProps extends Omit<
   onActionComplete?: (action: KiraCommandAction) => void;
 }
 
-function KiraCommandDialog(input0: KiraCommandDialogProps) {
-  const state0 = useCommandDialogSetup(input0);
-  const state1 = useCommandDialogActions(state0);
+function CommandDialogDefaultTrigger({ shortcut }: { shortcut: boolean }) {
+  return (
+    <Button
+      variant="outline"
+      aria-keyshortcuts={shortcut ? "Control+K Meta+K" : undefined}
+    >
+      <IconSearch aria-hidden="true" className="size-4" />
+      Search commands
+      {shortcut && <Kbd keys="mod+k" size="sm" />}
+    </Button>
+  );
+}
 
-  return renderCommandDialog(state1);
+function KiraCommandDialog({
+  actions,
+  shortcut = false,
+  closeOnSelect = false,
+  commandProps,
+  onActionComplete,
+  trigger,
+  open,
+  defaultOpen = false,
+  onOpenChange,
+  onOpenChangeComplete,
+  ...props
+}: KiraCommandDialogProps) {
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const dialogActions = React.useRef<DialogRootActions | null>(null);
+  const [localOpen, setLocalOpen] = React.useState(defaultOpen);
+  const isOpen = open ?? localOpen;
+  const [previousOpen, setPreviousOpen] = React.useState(isOpen);
+  const [session, setSession] = React.useState({ mounted: isOpen, key: 0 });
+
+  if (isOpen !== previousOpen) {
+    setPreviousOpen(isOpen);
+
+    if (isOpen) setSession({ mounted: true, key: session.key + 1 });
+  }
+
+  useCommandDialogShortcut(shortcut, isOpen, triggerRef, dialogActions);
+
+  const handleOpenChange: NonNullable<CommandDialogProps["onOpenChange"]> = (
+    next,
+    details,
+  ) => {
+    onOpenChange?.(next, details);
+
+    if (!details.isCanceled && open === undefined) setLocalOpen(next);
+  };
+
+  return (
+    <CommandDialog
+      {...props}
+      open={isOpen}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={(next) => {
+        onOpenChangeComplete?.(next);
+
+        if (!next && !isOpen)
+          setSession((current) => ({ ...current, mounted: false }));
+      }}
+      actionsRef={dialogActions}
+      triggerRef={triggerRef}
+      trigger={trigger ?? <CommandDialogDefaultTrigger shortcut={shortcut} />}
+    >
+      {session.mounted && (
+        <CommandSessionContext.Provider key={session.key} value={isOpen}>
+          <KiraCommand
+            vimBindings={shortcut ? false : undefined}
+            {...commandProps}
+            actions={actions}
+            onActionComplete={(action) => {
+              onActionComplete?.(action);
+
+              if (closeOnSelect) dialogActions.current?.close();
+            }}
+          />
+        </CommandSessionContext.Provider>
+      )}
+    </CommandDialog>
+  );
 }
 
 export {
@@ -582,51 +770,132 @@ export type {
   CommandLoadingProps,
 };
 
-function useCommandSetup(componentProps: KiraCommandProps) {
-  const props = omitComponentProps(
-    componentProps,
-    USE_COMMAND_SETUP_COMPOSITION_KEYS_1,
+function resolveCommandTrail(
+  actions: readonly KiraCommandAction[],
+  path: readonly string[],
+) {
+  let pageActions = actions;
+  const trail: CommandPageAction[] = [];
+
+  for (const pageId of path) {
+    const page = pageActions.find((action) => action.id === pageId);
+
+    if (!page || page.kind !== "page") break;
+    trail.push(page);
+    pageActions = page.actions;
+  }
+
+  return { pageActions, trail };
+}
+
+function isCommandBlocked(
+  action: KiraCommandAction,
+  sessionOpen: boolean,
+  blocked: boolean,
+  loading: boolean,
+  loadError: string | undefined,
+) {
+  return (
+    !sessionOpen ||
+    blocked ||
+    loading ||
+    loadError ||
+    action.disabled ||
+    action.disabledReason
   );
+}
 
-  const {
-    placeholder,
-    defaultSearch,
-    loading,
-    loadingLabel,
-    emptyMessage,
-    label,
-  } = resolveComponentDefaults(componentProps, USE_COMMAND_SETUP_DEFAULTS_2);
+function formatCommandError(message: string, label: string) {
+  return message || `${label} could not finish. Try again.`;
+}
 
-  const resolveKey3 = () => {
-    if (loading) {
-      return "loading" as const;
-    }
+async function executeCommandAction({
+  action,
+  sessionOpen,
+  activeRequestRef,
+  loading,
+  loadError,
+  query,
+  setExecution,
+  onActionComplete,
+}: {
+  action: CommandLeafAction;
+  sessionOpen: boolean;
+  activeRequestRef: React.RefObject<AbortController | null>;
+  loading: boolean;
+  loadError: string | undefined;
+  query: string;
+  setExecution: React.Dispatch<React.SetStateAction<CommandExecution>>;
+  onActionComplete: ((action: KiraCommandAction) => void) | undefined;
+}) {
+  if (
+    isCommandBlocked(
+      action,
+      sessionOpen,
+      Boolean(activeRequestRef.current),
+      loading,
+      loadError,
+    )
+  )
+    return;
 
-    if (componentProps.loadError) {
-      return "error" as const;
-    }
+  const request = new AbortController();
+  activeRequestRef.current = request;
+  setExecution({ status: "pending", action });
 
-    return "ready" as const;
-  };
+  try {
+    await action.onSelect({ signal: request.signal, search: query });
+  } catch (error) {
+    if (request.signal.aborted || activeRequestRef.current !== request) return;
+    activeRequestRef.current = null;
+    setExecution({
+      status: "error",
+      action,
+      message: formatCommandError(
+        error instanceof Error ? error.message : "",
+        action.label,
+      ),
+    });
 
+    return;
+  }
+
+  if (request.signal.aborted || activeRequestRef.current !== request) return;
+  activeRequestRef.current = null;
+  setExecution({
+    status: "success",
+    message: action.successMessage ?? `${action.label} completed.`,
+  });
+  onActionComplete?.(action);
+}
+
+function useCommandExecution({
+  inputRef,
+  search,
+  defaultSearch,
+  onSearchChange,
+  loading,
+  loadError,
+  onActionComplete,
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  search: string | undefined;
+  defaultSearch: string;
+  onSearchChange: ((search: string) => void) | undefined;
+  loading: boolean;
+  loadError: string | undefined;
+  onActionComplete: ((action: KiraCommandAction) => void) | undefined;
+}) {
   const sessionOpen = React.useContext(CommandSessionContext);
-
   const id = React.useId();
-
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
   const activeRequestRef = React.useRef<AbortController | null>(null);
-
   const [localSearch, setLocalSearch] = React.useState(defaultSearch);
-
-  const [path, setPath] = React.useState<string[]>([]);
 
   const [execution, setExecution] = React.useState<CommandExecution>({
     status: "idle",
   });
 
-  const query = componentProps.search ?? localSearch;
-
+  const query = search ?? localSearch;
   const pending = execution.status === "pending";
 
   React.useEffect(() => {
@@ -641,65 +910,11 @@ function useCommandSetup(componentProps: KiraCommandProps) {
     };
   }, [sessionOpen]);
 
-  return {
-    ...componentProps,
-    props,
-    placeholder,
-    loading,
-    loadingLabel,
-    emptyMessage,
-    label,
-    resolveKey3,
-    sessionOpen,
-    id,
-    inputRef,
-    activeRequestRef,
-    setLocalSearch,
-    path,
-    setPath,
-    execution,
-    setExecution,
-    query,
-    pending,
-  };
-}
-
-function useCommandState2(state: ReturnType<typeof useCommandSetup>) {
-  const { activeRequestRef } = state;
-
-  const { inputRef } = state;
-
-  const {
-    setPath,
-    setLocalSearch,
-    onSearchChange,
-    setExecution,
-    onActionComplete,
-  } = state;
-
-  let pageActions = state.actions;
-
-  const trail: CommandPageAction[] = [];
-
-  for (const pageId of state.path) {
-    const page = pageActions.find((action) => action.id === pageId);
-
-    if (!page || page.kind !== "page") break;
-    trail.push(page);
-    pageActions = page.actions;
-  }
-
-  if (trail.length !== state.path.length) {
-    setPath(trail.map((page) => page.id));
-
-    if (state.search === undefined) setLocalSearch("");
-  }
-
   const setQuery = (next: string) => {
-    if (state.search === undefined) setLocalSearch(next);
+    if (search === undefined) setLocalSearch(next);
     onSearchChange?.(next);
 
-    if (!state.pending) setExecution({ status: "idle" });
+    if (!pending) setExecution({ status: "idle" });
   };
 
   const cancelAction = () => {
@@ -715,75 +930,98 @@ function useCommandState2(state: ReturnType<typeof useCommandSetup>) {
     inputRef.current?.focus();
   };
 
-  const runAction = async (action: CommandLeafAction) => {
-    if (
-      commandActionUnavailable({
-        action,
-        stateSessionOpen: state.sessionOpen,
-        stateActiveRequest: activeRequestRef,
-        stateLoading: state.loading,
-        stateLoadError: state.loadError,
-      })
-    )
-      return;
-    const request = new AbortController();
-    activeRequestRef.current = request;
-    setExecution({ status: "pending", action });
-
-    try {
-      await action.onSelect({ signal: request.signal, search: state.query });
-    } catch (error) {
-      return reportCommandActionError({
-        request,
-        state,
-        setExecution,
-        action,
-        error,
-      });
-    }
-
-    if (request.signal.aborted || activeRequestRef.current !== request) return;
-    activeRequestRef.current = null;
-    setExecution({
-      status: "success",
-      message: action.successMessage ?? `${action.label} completed.`,
+  const runAction = (action: CommandLeafAction) =>
+    executeCommandAction({
+      action,
+      sessionOpen,
+      activeRequestRef,
+      loading,
+      loadError,
+      query,
+      setExecution,
+      onActionComplete,
     });
-    onActionComplete?.(action);
-  };
 
-  return { ...state, pageActions, trail, setQuery, cancelAction, runAction };
+  return {
+    sessionOpen,
+    id,
+    setLocalSearch,
+    execution,
+    query,
+    pending,
+    setQuery,
+    cancelAction,
+    runAction,
+  };
 }
 
-function useCommandState3(state: ReturnType<typeof useCommandState2>) {
-  const { inputRef } = state;
+type CommandControllerOptions = {
+  actions: readonly KiraCommandAction[];
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  search: string | undefined;
+  defaultSearch: string;
+  onSearchChange: ((search: string) => void) | undefined;
+  loading: boolean;
+  loadError: string | undefined;
+  onActionComplete: ((action: KiraCommandAction) => void) | undefined;
+  onKeyDown: KiraCommandProps["onKeyDown"];
+};
 
-  const { setPath, setQuery, runAction, onKeyDown, cancelAction } = state;
+function useCommandController({
+  actions,
+  inputRef,
+  search,
+  defaultSearch,
+  onSearchChange,
+  loading,
+  loadError,
+  onActionComplete,
+  onKeyDown,
+}: CommandControllerOptions) {
+  const exec = useCommandExecution({
+    inputRef,
+    search,
+    defaultSearch,
+    onSearchChange,
+    loading,
+    loadError,
+    onActionComplete,
+  });
+
+  const [path, setPath] = React.useState<string[]>([]);
+  const { pageActions, trail } = resolveCommandTrail(actions, path);
+
+  if (trail.length !== path.length) {
+    setPath(trail.map((page) => page.id));
+
+    if (search === undefined) exec.setLocalSearch("");
+  }
 
   const selectAction = (action: KiraCommandAction) => {
     if (
-      commandSelectionUnavailable({
+      isCommandBlocked(
         action,
-        stateSessionOpen: state.sessionOpen,
-        statePending: state.pending,
-        stateLoading: state.loading,
-        stateLoadError: state.loadError,
-      })
+        exec.sessionOpen,
+        exec.pending,
+        loading,
+        loadError,
+      )
     )
       return;
 
     if (action.kind === "page") {
-      setPath([...state.trail.map((page) => page.id), action.id]);
-      setQuery("");
+      setPath([...trail.map((page) => page.id), action.id]);
+      exec.setQuery("");
       inputRef.current?.focus();
     } else {
-      void runAction(action);
+      void exec.runAction(action);
     }
   };
 
   const goBack = () => {
-    if (state.pending) return;
-    setPath(state.trail.slice(0, -1).map((page) => page.id));
-    setQuery("");
+    if (exec.pending) return;
+    setPath(trail.slice(0, -1).map((page) => page.id));
+    exec.setQuery("");
     inputRef.current?.focus();
   };
 
@@ -792,51 +1030,53 @@ function useCommandState3(state: ReturnType<typeof useCommandState2>) {
 
     if (event.defaultPrevented || event.nativeEvent.isComposing) return;
 
-    const handled = handleCommandNavigationKey({
-      event,
-      state,
-      cancelAction,
-      setQuery,
-      goBack,
-    });
-
-    if (!handled) return;
+    if (
+      !handleCommandNavigationKey({
+        event,
+        pending: exec.pending,
+        query: exec.query,
+        trailLength: trail.length,
+        cancelAction: exec.cancelAction,
+        setQuery: exec.setQuery,
+        goBack,
+      })
+    )
+      return;
 
     event.preventDefault();
     event.stopPropagation();
   };
 
-  return { ...state, selectAction, goBack, handleKeyDown };
+  return { exec, pageActions, trail, selectAction, goBack, handleKeyDown };
 }
 
 function handleCommandNavigationKey({
   event,
-  state,
+  pending,
+  query,
+  trailLength,
   cancelAction,
   setQuery,
   goBack,
 }: {
   event: React.KeyboardEvent<HTMLDivElement>;
-  state: ReturnType<typeof useCommandState2>;
+  pending: boolean;
+  query: string;
+  trailLength: number;
   cancelAction: () => void;
   setQuery: (query: string) => void;
   goBack: () => void;
 }) {
   if (event.key === "Escape") {
-    if (state.pending) cancelAction();
-    else if (state.query) setQuery("");
-    else if (state.trail.length) goBack();
+    if (pending) cancelAction();
+    else if (query) setQuery("");
+    else if (trailLength) goBack();
     else return false;
 
     return true;
   }
 
-  if (
-    event.key === "Backspace" &&
-    !state.query &&
-    state.trail.length &&
-    !state.pending
-  ) {
+  if (event.key === "Backspace" && !query && trailLength && !pending) {
     goBack();
 
     return true;
@@ -845,332 +1085,59 @@ function handleCommandNavigationKey({
   return false;
 }
 
-function useCommandState4(state: ReturnType<typeof useCommandState3>) {
-  const { selectAction } = state;
+function groupCommandActions(actions: readonly KiraCommandAction[]) {
+  const groups = new Map<string, KiraCommandAction[]>();
 
-  // oxlint-disable-next-line eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-  const buildAction = (action: KiraCommandAction) => {
-    const resolveValue1 = () => {
-      if (action.kind === "page") {
-        return (
-          <IconChevronRight
-            aria-hidden="true"
-            className={cn(
-              "size-4 shrink-0 text-muted-foreground rtl:rotate-180",
-              hasSupportingText && "mt-0.5",
-            )}
-          />
-        );
-      }
+  for (const action of actions) {
+    const name = action.group?.trim() || "Actions";
+    const list = groups.get(name);
 
-      if (action.shortcut) {
-        return (
-          <CommandShortcut aria-hidden="true">
-            <Kbd keys={action.shortcut} size="sm" />
-          </CommandShortcut>
-        );
-      }
+    if (list) list.push(action);
+    else groups.set(name, [action]);
+  }
 
-      return null;
-    };
-
-    const hasSupportingText = Boolean(
-      action.description || action.disabledReason,
-    );
-
-    const actionId = `${state.id}-${encodeURIComponent(action.id)}`;
-    const descriptionId = `${actionId}-description`;
-    const reasonId = `${actionId}-reason`;
-
-    return (
-      <CommandItem
-        key={action.id}
-        value={action.id}
-        keywords={[action.label, ...(action.keywords ?? [])]}
-        disabled={
-          state.pending ||
-          state.loading ||
-          Boolean(state.loadError) ||
-          action.disabled ||
-          Boolean(action.disabledReason)
-        }
-        aria-label={action.label}
-        aria-describedby={
-          [
-            action.description && descriptionId,
-            action.disabledReason && reasonId,
-          ]
-            .filter(Boolean)
-            .join(" ") || undefined
-        }
-        onSelect={() => selectAction(action)}
-        className={hasSupportingText ? "items-start py-3" : "items-center"}
-      >
-        {action.icon != null && (
-          <span
-            data-slot="command-item-icon"
-            aria-hidden="true"
-            className={cn(
-              "shrink-0 text-muted-foreground [&_svg]:size-4",
-              hasSupportingText && "mt-0.5",
-            )}
-          >
-            {action.icon}
-          </span>
-        )}
-        {renderCommandItemContentPart3({ action, descriptionId, reasonId })}
-        {resolveValue1()}
-      </CommandItem>
-    );
-  };
-
-  return { ...state, buildAction };
+  return Array.from(groups.entries());
 }
 
-function useCommandActions(state: ReturnType<typeof useCommandState4>) {
-  const buildGroups = () => {
-    const names = state.pageActions
-      .map((action) => action.group?.trim() || "Actions")
-      .filter((name, index, all) => all.indexOf(name) === index);
-
-    return names.map((name) => (
-      <CommandGroup key={name} value={name} heading={name}>
-        {state.pageActions
-          .filter((action) => (action.group?.trim() || "Actions") === name)
-          .map(state.buildAction)}
-      </CommandGroup>
-    ));
-  };
-
-  const retryAction =
-    state.execution.status === "error"
-      ? findCommandAction(state.actions, state.execution.action.id)
-      : undefined;
-
-  const buildStatus = () => {
-    const resolveMessage2 = () => {
-      if (state.execution.status === "pending") {
-        return `Running ${state.execution.action.label}…`;
-      }
-
-      if (state.execution.status === "idle") {
-        return "Use ↑ ↓ to choose; Enter to run." as const;
-      }
-
-      return state.execution.message;
-    };
-
-    const message = resolveMessage2();
-
-    return renderCommandFooterPart4({ state, message, retryAction });
-  };
-
-  return { ...state, buildGroups, buildStatus };
-}
-
-function renderCommand(state: ReturnType<typeof useCommandActions>) {
-  const { inputRef } = state;
-
-  const { buildStatus } = state;
-
-  return (
-    <Command
-      {...state.props}
-      label={
-        state.trail.length
-          ? `${state.label}: ${state.trail[state.trail.length - 1].label}`
-          : state.label
-      }
-      onKeyDown={state.handleKeyDown}
-    >
-      {state.trail.length > 0 && renderCommandBreadcrumbPart5({ state })}
-      <CommandInput
-        {...state.inputProps}
-        ref={inputRef}
-        value={state.query}
-        onValueChange={state.setQuery}
-        readOnly={state.pending}
-        placeholder={state.placeholder}
-      />
-      {renderRenderCommandSectionPart6({ state })}
-      {buildStatus()}
-    </Command>
-  );
-}
-
-type renderCommandDialogSectionPart1Args = {
-  props: Omit<
-    CommandDialogProps,
-    | "title"
-    | "description"
-    | "trigger"
-    | "triggerRef"
-    | "children"
-    | "className"
-    | "showCloseButton"
-    | "contentProps"
-    | "portalProps"
-    | "modal"
-  >;
-  modal: boolean | "trap-focus";
-  trigger: CommandDialogProps["trigger"];
-  triggerRef: CommandDialogProps["triggerRef"];
-  portalProps: CommandDialogProps["portalProps"];
-  reducedMotion: ReturnType<typeof useReducedMotion>;
-  popupProps: Omit<
-    NonNullable<CommandDialogProps["contentProps"]>,
-    "className"
-  >;
-  showCloseButton: boolean;
-  className: CommandDialogProps["className"];
-  popupClassName: NonNullable<CommandDialogProps["contentProps"]>["className"];
-  title: CommandDialogProps["title"];
-  description: CommandDialogProps["description"];
-  children: CommandDialogProps["children"];
-};
-
-function renderCommandDialogSectionPart1({
-  props,
-  modal,
-  trigger,
-  triggerRef,
-  portalProps,
-  reducedMotion,
-  popupProps,
-  showCloseButton,
-  className,
-  popupClassName,
-  title,
-  description,
-  children,
-}: renderCommandDialogSectionPart1Args) {
-  return (
-    <Dialog {...props} modal={modal}>
-      {trigger && <DialogTrigger ref={triggerRef} render={trigger} />}
-      <DialogPortal {...portalProps}>
-        {modal === true && (
-          <DialogOverlay
-            className={cn(
-              "backdrop-blur-none ease-[cubic-bezier(0.23,1,0.32,1)] data-ending-style:duration-150",
-              reducedMotion &&
-                "transition-none data-starting-style:opacity-100 data-ending-style:opacity-100",
-            )}
-          />
-        )}
-        <div
-          data-slot="command-dialog-viewport"
-          className="pointer-events-none fixed inset-0 z-50 flex items-start justify-center px-4 py-8 sm:pt-24"
-        >
-          <DialogPopup
-            {...popupProps}
-            data-slot="command-dialog"
-            className={cn(
-              dialogContentVariants(),
-              "max-h-[calc(100dvh-4rem)] overflow-hidden p-0 transition-[opacity,scale] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] data-starting-style:scale-97 data-starting-style:opacity-0 data-ending-style:scale-97 data-ending-style:opacity-0 data-ending-style:duration-150 motion-reduce:transition-none motion-reduce:data-starting-style:scale-100 motion-reduce:data-starting-style:opacity-100 motion-reduce:data-ending-style:scale-100 motion-reduce:data-ending-style:opacity-100 *:data-[slot=command]:rounded-none *:data-[slot=command]:border-0",
-              reducedMotion &&
-                "transition-none data-starting-style:scale-100 data-starting-style:opacity-100 data-ending-style:scale-100 data-ending-style:opacity-100",
-              showCloseButton &&
-                "[&:not(:has([data-slot=command-breadcrumb]))]:**:data-[slot=command-input-wrapper]:pe-12 [&:has([data-slot=command-breadcrumb])]:**:data-[slot=command-breadcrumb]:pe-12",
-              className,
-              popupClassName,
-            )}
-          >
-            <DialogTitle className="sr-only">{title}</DialogTitle>
-            {description != null && (
-              <DialogDescription className="sr-only">
-                {description}
-              </DialogDescription>
-            )}
-            {children}
-            {showCloseButton && (
-              <DialogClose
-                aria-label="Close commands"
-                className="absolute inset-e-3.5 top-3.5 flex size-8 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring"
-              >
-                <IconX aria-hidden="true" className="size-4" />
-              </DialogClose>
-            )}
-          </DialogPopup>
-        </div>
-      </DialogPortal>
-    </Dialog>
-  );
-}
-
-type renderKiraCommandDialogSectionPart2Args = {
-  props: Omit<
-    KiraCommandDialogProps,
-    | "actions"
-    | "shortcut"
-    | "closeOnSelect"
-    | "commandProps"
-    | "onActionComplete"
-    | "trigger"
-    | "open"
-    | "defaultOpen"
-    | "onOpenChange"
-    | "onOpenChangeComplete"
-  >;
-  isOpen: boolean;
-  handleOpenChange: NonNullable<CommandDialogProps["onOpenChange"]>;
-  onOpenChangeComplete: KiraCommandDialogProps["onOpenChangeComplete"];
-  setSession: React.Dispatch<
-    React.SetStateAction<{ mounted: boolean; key: number }>
-  >;
-  dialogActions: React.RefObject<DialogRootActions | null>;
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  buildTrigger: () => React.JSX.Element;
-  session: { mounted: boolean; key: number };
-  buildCommand: () => React.JSX.Element;
-};
-
-function RenderKiraCommandDialogSectionPart2({
-  props,
-  isOpen,
-  handleOpenChange,
-  onOpenChangeComplete,
-  setSession,
-  dialogActions,
-  triggerRef,
-  buildTrigger,
-  session,
-  buildCommand,
-}: renderKiraCommandDialogSectionPart2Args) {
-  return (
-    <CommandDialog
-      {...props}
-      open={isOpen}
-      onOpenChange={handleOpenChange}
-      onOpenChangeComplete={(next) => {
-        onOpenChangeComplete?.(next);
-
-        if (!next && !isOpen)
-          setSession((current) => ({ ...current, mounted: false }));
-      }}
-      actionsRef={dialogActions}
-      triggerRef={triggerRef}
-      trigger={buildTrigger()}
-    >
-      {session.mounted && (
-        <CommandSessionContext.Provider key={session.key} value={isOpen}>
-          {buildCommand()}
-        </CommandSessionContext.Provider>
-      )}
-    </CommandDialog>
-  );
-}
-
-type renderCommandItemContentPart3Args = {
+function CommandActionTrailing({
+  action,
+  hasSupportingText,
+}: {
   action: KiraCommandAction;
-  descriptionId: string;
-  reasonId: string;
-};
+  hasSupportingText: boolean;
+}) {
+  if (action.kind === "page") {
+    return (
+      <IconChevronRight
+        aria-hidden="true"
+        className={cn(
+          "size-4 shrink-0 text-muted-foreground rtl:rotate-180",
+          hasSupportingText && "mt-0.5",
+        )}
+      />
+    );
+  }
 
-function renderCommandItemContentPart3({
+  if (action.shortcut) {
+    return (
+      <CommandShortcut aria-hidden="true">
+        <Kbd keys={action.shortcut} size="sm" />
+      </CommandShortcut>
+    );
+  }
+
+  return null;
+}
+
+function CommandActionContent({
   action,
   descriptionId,
   reasonId,
-}: renderCommandItemContentPart3Args) {
+}: {
+  action: KiraCommandAction;
+  descriptionId: string;
+  reasonId: string;
+}) {
   return (
     <span
       data-slot="command-item-content"
@@ -1204,18 +1171,116 @@ function renderCommandItemContentPart3({
   );
 }
 
-type renderCommandFooterPart4Args = {
-  state: ReturnType<typeof useCommandState4>;
-  message: string;
-  retryAction: KiraCommandAction | undefined;
-};
+function getActionDescribedBy(
+  action: KiraCommandAction,
+  descriptionId: string,
+  reasonId: string,
+) {
+  return (
+    [action.description && descriptionId, action.disabledReason && reasonId]
+      .filter(Boolean)
+      .join(" ") || undefined
+  );
+}
 
-function renderCommandFooterPart4({
-  state,
-  message,
-  retryAction,
-}: renderCommandFooterPart4Args) {
-  const { runAction } = state;
+function CommandActionItem({
+  action,
+  commandId,
+  blocked,
+  onSelect,
+}: {
+  action: KiraCommandAction;
+  commandId: string;
+  blocked: boolean;
+  onSelect: (action: KiraCommandAction) => void;
+}) {
+  const hasSupportingText = Boolean(
+    action.description || action.disabledReason,
+  );
+
+  const actionId = `${commandId}-${encodeURIComponent(action.id)}`;
+  const descriptionId = `${actionId}-description`;
+  const reasonId = `${actionId}-reason`;
+
+  return (
+    <CommandItem
+      value={action.id}
+      keywords={[action.label, ...(action.keywords ?? [])]}
+      disabled={blocked || action.disabled || Boolean(action.disabledReason)}
+      aria-label={action.label}
+      aria-describedby={getActionDescribedBy(action, descriptionId, reasonId)}
+      onSelect={() => onSelect(action)}
+      className={hasSupportingText ? "items-start py-3" : "items-center"}
+    >
+      {action.icon != null && (
+        <span
+          data-slot="command-item-icon"
+          aria-hidden="true"
+          className={cn(
+            "shrink-0 text-muted-foreground [&_svg]:size-4",
+            hasSupportingText && "mt-0.5",
+          )}
+        >
+          {action.icon}
+        </span>
+      )}
+      <CommandActionContent
+        action={action}
+        descriptionId={descriptionId}
+        reasonId={reasonId}
+      />
+      <CommandActionTrailing
+        action={action}
+        hasSupportingText={hasSupportingText}
+      />
+    </CommandItem>
+  );
+}
+
+function getCommandStatusMessage(execution: CommandExecution) {
+  if (execution.status === "pending") {
+    return `Running ${execution.action.label}…`;
+  }
+
+  if (execution.status === "idle") {
+    return "Use ↑ ↓ to choose; Enter to run.";
+  }
+
+  return execution.message;
+}
+
+function getRetryableCommandAction(
+  execution: CommandExecution,
+  actions: readonly KiraCommandAction[],
+) {
+  if (execution.status !== "error") return undefined;
+  const retryAction = findCommandAction(actions, execution.action.id);
+
+  if (
+    !retryAction ||
+    retryAction.kind === "page" ||
+    retryAction.disabled ||
+    retryAction.disabledReason
+  )
+    return undefined;
+
+  return retryAction;
+}
+
+function CommandFooter({
+  actions,
+  execution,
+  pending,
+  onCancel,
+  onRetry,
+}: {
+  actions: readonly KiraCommandAction[];
+  execution: CommandExecution;
+  pending: boolean;
+  onCancel: () => void;
+  onRetry: (action: CommandLeafAction) => void;
+}) {
+  const retryLeaf = getRetryableCommandAction(execution, actions);
 
   return (
     <div
@@ -1228,60 +1293,54 @@ function renderCommandFooterPart4({
         aria-atomic="true"
         className="flex min-w-0 flex-1 items-start gap-2 text-xs leading-5 wrap-anywhere"
       >
-        {state.pending && (
+        {pending && (
           <CommandBusyIndicator
             data-slot="command-pending-indicator"
             className="mt-0.5"
           />
         )}
-        {state.execution.status === "success" && (
+        {execution.status === "success" && (
           <IconCheck
             aria-hidden="true"
             className="mt-0.5 size-4 shrink-0 text-success"
           />
         )}
-        {state.execution.status === "error" && (
+        {execution.status === "error" && (
           <IconAlertCircle
             aria-hidden="true"
             className="mt-0.5 size-4 shrink-0 text-destructive"
           />
         )}
         <span
-          key={state.execution.status}
+          key={execution.status}
           className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:duration-150"
         >
-          {message}
+          {getCommandStatusMessage(execution)}
         </span>
       </output>
-      {state.pending && (
-        <Button size="sm" variant="ghost" onClick={state.cancelAction}>
+      {pending && (
+        <Button size="sm" variant="ghost" onClick={onCancel}>
           Cancel
         </Button>
       )}
-      {state.execution.status === "error" &&
-        retryAction &&
-        retryAction.kind !== "page" &&
-        !retryAction.disabled &&
-        !retryAction.disabledReason && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => void runAction(retryAction)}
-          >
-            Retry
-          </Button>
-        )}
+      {retryLeaf && (
+        <Button size="sm" variant="outline" onClick={() => onRetry(retryLeaf)}>
+          Retry
+        </Button>
+      )}
     </div>
   );
 }
 
-type renderCommandBreadcrumbPart5Args = {
-  state: ReturnType<typeof useCommandActions>;
-};
-
-function renderCommandBreadcrumbPart5({
-  state,
-}: renderCommandBreadcrumbPart5Args) {
+function CommandBreadcrumb({
+  trail,
+  pending,
+  onBack,
+}: {
+  trail: CommandPageAction[];
+  pending: boolean;
+  onBack: () => void;
+}) {
   return (
     <div
       data-slot="command-breadcrumb"
@@ -1290,11 +1349,11 @@ function renderCommandBreadcrumbPart5({
       <Button
         size="sm"
         variant="ghost"
-        onClick={state.goBack}
-        disabled={state.pending}
+        onClick={onBack}
+        disabled={pending}
         aria-label={
-          state.trail.length > 1
-            ? `Back to ${state.trail[state.trail.length - 2].label}`
+          trail.length > 1
+            ? `Back to ${trail[trail.length - 2].label}`
             : "Back to all commands"
         }
       >
@@ -1302,154 +1361,97 @@ function renderCommandBreadcrumbPart5({
         Back
       </Button>
       <span className="min-w-0 text-sm font-medium wrap-anywhere">
-        {state.trail[state.trail.length - 1].label}
+        {trail[trail.length - 1].label}
       </span>
     </div>
   );
 }
 
-type renderRenderCommandSectionPart6Args = {
-  state: ReturnType<typeof useCommandActions>;
-};
+function getCommandResultsKey(
+  trail: CommandPageAction[],
+  loading: boolean,
+  loadError: string | undefined,
+) {
+  let stateKey = "ready";
 
-function renderRenderCommandSectionPart6({
-  state,
-}: renderRenderCommandSectionPart6Args) {
-  const { resolveKey3, buildGroups } = state;
+  if (loading) stateKey = "loading";
+  else if (loadError) stateKey = "error";
+
+  return `${trail.map((page) => page.id).join("/")}:${stateKey}`;
+}
+
+function CommandResults({
+  commandId,
+  trail,
+  pageActions,
+  listProps,
+  loading,
+  loadingLabel,
+  loadError,
+  onRetryLoad,
+  emptyMessage,
+  pending,
+  onSelect,
+}: {
+  commandId: string;
+  trail: CommandPageAction[];
+  pageActions: readonly KiraCommandAction[];
+  listProps: KiraCommandProps["listProps"];
+  loading: boolean;
+  loadingLabel: string;
+  loadError: string | undefined;
+  onRetryLoad: (() => void) | undefined;
+  emptyMessage: React.ReactNode;
+  pending: boolean;
+  onSelect: (action: KiraCommandAction) => void;
+}) {
+  const blocked = pending || loading || Boolean(loadError);
 
   return (
-    <CommandList
-      {...state.listProps}
-      aria-busy={state.loading || state.pending || undefined}
-    >
+    <CommandList {...listProps} aria-busy={loading || pending || undefined}>
       <div
-        key={`${state.trail.map((page) => page.id).join("/")}:${resolveKey3()}`}
+        key={getCommandResultsKey(trail, loading, loadError)}
         data-slot="command-results"
         className="motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-1 motion-safe:duration-150 motion-safe:ease-[cubic-bezier(0.23,1,0.32,1)]"
       >
-        {state.loading && (
-          <CommandLoading label={state.loadingLabel}>
-            {state.loadingLabel}
-          </CommandLoading>
+        {loading && (
+          <CommandLoading label={loadingLabel}>{loadingLabel}</CommandLoading>
         )}
-        {state.loadError && (
+        {loadError && (
           <div
             data-slot="command-load-error"
             className="grid gap-3 px-3 py-6 text-sm"
           >
-            <output className="text-destructive">{state.loadError}</output>
-            {state.onRetryLoad && (
+            <output className="text-destructive">{loadError}</output>
+            {onRetryLoad && (
               <Button
                 size="sm"
                 variant="outline"
                 className="w-fit"
-                onClick={state.onRetryLoad}
+                onClick={onRetryLoad}
               >
                 Retry loading
               </Button>
             )}
           </div>
         )}
-        {!state.loading && !state.loadError && (
-          <CommandEmpty>{state.emptyMessage}</CommandEmpty>
-        )}
-        {buildGroups()}
+        {!loading && !loadError && <CommandEmpty>{emptyMessage}</CommandEmpty>}
+        {groupCommandActions(pageActions).map(([name, groupActions]) => (
+          <CommandGroup key={name} value={name} heading={name}>
+            {groupActions.map((action) => (
+              <CommandActionItem
+                key={action.id}
+                action={action}
+                commandId={commandId}
+                blocked={blocked}
+                onSelect={onSelect}
+              />
+            ))}
+          </CommandGroup>
+        ))}
       </div>
     </CommandList>
   );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const COMMAND_DIALOG_DEFAULTS_1 = {
-  title: "Commands",
-  description:
-    "Search for an action. Use arrow keys to choose and Enter to run.",
-  showCloseButton: true,
-  modal: true,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const USE_COMMAND_SETUP_DEFAULTS_2 = {
-  placeholder: "Search actions…",
-  defaultSearch: "",
-  loading: false,
-  loadingLabel: "Loading commands…",
-  emptyMessage: "No matching actions. Try another search.",
-  label: "Command menu",
-} as const;
-
-// SAFETY: This immutable list names the composition props removed from the native root.
-const USE_COMMAND_SETUP_COMPOSITION_KEYS_1 = [
-  "actions",
-  "placeholder",
-  "search",
-  "defaultSearch",
-  "onSearchChange",
-  "loading",
-  "loadingLabel",
-  "loadError",
-  "onRetryLoad",
-  "emptyMessage",
-  "onActionComplete",
-  "inputProps",
-  "listProps",
-  "label",
-  "onKeyDown",
-] as const;
-
-function useCommandDialogSetup(inputProps: KiraCommandDialogProps) {
-  const resolvedProps = resolveComponentDefaults(inputProps, {
-    shortcut: false,
-    closeOnSelect: false,
-    defaultOpen: false,
-  });
-
-  const { shortcut, open, defaultOpen } = resolvedProps;
-
-  // SAFETY: The excluded keys are exactly those removed by the original native-prop rest binding.
-  const props = omitComponentProps(resolvedProps, [
-    "actions",
-    "shortcut",
-    "closeOnSelect",
-    "commandProps",
-    "onActionComplete",
-    "trigger",
-    "open",
-    "defaultOpen",
-    "onOpenChange",
-    "onOpenChangeComplete",
-  ] as const);
-
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-
-  const dialogActions = React.useRef<DialogRootActions | null>(null);
-
-  const [localOpen, setLocalOpen] = React.useState(defaultOpen);
-
-  const isOpen = open ?? localOpen;
-
-  const [previousOpen, setPreviousOpen] = React.useState(isOpen);
-
-  const [session, setSession] = React.useState({ mounted: isOpen, key: 0 });
-
-  if (isOpen !== previousOpen) {
-    setPreviousOpen(isOpen);
-
-    if (isOpen) setSession({ mounted: true, key: session.key + 1 });
-  }
-
-  useCommandDialogShortcut(shortcut, isOpen, triggerRef, dialogActions);
-
-  return {
-    ...resolvedProps,
-    props,
-    triggerRef,
-    dialogActions,
-    setLocalOpen,
-    isOpen,
-    session,
-    setSession,
-  };
 }
 
 function useCommandDialogShortcut(
@@ -1470,13 +1472,35 @@ function useCommandDialogShortcut(
   }, [shortcut, isOpen, triggerRef, dialogActions]);
 }
 
+function isIgnoredCommandShortcut(event: KeyboardEvent) {
+  return (
+    event.defaultPrevented ||
+    event.isComposing ||
+    event.repeat ||
+    event.altKey ||
+    event.shiftKey ||
+    event.key.toLowerCase() !== "k" ||
+    (!event.metaKey && !event.ctrlKey)
+  );
+}
+
+function isCommandShortcutTypingTarget(event: KeyboardEvent, isOpen: boolean) {
+  return (
+    !isOpen &&
+    event.target instanceof Element &&
+    !!event.target.closest(
+      "input, textarea, select, [contenteditable='true'], [contenteditable=''], [role='combobox']",
+    )
+  );
+}
+
 function handleCommandDialogShortcut(
   event: KeyboardEvent,
   isOpen: boolean,
   triggerRef: React.RefObject<HTMLButtonElement | null>,
   dialogActions: React.RefObject<DialogRootActions | null>,
 ) {
-  if (ignoresCommandShortcut({ event })) return;
+  if (isIgnoredCommandShortcut(event)) return;
   const button = triggerRef.current;
 
   if (
@@ -1492,191 +1516,4 @@ function handleCommandDialogShortcut(
 
   if (isOpen) dialogActions.current?.close();
   else button.click();
-}
-
-function isCommandShortcutTypingTarget(event: KeyboardEvent, isOpen: boolean) {
-  return (
-    !isOpen &&
-    event.target instanceof Element &&
-    !!event.target.closest(
-      "input, textarea, select, [contenteditable='true'], [contenteditable=''], [role='combobox']",
-    )
-  );
-}
-
-function useCommandDialogActions(
-  state: ReturnType<typeof useCommandDialogSetup>,
-) {
-  const {
-    actions,
-    shortcut,
-    closeOnSelect,
-    commandProps,
-    onActionComplete,
-    trigger,
-    open,
-    onOpenChange,
-    dialogActions,
-    setLocalOpen,
-  } = state;
-
-  const handleOpenChange: NonNullable<CommandDialogProps["onOpenChange"]> = (
-    next,
-    details,
-  ) => {
-    onOpenChange?.(next, details);
-
-    if (details.isCanceled) return;
-
-    if (open === undefined) setLocalOpen(next);
-  };
-
-  const buildCommand = () => (
-    <KiraCommand
-      vimBindings={shortcut ? false : undefined}
-      {...commandProps}
-      actions={actions}
-      onActionComplete={(action) => {
-        onActionComplete?.(action);
-
-        if (closeOnSelect) dialogActions.current?.close();
-      }}
-    />
-  );
-
-  const buildTrigger = () =>
-    trigger ?? (
-      <Button
-        variant="outline"
-        aria-keyshortcuts={shortcut ? "Control+K Meta+K" : undefined}
-      >
-        <IconSearch aria-hidden="true" className="size-4" />
-        Search commands
-        {shortcut && <Kbd keys="mod+k" size="sm" />}
-      </Button>
-    );
-
-  return { ...state, handleOpenChange, buildCommand, buildTrigger };
-}
-
-function renderCommandDialog({
-  onOpenChangeComplete,
-  props,
-  triggerRef,
-  dialogActions,
-  isOpen,
-  session,
-  setSession,
-  handleOpenChange,
-  buildCommand,
-  buildTrigger,
-}: ReturnType<typeof useCommandDialogActions>) {
-  return (
-    <RenderKiraCommandDialogSectionPart2
-      {...{
-        props,
-        isOpen,
-        handleOpenChange,
-        onOpenChangeComplete,
-        setSession,
-        dialogActions,
-        triggerRef,
-        buildTrigger,
-        session,
-        buildCommand,
-      }}
-    />
-  );
-}
-
-type reportCommandActionErrorArgs = {
-  request: AbortController;
-  state: ReturnType<typeof useCommandSetup>;
-  setExecution: ReturnType<typeof useCommandSetup>["setExecution"];
-  action: CommandLeafAction;
-  error: unknown;
-};
-
-function reportCommandActionError({
-  request,
-  state,
-  setExecution,
-  action,
-  error,
-}: reportCommandActionErrorArgs) {
-  if (request.signal.aborted || state.activeRequestRef.current !== request)
-    return;
-  state.activeRequestRef.current = null;
-  setExecution({
-    status: "error",
-    action,
-    message:
-      error instanceof Error && error.message
-        ? error.message
-        : `${action.label} could not finish. Try again.`,
-  });
-}
-
-type commandActionUnavailableArgs = {
-  action: CommandLeafAction;
-  stateSessionOpen: ReturnType<typeof useCommandSetup>["sessionOpen"];
-  stateActiveRequest: ReturnType<typeof useCommandSetup>["activeRequestRef"];
-  stateLoading: ReturnType<typeof useCommandSetup>["loading"];
-  stateLoadError: ReturnType<typeof useCommandSetup>["loadError"];
-};
-
-function commandActionUnavailable({
-  action,
-  stateSessionOpen,
-  stateActiveRequest,
-  stateLoading,
-  stateLoadError,
-}: commandActionUnavailableArgs) {
-  return (
-    !stateSessionOpen ||
-    stateActiveRequest.current ||
-    stateLoading ||
-    stateLoadError ||
-    action.disabled ||
-    action.disabledReason
-  );
-}
-
-type commandSelectionUnavailableArgs = {
-  action: KiraCommandAction;
-  stateSessionOpen: ReturnType<typeof useCommandState2>["sessionOpen"];
-  statePending: ReturnType<typeof useCommandState2>["pending"];
-  stateLoading: ReturnType<typeof useCommandState2>["loading"];
-  stateLoadError: ReturnType<typeof useCommandState2>["loadError"];
-};
-
-function commandSelectionUnavailable({
-  action,
-  stateSessionOpen,
-  statePending,
-  stateLoading,
-  stateLoadError,
-}: commandSelectionUnavailableArgs) {
-  return (
-    !stateSessionOpen ||
-    statePending ||
-    stateLoading ||
-    stateLoadError ||
-    action.disabled ||
-    action.disabledReason
-  );
-}
-
-type ignoresCommandShortcutArgs = { event: KeyboardEvent };
-
-function ignoresCommandShortcut({ event }: ignoresCommandShortcutArgs) {
-  return (
-    event.defaultPrevented ||
-    event.isComposing ||
-    event.repeat ||
-    event.altKey ||
-    event.shiftKey ||
-    event.key.toLowerCase() !== "k" ||
-    (!event.metaKey && !event.ctrlKey)
-  );
 }
