@@ -45,7 +45,7 @@ const RadioStyleContext = React.createContext<{
 function RadioGroup<Value = string>({
   className,
   orientation = "vertical",
-  error = false,
+  error,
   errorMessage,
   children,
   "aria-invalid": ariaInvalid,
@@ -53,21 +53,42 @@ function RadioGroup<Value = string>({
   ...props
 }: RadioGroupProps<Value>) {
   const errorId = React.useId();
-  const hasMessage = error && errorMessage != null;
+  const hasMessage = Boolean(error) && errorMessage != null;
   const invalid = ariaInvalid ?? (error || undefined);
 
-  return renderRadioGroupSectionPart1({
-    invalid,
-    hasMessage,
-    errorId,
-    props,
-    orientation,
-    error,
-    describedBy,
-    className,
-    children,
-    errorMessage,
-  });
+  return (
+    <RadioStyleContext.Provider
+      value={{ invalid, errorId: hasMessage ? errorId : undefined }}
+    >
+      <div data-slot="radio-group-wrapper" className="min-w-0 space-y-2">
+        <RadioGroupPrimitive
+          {...props}
+          data-slot={props["data-slot"] ?? "radio-group"}
+          data-orientation={orientation}
+          data-error={error || undefined}
+          aria-invalid={invalid}
+          aria-describedby={joinIds(describedBy, hasMessage && errorId)}
+          className={cn(radioGroupVariants({ orientation }), className)}
+        >
+          {children}
+        </RadioGroupPrimitive>
+        {hasMessage && (
+          <p
+            data-slot="radio-group-error"
+            id={errorId}
+            className="flex items-start gap-2 text-sm text-destructive"
+            role="alert"
+          >
+            <IconAlertCircle
+              aria-hidden="true"
+              className="mt-0.5 size-4 shrink-0"
+            />
+            <span data-slot="radio-group-error-message">{errorMessage}</span>
+          </p>
+        )}
+      </div>
+    </RadioStyleContext.Provider>
+  );
 }
 
 const radioItemVariants = cva(
@@ -257,22 +278,13 @@ function RadioCard<Value = string>({
 }: RadioCardProps<Value>) {
   const id = React.useId();
   const group = React.useContext(RadioStyleContext);
-
-  const accessibilityProps = getRadioCardAccessibilityProps({
-    id,
-    labelledBy,
-    describedBy,
-    description,
-    disabledReason,
-    errorId: group.errorId,
-    invalid: group.invalid,
-    ariaInvalid,
-  });
+  const controlId = props.id ?? `${id}-control`;
+  const resolvedLabelledBy = labelledBy ?? `${id}-label`;
 
   return (
     <RadioPrimitive.Root
       {...props}
-      id={props.id ?? `${id}-control`}
+      id={controlId}
       data-slot="radio-card"
       disabled={disabled || disabledReason != null}
       nativeButton={nativeButton ?? render == null}
@@ -280,28 +292,96 @@ function RadioCard<Value = string>({
         render ?? (
           <button
             type="button"
-            id={props.id ?? `${id}-control`}
-            aria-labelledby={labelledBy ?? `${id}-label`}
+            id={controlId}
+            aria-labelledby={resolvedLabelledBy}
           />
         )
       }
-      {...accessibilityProps}
+      aria-labelledby={resolvedLabelledBy}
+      aria-describedby={joinIds(
+        describedBy,
+        description != null && `${id}-description`,
+        disabledReason != null && `${id}-reason`,
+        group.errorId,
+      )}
+      aria-invalid={ariaInvalid ?? group.invalid}
       className={cn(radioCardVariants(), className)}
     >
-      {renderRadioCardContentPart2({
-        id,
-        label,
-        metadata,
-        description,
-        disabledReason,
-        children,
-      })}
-      {renderRadioCardIndicator(icon)}
+      <RadioCardContent
+        id={id}
+        label={label}
+        metadata={metadata}
+        description={description}
+        disabledReason={disabledReason}
+      >
+        {children}
+      </RadioCardContent>
+      <RadioCardIndicator icon={icon} />
     </RadioPrimitive.Root>
   );
 }
 
-function renderRadioCardIndicator(icon: React.ReactNode) {
+function RadioCardContent({
+  id,
+  label,
+  metadata,
+  description,
+  disabledReason,
+  children,
+}: {
+  id: string;
+  label: React.ReactNode;
+  metadata?: React.ReactNode;
+  description?: React.ReactNode;
+  disabledReason?: React.ReactNode;
+  children?: React.ReactNode;
+}) {
+  return (
+    <span data-slot="radio-card-content" className="grid min-w-0 flex-1 gap-1">
+      <span
+        data-slot="radio-card-heading"
+        className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
+      >
+        <span
+          id={`${id}-label`}
+          data-slot="radio-card-label"
+          className="text-sm font-medium leading-5 wrap-anywhere"
+        >
+          {label}
+        </span>
+        {metadata != null && (
+          <span
+            data-slot="radio-card-metadata"
+            className="text-xs font-medium text-muted-foreground tabular-nums wrap-anywhere"
+          >
+            {metadata}
+          </span>
+        )}
+      </span>
+      {description != null && (
+        <span
+          id={`${id}-description`}
+          data-slot="radio-card-description"
+          className="text-sm leading-5 text-muted-foreground wrap-anywhere"
+        >
+          {description}
+        </span>
+      )}
+      {disabledReason != null && (
+        <span
+          id={`${id}-reason`}
+          data-slot="radio-disabled-reason"
+          className="text-sm leading-5 text-muted-foreground wrap-anywhere"
+        >
+          Unavailable: {disabledReason}
+        </span>
+      )}
+      {children}
+    </span>
+  );
+}
+
+function RadioCardIndicator({ icon }: { icon: React.ReactNode }) {
   return (
     <>
       {icon != null && (
@@ -329,37 +409,6 @@ function renderRadioCardIndicator(icon: React.ReactNode) {
       </span>
     </>
   );
-}
-
-function getRadioCardAccessibilityProps({
-  id,
-  labelledBy,
-  describedBy,
-  description,
-  disabledReason,
-  errorId,
-  invalid,
-  ariaInvalid,
-}: {
-  id: string;
-  labelledBy?: string;
-  describedBy?: string;
-  description: React.ReactNode;
-  disabledReason: React.ReactNode;
-  errorId?: string;
-  invalid?: React.AriaAttributes["aria-invalid"];
-  ariaInvalid?: React.AriaAttributes["aria-invalid"];
-}) {
-  return {
-    "aria-labelledby": labelledBy ?? `${id}-label`,
-    "aria-describedby": joinIds(
-      describedBy,
-      description != null && `${id}-description`,
-      disabledReason != null && `${id}-reason`,
-      errorId,
-    ),
-    "aria-invalid": ariaInvalid ?? invalid,
-  };
 }
 
 const radioButtonGroupVariants = cva(
@@ -642,173 +691,37 @@ interface KiraRadioGroupProps<
   >;
 }
 
-function KiraRadioGroup<Value extends string | number = string>(
-  input0: KiraRadioGroupProps<Value>,
-) {
-  const state0 = useRadioGroupSetup<Value>(input0);
-  const state1 = useRadioGroupActions<Value>(state0);
+// SAFETY: Immutable fallback tokens preserve the component's public default values.
+const KIRA_RADIO_GROUP_DEFAULTS = {
+  layout: "list",
+  size: "default",
+  loading: false,
+  loadingLabel: "Loading choices…",
+  emptyMessage: "No choices are available.",
+} as const;
 
-  return renderRadioGroup<Value>(state1);
-}
+const KIRA_RADIO_OMITTED_PROPS = [
+  "label",
+  "description",
+  "options",
+  "layout",
+  "size",
+  "loading",
+  "loadingLabel",
+  "emptyMessage",
+  "fieldProps",
+  "error",
+  "errorMessage",
+  "disabled",
+  "readOnly",
+  "required",
+  "name",
+  "value",
+  "defaultValue",
+  "onValueChange",
+] as const;
 
-export {
-  KiraRadioGroup,
-  RadioGroup,
-  RadioGroupItem,
-  RadioWithLabel,
-  RadioCard,
-  RadioButtonGroup,
-  RadioButton,
-  radioGroupVariants,
-  radioItemVariants,
-  radioCardVariants,
-  radioButtonGroupVariants,
-  radioButtonVariants,
-};
-
-export type {
-  KiraRadioOption,
-  KiraRadioGroupProps,
-  RadioGroupProps,
-  RadioGroupItemProps,
-  RadioWithLabelProps,
-  RadioCardProps,
-  RadioButtonGroupProps,
-  RadioButtonProps,
-};
-
-type renderRadioGroupSectionPart1Args<Value = string> = {
-  invalid: boolean | "true" | "false" | "grammar" | "spelling" | undefined;
-  hasMessage: boolean;
-  errorId: string;
-  props: Omit<
-    RadioGroupProps<Value>,
-    | "className"
-    | "orientation"
-    | "error"
-    | "errorMessage"
-    | "children"
-    | "aria-invalid"
-    | "aria-describedby"
-  >;
-  orientation: Exclude<RadioGroupProps<Value>["orientation"], undefined>;
-  error: Exclude<RadioGroupProps<Value>["error"], undefined>;
-  describedBy: RadioGroupProps<Value>["aria-describedby"];
-  className: RadioGroupProps<Value>["className"];
-  children: RadioGroupProps<Value>["children"];
-  errorMessage: RadioGroupProps<Value>["errorMessage"];
-};
-
-function renderRadioGroupSectionPart1<Value = string>({
-  invalid,
-  hasMessage,
-  errorId,
-  props,
-  orientation,
-  error,
-  describedBy,
-  className,
-  children,
-  errorMessage,
-}: renderRadioGroupSectionPart1Args<Value>) {
-  return (
-    <RadioStyleContext.Provider
-      value={{ invalid, errorId: hasMessage ? errorId : undefined }}
-    >
-      <div data-slot="radio-group-wrapper" className="min-w-0 space-y-2">
-        <RadioGroupPrimitive
-          {...props}
-          data-slot={props["data-slot"] ?? "radio-group"}
-          data-orientation={orientation}
-          data-error={error || undefined}
-          aria-invalid={invalid}
-          aria-describedby={joinIds(describedBy, hasMessage && errorId)}
-          className={cn(radioGroupVariants({ orientation }), className)}
-        >
-          {children}
-        </RadioGroupPrimitive>
-        {hasMessage && (
-          <p
-            data-slot="radio-group-error"
-            id={errorId}
-            className="flex items-start gap-2 text-sm text-destructive"
-            role="alert"
-          >
-            <IconAlertCircle
-              aria-hidden="true"
-              className="mt-0.5 size-4 shrink-0"
-            />
-            <span data-slot="radio-group-error-message">{errorMessage}</span>
-          </p>
-        )}
-      </div>
-    </RadioStyleContext.Provider>
-  );
-}
-
-type renderRadioCardContentPart2Args<Value = string> = {
-  id: string;
-  label: RadioCardProps<Value>["label"];
-  metadata: RadioCardProps<Value>["metadata"];
-  description: RadioCardProps<Value>["description"];
-  disabledReason: RadioCardProps<Value>["disabledReason"];
-  children: RadioCardProps<Value>["children"];
-};
-
-function renderRadioCardContentPart2<Value = string>({
-  id,
-  label,
-  metadata,
-  description,
-  disabledReason,
-  children,
-}: renderRadioCardContentPart2Args<Value>) {
-  return (
-    <span data-slot="radio-card-content" className="grid min-w-0 flex-1 gap-1">
-      <span
-        data-slot="radio-card-heading"
-        className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1"
-      >
-        <span
-          id={`${id}-label`}
-          data-slot="radio-card-label"
-          className="text-sm font-medium leading-5 wrap-anywhere"
-        >
-          {label}
-        </span>
-        {metadata != null && (
-          <span
-            data-slot="radio-card-metadata"
-            className="text-xs font-medium text-muted-foreground tabular-nums wrap-anywhere"
-          >
-            {metadata}
-          </span>
-        )}
-      </span>
-      {description != null && (
-        <span
-          id={`${id}-description`}
-          data-slot="radio-card-description"
-          className="text-sm leading-5 text-muted-foreground wrap-anywhere"
-        >
-          {description}
-        </span>
-      )}
-      {disabledReason != null && (
-        <span
-          id={`${id}-reason`}
-          data-slot="radio-disabled-reason"
-          className="text-sm leading-5 text-muted-foreground wrap-anywhere"
-        >
-          Unavailable: {disabledReason}
-        </span>
-      )}
-      {children}
-    </span>
-  );
-}
-
-function renderRadioGroupSkeletonPart3() {
+function RadioGroupSkeleton() {
   return (
     <div
       data-slot="radio-group-skeleton"
@@ -832,60 +745,82 @@ function renderRadioGroupSkeletonPart3() {
   );
 }
 
-type renderBuildSegmentSectionPart4Args<
-  Value extends string | number = string,
-> = {
+function KiraRadioOptionItem<Value extends string | number>({
+  option,
+  index,
+  id,
+  layout,
+  size,
+}: {
   option: KiraRadioOption<Value>;
-  size: RadioSize;
-  id: string;
   index: number;
-};
+  id: string;
+  layout: "list" | "cards" | "segmented";
+  size: RadioSize;
+}) {
+  const optionLabelId = `${id}-option-${index}`;
+  const optionLabel = <span id={optionLabelId}>{option.label}</span>;
 
-function renderBuildSegmentSectionPart4<
-  Value extends string | number = string,
->({ option, size, id, index }: renderBuildSegmentSectionPart4Args<Value>) {
+  const common = {
+    value: option.value,
+    disabled: option.disabled || option.disabledReason != null,
+  };
+
   return (
-    <RadioButton
-      key={option.value}
-      value={option.value}
-      size={size}
-      disabled={option.disabled || option.disabledReason != null}
-      aria-labelledby={`${id}-option-${index}`}
-      aria-describedby={joinIds(
-        option.description != null && `${id}-option-${index}-description`,
-        option.disabledReason != null && `${id}-option-${index}-reason`,
-      )}
-      className="flex-1 basis-auto"
+    <FieldPrimitive.Item
+      data-slot="kira-radio-option"
+      className="group/choice min-w-0"
     >
-      <span className="flex min-w-0 items-center justify-center gap-2">
-        {option.icon != null && (
-          <span aria-hidden="true" className="shrink-0 [&_svg]:size-4">
-            {option.icon}
-          </span>
-        )}
-        <span id={`${id}-option-${index}`} className="min-w-0 wrap-anywhere">
-          {option.label}
-        </span>
-      </span>
-    </RadioButton>
+      {layout === "cards" ? (
+        <RadioCard
+          {...common}
+          label={optionLabel}
+          description={option.description}
+          icon={option.icon}
+          metadata={option.metadata}
+          disabledReason={option.disabledReason}
+        />
+      ) : (
+        <RadioWithLabel
+          {...common}
+          label={
+            <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              {optionLabel}
+              {option.metadata != null && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {option.metadata}
+                </span>
+              )}
+            </span>
+          }
+          description={option.description}
+          disabledReason={option.disabledReason}
+          size={size}
+          aria-labelledby={optionLabelId}
+        />
+      )}
+      {option.details != null && (
+        <section
+          data-slot="kira-radio-details"
+          aria-labelledby={optionLabelId}
+          className="hidden min-w-0 border-s-2 border-primary/30 ps-4 pt-3 text-sm leading-6 wrap-anywhere group-has-data-checked/choice:block"
+        >
+          {option.details}
+        </section>
+      )}
+    </FieldPrimitive.Item>
   );
 }
 
-type renderBuildSegmentDetailsSectionPart5Args<
-  Value extends string | number = string,
-> = {
-  options: KiraRadioGroupProps<Value>["options"];
-  selectedValue: Value | undefined;
-  id: string;
-};
-
-function renderBuildSegmentDetailsSectionPart5<
-  Value extends string | number = string,
->({
+function KiraRadioSegmentDetails<Value extends string | number>({
   options,
   selectedValue,
   id,
-}: renderBuildSegmentDetailsSectionPart5Args<Value>) {
+}: {
+  options: readonly KiraRadioOption<Value>[];
+  selectedValue: Value | undefined;
+  id: string;
+}) {
   return (
     <>
       {options.map(
@@ -938,39 +873,194 @@ function renderBuildSegmentDetailsSectionPart5<
   );
 }
 
-type renderKiraRadioGroupPart6Args<Value extends string | number = string> = {
-  fieldProps: KiraRadioGroupProps<Value>["fieldProps"];
-  name: KiraRadioGroupProps<Value>["name"];
-  disabled: KiraRadioGroupProps<Value>["disabled"];
-  error: KiraRadioGroupProps<Value>["error"];
-  loading: boolean;
-  label: KiraRadioGroupProps<Value>["label"];
-  required: KiraRadioGroupProps<Value>["required"];
-  description: KiraRadioGroupProps<Value>["description"];
-  wrapGroup: () => React.JSX.Element;
-  layout: "list" | "cards" | "segmented";
-  options: KiraRadioGroupProps<Value>["options"];
-  buildSegmentDetails: () => React.JSX.Element;
-  loadingLabel: React.ReactNode;
-  errorMessage: KiraRadioGroupProps<Value>["errorMessage"];
+type KiraRadioChoicesProps<Value extends string | number> = {
+  resolved: ReturnType<
+    typeof resolveComponentDefaults<
+      KiraRadioGroupProps<Value>,
+      typeof KIRA_RADIO_GROUP_DEFAULTS
+    >
+  >;
+  nativeProps: Omit<
+    KiraRadioGroupProps<Value>,
+    (typeof KIRA_RADIO_OMITTED_PROPS)[number]
+  >;
 };
 
-function renderKiraRadioGroupPart6<Value extends string | number = string>({
-  fieldProps,
-  name,
-  disabled,
-  error,
-  loading,
-  label,
-  required,
-  description,
-  wrapGroup,
-  layout,
-  options,
-  buildSegmentDetails,
-  loadingLabel,
-  errorMessage,
-}: renderKiraRadioGroupPart6Args<Value>) {
+function KiraRadioSegmentedGroup<Value extends string | number>({
+  resolved,
+  nativeProps,
+  selectedValue,
+  onValueChange,
+  id,
+}: KiraRadioChoicesProps<Value> & {
+  selectedValue: Value | undefined;
+  onValueChange: NonNullable<RadioGroupProps<Value>["onValueChange"]>;
+  id: string;
+}) {
+  const {
+    options,
+    size,
+    value,
+    defaultValue,
+    name,
+    disabled,
+    readOnly,
+    loading,
+    required,
+  } = resolved;
+
+  return (
+    <>
+      <RadioButtonGroup
+        {...nativeProps}
+        className={cn("flex w-full", nativeProps.className)}
+        value={value}
+        defaultValue={defaultValue}
+        onValueChange={onValueChange}
+        name={name}
+        size={size}
+        disabled={disabled}
+        readOnly={readOnly || loading}
+        required={required}
+      >
+        {options.map((option, index) => (
+          <RadioButton
+            key={option.value}
+            value={option.value}
+            size={size}
+            disabled={option.disabled || option.disabledReason != null}
+            aria-labelledby={`${id}-option-${index}`}
+            aria-describedby={joinIds(
+              option.description != null && `${id}-option-${index}-description`,
+              option.disabledReason != null && `${id}-option-${index}-reason`,
+            )}
+            className="flex-1 basis-auto"
+          >
+            <span className="flex min-w-0 items-center justify-center gap-2">
+              {option.icon != null && (
+                <span aria-hidden="true" className="shrink-0 [&_svg]:size-4">
+                  {option.icon}
+                </span>
+              )}
+              <span
+                id={`${id}-option-${index}`}
+                className="min-w-0 wrap-anywhere"
+              >
+                {option.label}
+              </span>
+            </span>
+          </RadioButton>
+        ))}
+      </RadioButtonGroup>
+      <KiraRadioSegmentDetails
+        options={options}
+        selectedValue={selectedValue}
+        id={id}
+      />
+    </>
+  );
+}
+
+function KiraRadioGroupChoices<Value extends string | number>({
+  resolved,
+  nativeProps,
+}: KiraRadioChoicesProps<Value>) {
+  const {
+    options,
+    layout,
+    size,
+    loading,
+    emptyMessage,
+    value,
+    defaultValue,
+    onValueChange,
+    name,
+    disabled,
+    readOnly,
+    required,
+  } = resolved;
+
+  const id = React.useId();
+  const [localValue, setLocalValue] = React.useState(defaultValue);
+  const selectedValue = value === undefined ? localValue : value;
+
+  const handleValueChange: NonNullable<
+    RadioGroupProps<Value>["onValueChange"]
+  > = (next, details) => {
+    onValueChange?.(next, details);
+
+    if (!details.isCanceled && value === undefined) setLocalValue(next);
+  };
+
+  if (layout === "segmented" && options.length > 0) {
+    return (
+      <KiraRadioSegmentedGroup
+        resolved={resolved}
+        nativeProps={nativeProps}
+        selectedValue={selectedValue}
+        onValueChange={handleValueChange}
+        id={id}
+      />
+    );
+  }
+
+  const emptyState = loading ? (
+    <RadioGroupSkeleton />
+  ) : (
+    <p
+      data-slot="radio-group-empty"
+      className="py-3 text-sm text-muted-foreground"
+    >
+      {emptyMessage}
+    </p>
+  );
+
+  return (
+    <RadioGroup
+      {...nativeProps}
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={handleValueChange}
+      name={name}
+      disabled={disabled}
+      readOnly={readOnly || loading}
+      required={required}
+    >
+      {options.length > 0
+        ? options.map((option, index) => (
+            <KiraRadioOptionItem
+              key={option.value}
+              option={option}
+              index={index}
+              id={id}
+              layout={layout}
+              size={size}
+            />
+          ))
+        : emptyState}
+    </RadioGroup>
+  );
+}
+
+function KiraRadioGroup<Value extends string | number = string>(
+  input: KiraRadioGroupProps<Value>,
+) {
+  const resolved = resolveComponentDefaults(input, KIRA_RADIO_GROUP_DEFAULTS);
+  const nativeProps = omitComponentProps(resolved, KIRA_RADIO_OMITTED_PROPS);
+
+  const {
+    label,
+    description,
+    loading,
+    loadingLabel,
+    fieldProps,
+    error,
+    errorMessage,
+    disabled,
+    required,
+    name,
+  } = resolved;
+
   return (
     <FieldPrimitive.Root
       {...fieldProps}
@@ -1002,8 +1092,7 @@ function renderKiraRadioGroupPart6<Value extends string | number = string>({
           {description}
         </FieldPrimitive.Description>
       )}
-      {wrapGroup()}
-      {layout === "segmented" && options.length > 0 && buildSegmentDetails()}
+      <KiraRadioGroupChoices resolved={resolved} nativeProps={nativeProps} />
       {loading && (
         <output
           data-slot="radio-group-loading"
@@ -1023,307 +1112,28 @@ function renderKiraRadioGroupPart6<Value extends string | number = string>({
   );
 }
 
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_RADIO_GROUP_DEFAULTS_1 = {
-  layout: "list",
-  size: "default",
-  loading: false,
-  loadingLabel: "Loading choices…",
-  emptyMessage: "No choices are available.",
-} as const;
-
-type renderKiraRadioGroupViewArgs<Value extends string | number = string> = {
-  fieldProps: KiraRadioGroupProps<Value>["fieldProps"];
-  name: KiraRadioGroupProps<Value>["name"];
-  disabled: KiraRadioGroupProps<Value>["disabled"];
-  error: KiraRadioGroupProps<Value>["error"];
-  loading: Exclude<KiraRadioGroupProps<Value>["loading"], undefined>;
-  label: KiraRadioGroupProps<Value>["label"];
-  required: KiraRadioGroupProps<Value>["required"];
-  description: KiraRadioGroupProps<Value>["description"];
-  wrapGroup: () => React.JSX.Element;
-  layout: Exclude<KiraRadioGroupProps<Value>["layout"], undefined>;
-  options: Exclude<KiraRadioGroupProps<Value>["options"], undefined>;
-  buildSegmentDetails: () => React.JSX.Element;
-  loadingLabel: KiraRadioGroupProps<Value>["loadingLabel"];
-  errorMessage: KiraRadioGroupProps<Value>["errorMessage"];
+export {
+  KiraRadioGroup,
+  RadioGroup,
+  RadioGroupItem,
+  RadioWithLabel,
+  RadioCard,
+  RadioButtonGroup,
+  RadioButton,
+  radioGroupVariants,
+  radioItemVariants,
+  radioCardVariants,
+  radioButtonGroupVariants,
+  radioButtonVariants,
 };
 
-function renderKiraRadioGroupView<Value extends string | number = string>({
-  fieldProps,
-  name,
-  disabled,
-  error,
-  loading,
-  label,
-  required,
-  description,
-  wrapGroup,
-  layout,
-  options,
-  buildSegmentDetails,
-  loadingLabel,
-  errorMessage,
-}: renderKiraRadioGroupViewArgs<Value>) {
-  return renderKiraRadioGroupPart6({
-    fieldProps,
-    name,
-    disabled,
-    error,
-    loading,
-    label,
-    required,
-    description,
-    wrapGroup,
-    layout,
-    options,
-    buildSegmentDetails,
-    loadingLabel,
-    errorMessage,
-  });
-}
-
-function useRadioGroupSetup<Value extends string | number = string>(
-  input: KiraRadioGroupProps<Value>,
-) {
-  const resolvedProps = resolveComponentDefaults(
-    input,
-    KIRA_RADIO_GROUP_DEFAULTS_1,
-  );
-
-  const { layout, size, value, defaultValue, onValueChange } = resolvedProps;
-  // SAFETY: The excluded keys are exactly those removed by the original native-prop rest binding.
-
-  const props = omitComponentProps(resolvedProps, [
-    "label",
-    "description",
-    "options",
-    "layout",
-    "size",
-    "loading",
-    "loadingLabel",
-    "emptyMessage",
-    "fieldProps",
-    "error",
-    "errorMessage",
-    "disabled",
-    "readOnly",
-    "required",
-    "name",
-    "value",
-    "defaultValue",
-    "onValueChange",
-  ] as const);
-
-  const id = React.useId();
-
-  const [localValue, setLocalValue] = React.useState(defaultValue);
-
-  const selectedValue = value === undefined ? localValue : value;
-
-  const handleValueChange: NonNullable<
-    RadioGroupProps<Value>["onValueChange"]
-  > = (next, details) => {
-    onValueChange?.(next, details);
-
-    if (!details.isCanceled && value === undefined) setLocalValue(next);
-  };
-
-  const buildOption = (option: KiraRadioOption<Value>, index: number) =>
-    buildRadioOption({ option, index, id, layout, size });
-
-  return {
-    ...resolvedProps,
-    props,
-    id,
-    selectedValue,
-    handleValueChange,
-    buildOption,
-  };
-}
-
-function buildRadioOption<Value extends string | number>({
-  option,
-  index,
-  id,
-  layout,
-  size,
-}: {
-  option: KiraRadioOption<Value>;
-  index: number;
-  id: string;
-  layout: KiraRadioGroupProps<Value>["layout"];
-  size: KiraRadioGroupProps<Value>["size"];
-}) {
-  const optionLabelId = `${id}-option-${index}`;
-  const optionLabel = <span id={optionLabelId}>{option.label}</span>;
-
-  const common = {
-    value: option.value,
-    disabled: option.disabled || option.disabledReason != null,
-  };
-
-  const control =
-    layout === "cards" ? (
-      <RadioCard
-        {...common}
-        label={optionLabel}
-        description={option.description}
-        icon={option.icon}
-        metadata={option.metadata}
-        disabledReason={option.disabledReason}
-      />
-    ) : (
-      <RadioWithLabel
-        {...common}
-        label={
-          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-            {optionLabel}
-            {option.metadata != null && (
-              <span className="text-xs text-muted-foreground tabular-nums">
-                {option.metadata}
-              </span>
-            )}
-          </span>
-        }
-        description={option.description}
-        disabledReason={option.disabledReason}
-        size={size}
-        aria-labelledby={optionLabelId}
-      />
-    );
-
-  return (
-    <FieldPrimitive.Item
-      key={option.value}
-      data-slot="kira-radio-option"
-      className="group/choice min-w-0"
-    >
-      {control}
-      {option.details != null && (
-        <section
-          data-slot="kira-radio-details"
-          aria-labelledby={optionLabelId}
-          className="hidden min-w-0 border-s-2 border-primary/30 ps-4 pt-3 text-sm leading-6 wrap-anywhere group-has-data-checked/choice:block"
-        >
-          {option.details}
-        </section>
-      )}
-    </FieldPrimitive.Item>
-  );
-}
-
-function useRadioGroupActions<Value extends string | number = string>(
-  state: ReturnType<typeof useRadioGroupSetup<Value>>,
-) {
-  const {
-    options,
-    layout,
-    size,
-    loading,
-    emptyMessage,
-    disabled,
-    readOnly,
-    required,
-    name,
-    value,
-    defaultValue,
-    props,
-    id,
-    selectedValue,
-    handleValueChange,
-    buildOption,
-  } = state;
-
-  const buildChoices = () => {
-    if (options.length > 0) {
-      return options.map(buildOption);
-    }
-
-    if (loading) {
-      return renderRadioGroupSkeletonPart3();
-    }
-
-    return (
-      <p
-        data-slot="radio-group-empty"
-        className="py-3 text-sm text-muted-foreground"
-      >
-        {emptyMessage}
-      </p>
-    );
-  };
-
-  const buildSegment = (option: KiraRadioOption<Value>, index: number) =>
-    renderBuildSegmentSectionPart4({ option, size, id, index });
-
-  const buildSegmentDetails = () =>
-    renderBuildSegmentDetailsSectionPart5({ options, selectedValue, id });
-
-  const wrapGroup = () =>
-    layout === "segmented" && options.length > 0 ? (
-      <RadioButtonGroup
-        {...props}
-        className={cn("flex w-full", props.className)}
-        value={value}
-        defaultValue={defaultValue}
-        onValueChange={handleValueChange}
-        name={name}
-        size={size}
-        disabled={disabled}
-        readOnly={readOnly || loading}
-        required={required}
-      >
-        {options.map(buildSegment)}
-      </RadioButtonGroup>
-    ) : (
-      <RadioGroup
-        {...props}
-        value={value}
-        defaultValue={defaultValue}
-        onValueChange={handleValueChange}
-        name={name}
-        disabled={disabled}
-        readOnly={readOnly || loading}
-        required={required}
-      >
-        {buildChoices()}
-      </RadioGroup>
-    );
-
-  return { ...state, buildSegmentDetails, wrapGroup };
-}
-
-function renderRadioGroup<Value extends string | number = string>({
-  label,
-  description,
-  options,
-  layout,
-  loading,
-  loadingLabel,
-  fieldProps,
-  error,
-  errorMessage,
-  disabled,
-  required,
-  name,
-  buildSegmentDetails,
-  wrapGroup,
-}: ReturnType<typeof useRadioGroupActions<Value>>) {
-  return renderKiraRadioGroupView({
-    fieldProps,
-    name,
-    disabled,
-    error,
-    loading,
-    label,
-    required,
-    description,
-    wrapGroup,
-    layout,
-    options,
-    buildSegmentDetails,
-    loadingLabel,
-    errorMessage,
-  });
-}
+export type {
+  KiraRadioOption,
+  KiraRadioGroupProps,
+  RadioGroupProps,
+  RadioGroupItemProps,
+  RadioWithLabelProps,
+  RadioCardProps,
+  RadioButtonGroupProps,
+  RadioButtonProps,
+};
