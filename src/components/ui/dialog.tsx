@@ -26,8 +26,6 @@ function Dialog<Payload = unknown>({
   modal = true,
   ...props
 }: DialogPrimitive.Root.Props<Payload>) {
-  const nonModal = modal === false;
-
   return (
     <DialogModalContext.Provider value={modal === true}>
       <DialogPrimitive.Root
@@ -38,7 +36,7 @@ function Dialog<Payload = unknown>({
         // non-modal dialogs actually stay open while the page is used; Esc,
         // Dialog.Close and forms still close it. An explicit consumer prop wins.
         disablePointerDismissal={
-          nonModal && props.disablePointerDismissal === undefined
+          modal === false && props.disablePointerDismissal === undefined
             ? true
             : props.disablePointerDismissal
         }
@@ -48,15 +46,15 @@ function Dialog<Payload = unknown>({
   );
 }
 
-function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
+function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
+function DialogPortal(props: DialogPrimitive.Portal.Props) {
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
-function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
+function DialogClose(props: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
@@ -228,30 +226,19 @@ function KiraDialog({
   rootProps,
   contentProps,
 }: KiraDialogProps) {
-  const buildHeader = () => (
-    <DialogHeader>
-      <DialogTitle>{title}</DialogTitle>
-      {description != null && (
-        <DialogDescription>{description}</DialogDescription>
-      )}
-    </DialogHeader>
-  );
-
-  const buildFooter = () =>
-    footer != null && <DialogFooter>{footer}</DialogFooter>;
-
-  const wrapContent = () => (
-    <DialogContent {...contentProps}>
-      {buildHeader()}
-      <DialogBody>{children}</DialogBody>
-      {buildFooter()}
-    </DialogContent>
-  );
-
   return (
     <Dialog {...rootProps}>
       <DialogTrigger render={trigger} />
-      {wrapContent()}
+      <DialogContent {...contentProps}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {description != null && (
+            <DialogDescription>{description}</DialogDescription>
+          )}
+        </DialogHeader>
+        <DialogBody>{children}</DialogBody>
+        {footer != null && <DialogFooter>{footer}</DialogFooter>}
+      </DialogContent>
     </Dialog>
   );
 }
