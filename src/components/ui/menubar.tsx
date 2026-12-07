@@ -176,7 +176,7 @@ function Menubar({
 }
 
 /** One top-level menu: a `Menu.Root` under the Menubar context. */
-function MenubarMenu({ ...props }: MenubarMenuProps) {
+function MenubarMenu(props: MenubarMenuProps) {
   return <DropdownMenu data-slot="menubar-menu" {...props} />;
 }
 
@@ -198,14 +198,8 @@ function MenubarBackdrop(props: MenubarBackdropProps) {
   return <DropdownMenuBackdrop data-slot="menubar-backdrop" {...props} />;
 }
 
-function MenubarContent({ className, ...props }: MenubarContentProps) {
-  return (
-    <DropdownMenuContent
-      data-slot="menubar-content"
-      className={className}
-      {...props}
-    />
-  );
+function MenubarContent(props: MenubarContentProps) {
+  return <DropdownMenuContent data-slot="menubar-content" {...props} />;
 }
 
 function MenubarArrow(props: MenubarArrowProps) {
@@ -372,7 +366,107 @@ function menuCommands(
   items: readonly MenuItemData[],
   prefix: string,
 ): MenuItemData[] {
-  return items.flatMap((item) => menubarFlatMap(item, prefix, menuCommands));
+  return items.flatMap<MenuItemData>((item) => {
+    const id = `${prefix}/${item.id}`;
+
+    if (item.type === "action" || item.type === "link")
+      return [{ ...item, id }];
+
+    if (item.type === "group" || (item.type === "submenu" && !item.disabled)) {
+      const children = menuCommands(item.items, id);
+
+      return children.length
+        ? [{ type: "group", id, label: item.label, items: children }]
+        : [];
+    }
+
+    return [];
+  });
+}
+
+function menuCommandGroup(menu: KiraMenubarMenuData): MenuItemData[] {
+  const items = menuCommands(menu.items, menu.id);
+
+  return items.length
+    ? [
+        {
+          type: "group",
+          id: `commands/${menu.id}`,
+          label: menu.label,
+          items,
+        },
+      ]
+    : [];
+}
+
+function isCommandSearchShortcut(event: React.KeyboardEvent<HTMLDivElement>) {
+  return (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k";
+}
+
+function handleMenubarKeyDown(
+  event: BaseUIEvent<React.KeyboardEvent<HTMLDivElement>>,
+  rootProps: MenubarProps | undefined,
+  commandSearch: boolean,
+  commandTrigger: React.RefObject<HTMLButtonElement | null>,
+) {
+  rootProps?.onKeyDown?.(event);
+
+  if (!commandSearch || rootProps?.disabled || event.defaultPrevented) return;
+
+  if (isCommandSearchShortcut(event)) {
+    event.preventDefault();
+    commandTrigger.current?.click();
+  }
+}
+
+function MenubarCommandSearch({
+  menus,
+  commandTrigger,
+  disabled,
+  onActionError,
+}: {
+  menus: readonly KiraMenubarMenuData[];
+  commandTrigger: React.RefObject<HTMLButtonElement | null>;
+  disabled: boolean | undefined;
+  onActionError: KiraMenubarProps["onActionError"];
+}) {
+  const platform = usePlatform();
+
+  const commands: MenuItemData[] = menus
+    .filter((menu) => !menu.disabled)
+    .flatMap(menuCommandGroup);
+
+  return (
+    <KiraDropdownMenu
+      trigger={
+        <button
+          type="button"
+          aria-label="Find a command"
+          aria-keyshortcuts="Control+K Meta+K"
+          className={cn(
+            menubarTriggerVariants(),
+            "ms-auto border-s border-border ps-3 text-muted-foreground",
+          )}
+        >
+          <IconSearch aria-hidden="true" className="size-4" />
+          <span className="hidden sm:inline">Commands</span>
+          <span
+            aria-hidden="true"
+            className="hidden text-xs font-normal lg:inline"
+          >
+            {platform === "mac" ? "⌘ K" : "Ctrl K"}
+          </span>
+        </button>
+      }
+      triggerProps={{ ref: commandTrigger }}
+      rootProps={{ disabled }}
+      searchable
+      searchLabel="Find a command"
+      items={commands}
+      contentProps={{ align: "end", className: "w-72" }}
+      onActionError={onActionError}
+    />
+  );
 }
 
 /**
@@ -381,66 +475,21 @@ function menuCommands(
  * renderer and async lifecycle (no second engine); each Menu.Root stays
  * directly under the Menubar context and the parent controls modality.
  */
-export function KiraMenubar(arg0: KiraMenubarProps): React.JSX.Element {
-  const model = useKiraMenubarModel(arg0);
-
-  return <KiraMenubarView {...model} />;
-}
-
-// Re-exported through dropdown-menu so the registry embeds the hook once
-// (menubar → dropdown-menu dependency carries ui/dropdown-menu.tsx, which
-// imports the hook directly).
-export type {
-  MenuActionItem,
-  MenuActionContext,
-  MenuLinkData,
-  MenuCheckboxData,
-  MenuRadioData,
-  MenuRadioOption,
-  MenuSeparatorData,
-  MenuGroupData,
-  MenuSubmenuData,
-  MenuItemData,
-  MenuActionState,
-} from "@/components/ui/dropdown-menu";
-
-function useKiraMenubarModel(props: KiraMenubarProps) {
-  const { menus, rootProps, onActionError, commandSearch = false } = props;
-  const commandTrigger = React.useRef<HTMLButtonElement | null>(null);
-  const platform = usePlatform();
-
-  const commands: MenuItemData[] = menus
-    .filter((menu) => !menu.disabled)
-    .flatMap((menu) => menubarFlatMap2(menu));
-
-  return {
-    rootProps,
-    commandSearch,
-    commandTrigger,
-    menus,
-    onActionError,
-    platform,
-    commands,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function KiraMenubarView({
-  rootProps,
-  commandSearch,
-  commandTrigger,
+export function KiraMenubar({
   menus,
+  rootProps,
   onActionError,
-  platform,
-  commands,
-}: ReturnType<typeof useKiraMenubarModel>) {
+  commandSearch = false,
+}: KiraMenubarProps): React.JSX.Element {
+  const commandTrigger = React.useRef<HTMLButtonElement | null>(null);
+
   return (
     <Menubar
       {...rootProps}
       modal={rootProps?.modal ?? false}
       data-slot="kira-menubar"
       onKeyDown={(event) =>
-        menubarCallback(event, rootProps, commandSearch, commandTrigger)
+        handleMenubarKeyDown(event, rootProps, commandSearch, commandTrigger)
       }
     >
       {menus.length === 0 ? (
@@ -481,33 +530,10 @@ function KiraMenubarView({
         ))
       )}
       {commandSearch && (
-        <KiraDropdownMenu
-          trigger={
-            <button
-              type="button"
-              aria-label="Find a command"
-              aria-keyshortcuts="Control+K Meta+K"
-              className={cn(
-                menubarTriggerVariants(),
-                "ms-auto border-s border-border ps-3 text-muted-foreground",
-              )}
-            >
-              <IconSearch aria-hidden="true" className="size-4" />
-              <span className="hidden sm:inline">Commands</span>
-              <span
-                aria-hidden="true"
-                className="hidden text-xs font-normal lg:inline"
-              >
-                {platform === "mac" ? "⌘ K" : "Ctrl K"}
-              </span>
-            </button>
-          }
-          triggerProps={{ ref: commandTrigger }}
-          rootProps={{ disabled: rootProps?.disabled }}
-          searchable
-          searchLabel="Find a command"
-          items={commands}
-          contentProps={{ align: "end", className: "w-72" }}
+        <MenubarCommandSearch
+          menus={menus}
+          commandTrigger={commandTrigger}
+          disabled={rootProps?.disabled}
           onActionError={onActionError}
         />
       )}
@@ -515,62 +541,19 @@ function KiraMenubarView({
   );
 }
 
-function menubarFlatMap(
-  item: MenuItemData,
-  prefix: string,
-  menuCommands: (
-    items: readonly MenuItemData[],
-    prefix: string,
-  ) => MenuItemData[],
-): MenuItemData[] {
-  const id = `${prefix}/${item.id}`;
-
-  if (item.type === "action" || item.type === "link") return [{ ...item, id }];
-
-  if (item.type === "group" || (item.type === "submenu" && !item.disabled)) {
-    const children = menuCommands(item.items, id);
-
-    return children.length
-      ? [{ type: "group", id, label: item.label, items: children }]
-      : [];
-  }
-
-  return [];
-}
-
-function menubarFlatMap2(menu: KiraMenubarMenuData): MenuItemData[] {
-  const items = menuCommands(menu.items, menu.id);
-
-  return items.length
-    ? [
-        {
-          type: "group",
-          id: `commands/${menu.id}`,
-          label: menu.label,
-          items,
-        },
-      ]
-    : [];
-}
-
-function menubarCallback(
-  event: BaseUIEvent<React.KeyboardEvent<HTMLDivElement>>,
-  rootProps: MenubarProps | undefined,
-  commandSearch: boolean,
-  commandTrigger: React.RefObject<HTMLButtonElement | null>,
-) {
-  rootProps?.onKeyDown?.(event);
-
-  if (!commandSearch || rootProps?.disabled) return;
-
-  if (event.defaultPrevented) return;
-
-  if (isCommandSearchShortcut(event)) {
-    event.preventDefault();
-    commandTrigger.current?.click();
-  }
-}
-
-function isCommandSearchShortcut(event: React.KeyboardEvent<HTMLDivElement>) {
-  return (event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k";
-}
+// Re-exported through dropdown-menu so the registry embeds the hook once
+// (menubar → dropdown-menu dependency carries ui/dropdown-menu.tsx, which
+// imports the hook directly).
+export type {
+  MenuActionItem,
+  MenuActionContext,
+  MenuLinkData,
+  MenuCheckboxData,
+  MenuRadioData,
+  MenuRadioOption,
+  MenuSeparatorData,
+  MenuGroupData,
+  MenuSubmenuData,
+  MenuItemData,
+  MenuActionState,
+} from "@/components/ui/dropdown-menu";
