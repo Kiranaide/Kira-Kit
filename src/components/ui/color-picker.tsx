@@ -153,12 +153,14 @@ function ColorSwatches({
   colors,
   current,
   disabled,
+  singleRow = false,
   onSelect,
 }: {
   title: string;
   colors: readonly string[];
   current: HsvaColor | null;
   disabled: boolean;
+  singleRow?: boolean;
   onSelect: (color: HsvaColor) => void;
 }) {
   const valid = Array.from(
@@ -185,7 +187,12 @@ function ColorSwatches({
       aria-label={title}
     >
       <p className="text-xs font-medium text-muted-foreground">{title}</p>
-      <div className="flex flex-wrap gap-2">
+      <div
+        className={cn(
+          "flex gap-2",
+          singleRow ? "flex-nowrap overflow-x-auto" : "flex-wrap",
+        )}
+      >
         {valid.map((color) => (
           <Button
             key={color}
@@ -293,19 +300,23 @@ function ColorTextField({
   });
 }
 
+type ColorSlidersProps = {
+  color: HsvaColor;
+  showAlpha: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+  onChange: (color: HsvaColor) => void;
+  onCommit: (color: HsvaColor) => void;
+};
+
 function ColorSliders({
   color,
   showAlpha,
   disabled,
   readOnly,
   onChange,
-}: {
-  color: HsvaColor;
-  showAlpha: boolean;
-  disabled: boolean;
-  readOnly: boolean;
-  onChange: (color: HsvaColor) => void;
-}) {
+  onCommit,
+}: ColorSlidersProps) {
   const saturationBrightness = [
     { key: "s" as const, label: "Saturation", value: color.s },
     { key: "v" as const, label: "Brightness", value: color.v },
@@ -325,7 +336,8 @@ function ColorSliders({
         tooltipMode="never"
         getValueText={(value) => Math.round(value) + " degrees"}
         onValueChange={(h) => onChange({ ...color, h })}
-        className="**:data-[slot=slider-header]:sr-only **:data-[slot=slider-track]:bg-[linear-gradient(to_right,red,yellow,lime,cyan,blue,magenta,red)] **:data-[slot=slider-range]:bg-transparent"
+        onValueCommitted={(h) => onCommit({ ...color, h })}
+        className="**:data-[slot=slider-header]:sr-only **:data-[slot=slider-track]:bg-[linear-gradient(to_right,red,yellow,lime,cyan,blue,magenta,red)] **:data-[slot=slider-range]:bg-transparent!"
       />
       <div
         data-slot="color-picker-keyboard-channels"
@@ -347,6 +359,9 @@ function ColorSliders({
             onValueChange={(value) =>
               onChange({ ...color, [control.key]: value })
             }
+            onValueCommitted={(value) =>
+              onCommit({ ...color, [control.key]: value })
+            }
           />
         ))}
       </div>
@@ -363,6 +378,7 @@ function ColorSliders({
           tooltipMode="never"
           getValueText={(value) => Math.round(value) + " percent"}
           onValueChange={(value) => onChange({ ...color, a: value / 100 })}
+          onValueCommitted={(value) => onCommit({ ...color, a: value / 100 })}
         />
       )}
     </div>
@@ -614,6 +630,10 @@ function useColorPickerSetup(
 
   const copyGenerationRef = React.useRef(0);
 
+  const pendingRecentRef = React.useRef<HsvaColor | null>(null);
+
+  const draggingSaturationRef = React.useRef(false);
+
   const id = React.useId();
 
   const reducedMotion = useReducedMotion();
@@ -630,6 +650,8 @@ function useColorPickerSetup(
 
   const [feedback, setFeedback] = React.useState("");
 
+  const [visibleFeedback, setVisibleFeedback] = React.useState("");
+
   return {
     ...componentProps,
     ...resolvedProps,
@@ -642,6 +664,8 @@ function useColorPickerSetup(
     feedbackTimerRef,
     mountedRef,
     copyGenerationRef,
+    pendingRecentRef,
+    draggingSaturationRef,
     id,
     reducedMotion,
     internalFormat,
@@ -652,11 +676,13 @@ function useColorPickerSetup(
     setHasInternalValue,
     feedback,
     setFeedback,
+    visibleFeedback,
+    setVisibleFeedback,
   };
 }
 
 function useColorPickerState2(state: ReturnType<typeof useColorPickerSetup>) {
-  const { setFeedback } = state;
+  const { setFeedback, setVisibleFeedback } = state;
 
   const [copyState, setCopyState] = React.useState<
     "idle" | "pending" | "success" | "error"
@@ -680,6 +706,7 @@ function useColorPickerState2(state: ReturnType<typeof useColorPickerSetup>) {
     defaultValue: state.defaultValue,
     showAlpha: state.showAlpha,
     defaultAlpha: state.defaultAlpha,
+    maxRecentColors: 6,
     disabled: state.disabled,
     readOnly: state.readOnly,
     onValueChange: state.onValueChange,
@@ -696,6 +723,7 @@ function useColorPickerState2(state: ReturnType<typeof useColorPickerSetup>) {
     setPreviousCopyValue(formatted);
     setCopyState("idle");
     setFeedback("");
+    setVisibleFeedback("");
   }
 
   const eyedropperSupported = React.useSyncExternalStore(
@@ -758,10 +786,17 @@ function getColorPickerDisplayState(
 }
 
 function useColorPickerState3(state: ReturnType<typeof useColorPickerState2>) {
-  const { copyGenerationRef, commitScreenColorRef, eyeAbortRef } = state;
+  const {
+    copyGenerationRef,
+    commitScreenColorRef,
+    eyeAbortRef,
+    pendingRecentRef,
+    draggingSaturationRef,
+  } = state;
 
   const {
     setFeedback,
+    setVisibleFeedback,
     onFeedback,
     setCopyState,
     setRequiredError,
@@ -771,23 +806,41 @@ function useColorPickerState3(state: ReturnType<typeof useColorPickerState2>) {
     onOpenChange,
   } = state;
 
-  const report = (message: string) => {
+  const report = (message: string, options?: { visible?: boolean }) => {
     setFeedback(message);
+
+    if (options?.visible !== false) setVisibleFeedback(message);
     onFeedback?.(message);
   };
 
-  const changeColor = (color: HsvaColor) => {
+  const commitRecentColor = (color?: HsvaColor | null) => {
+    const target = color ?? pendingRecentRef.current;
+    pendingRecentRef.current = null;
+
+    if (!target || state.disabled || state.readOnly) return;
+    state.picker.addRecentColor(formatColor(target, "hex", target.a < 1));
+  };
+
+  const changeColor = (
+    color: HsvaColor,
+    options?: { recordRecent?: boolean },
+  ) => {
     if (state.disabled || state.readOnly) return;
+    const recordRecent = options?.recordRecent !== false;
     copyGenerationRef.current += 1;
     setCopyState("idle");
     setRequiredError(false);
 
     if (state.value === undefined) setHasInternalValue(true);
-    state.picker.setColor(color);
+
+    if (recordRecent) pendingRecentRef.current = null;
+    else pendingRecentRef.current = color;
+    state.picker.setColor(color, undefined, { recordRecent });
     report(
       "Color set to " +
         formatColor(color, state.colorFormat, state.showAlpha || color.a < 1) +
         ".",
+      { visible: false },
     );
   };
 
@@ -813,6 +866,8 @@ function useColorPickerState3(state: ReturnType<typeof useColorPickerState2>) {
     if (state.open === undefined) setInternalOpen(next);
 
     if (!next) {
+      draggingSaturationRef.current = false;
+      commitRecentColor();
       eyeAbortRef.current?.abort();
       eyeAbortRef.current = null;
       setEyePending(false);
@@ -821,7 +876,7 @@ function useColorPickerState3(state: ReturnType<typeof useColorPickerState2>) {
     onOpenChange?.(next);
   };
 
-  return { ...state, report, changeColor, changeOpen };
+  return { ...state, report, commitRecentColor, changeColor, changeOpen };
 }
 
 function useColorPickerState4(state: ReturnType<typeof useColorPickerState3>) {
@@ -887,9 +942,34 @@ function useColorPickerActions(state: ReturnType<typeof useColorPickerState4>) {
     feedbackTimerRef,
     mountedRef,
     eyeAbortRef,
+    draggingSaturationRef,
   } = state;
 
   const { setHasInternalValue, setRequiredError, setCopyState, ref } = state;
+
+  const endSaturationDrag = () => {
+    if (!draggingSaturationRef.current) return;
+    draggingSaturationRef.current = false;
+    state.commitRecentColor();
+  };
+
+  const finishSaturationDrag = React.useEffectEvent(() => endSaturationDrag());
+
+  React.useEffect(() => {
+    if (!state.popupOpen) return;
+    const handlePointerEnd = () => finishSaturationDrag();
+    window.addEventListener("pointerup", handlePointerEnd);
+    window.addEventListener("pointercancel", handlePointerEnd);
+
+    return () => {
+      window.removeEventListener("pointerup", handlePointerEnd);
+      window.removeEventListener("pointercancel", handlePointerEnd);
+    };
+  }, [state.popupOpen]);
+
+  const startSaturationDrag = () => {
+    draggingSaturationRef.current = true;
+  };
 
   const resetFormValue = React.useEffectEvent(() => {
     state.picker.reset();
@@ -947,7 +1027,14 @@ function useColorPickerActions(state: ReturnType<typeof useColorPickerState4>) {
     { name: "black", color: "#000000" },
   ];
 
-  return { ...state, attachRoot, allSwatches, contrasts };
+  return {
+    ...state,
+    attachRoot,
+    allSwatches,
+    contrasts,
+    startSaturationDrag,
+    endSaturationDrag,
+  };
 }
 
 // oxlint-disable-next-line eslint/max-lines-per-function, eslint/complexity, sonarjs/cognitive-complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
@@ -1042,7 +1129,8 @@ function renderColorPicker(state: ReturnType<typeof useColorPickerActions>) {
             showAlpha={state.showAlpha}
             disabled={state.disabled}
             readOnly={state.readOnly}
-            onChange={changeColor}
+            onChange={(color) => changeColor(color, { recordRecent: false })}
+            onCommit={state.commitRecentColor}
           />
           {renderColorPickerActionsPart4({ state })}
           {renderColorPickerFormatRowPart5({ state })}
@@ -1063,6 +1151,7 @@ function renderColorPicker(state: ReturnType<typeof useColorPickerActions>) {
             colors={state.picker.recentColors}
             current={state.hasValue ? state.picker.colorHsv : null}
             disabled={state.disabled || state.readOnly}
+            singleRow
             onSelect={changeColor}
           />
           {state.showHarmonies &&
@@ -1084,12 +1173,12 @@ function renderColorPicker(state: ReturnType<typeof useColorPickerActions>) {
           {state.showBackgroundPreview &&
             state.hasValue &&
             renderColorPickerBackgroundPreviewPart7({ state })}
-          {state.feedback && (
+          {state.visibleFeedback && (
             <p
               data-slot="color-picker-feedback"
               className="wrap-anywhere text-xs text-muted-foreground"
             >
-              {state.feedback}
+              {state.visibleFeedback}
             </p>
           )}
         </PopoverContent>
@@ -1737,7 +1826,11 @@ function renderKiraColorPicker(
         defaultValue={state.defaultValue}
         defaultAlpha={state.defaultAlpha}
         format={state.selectedFormat}
-        onFormatChange={state.changeFormat}
+        onFormatChange={
+          state.format !== undefined && state.onFormatChange === undefined
+            ? undefined
+            : state.changeFormat
+        }
         onValueChange={state.change}
         onError={state.onError}
         onFeedback={state.report}
@@ -1918,7 +2011,7 @@ type renderColorPickerSaturationPart3Args = {
 function renderColorPickerSaturationPart3({
   state,
 }: renderColorPickerSaturationPart3Args) {
-  const { changeColor } = state;
+  const { changeColor, startSaturationDrag, endSaturationDrag } = state;
 
   return (
     <div
@@ -1926,15 +2019,21 @@ function renderColorPickerSaturationPart3({
       aria-hidden="true"
       className="relative overflow-hidden rounded-md border"
       inert={state.disabled || state.readOnly || undefined}
+      onPointerDown={startSaturationDrag}
+      onPointerUp={endSaturationDrag}
+      onPointerCancel={endSaturationDrag}
     >
       <Saturation
         hsva={state.picker.colorHsv}
         onChange={(next) =>
-          changeColor({
-            ...state.picker.colorHsv,
-            ...next,
-            a: state.picker.alpha,
-          })
+          changeColor(
+            {
+              ...state.picker.colorHsv,
+              ...next,
+              a: state.picker.alpha,
+            },
+            { recordRecent: false },
+          )
         }
         style={{ width: "100%", height: "auto", aspectRatio: "2 / 1" }}
       />
@@ -1999,29 +2098,39 @@ function renderColorPickerFormatRowPart5({
 }: renderColorPickerFormatRowPart5Args) {
   const { report, onError } = state;
 
+  const formatLocked =
+    state.format !== undefined && state.onFormatChange === undefined;
+
   return (
     <div
       data-slot="color-picker-format-row"
-      className="grid grid-cols-[5.5rem_minmax(0,1fr)] items-start gap-2"
+      className={cn(
+        formatLocked
+          ? "min-w-0"
+          : "grid grid-cols-[6.25rem_minmax(0,1fr)] items-start gap-2",
+      )}
     >
-      {/* kira-kit-ignore spacing-scale: compact swatch-field stack gap */}
-      <div className="flex min-w-0 flex-col gap-1.5">
-        <label
-          htmlFor={state.id + "-format"}
-          className="block text-xs font-medium leading-4"
-        >
-          Format
-        </label>
-        <KiraSelect
-          id={state.id + "-format"}
-          options={FORMATS}
-          value={state.colorFormat}
-          onChange={state.changeFormat}
-          disabled={state.disabled}
-          size="sm"
-          aria-label="Color format"
-        />
-      </div>
+      {!formatLocked && (
+        // kira-kit-ignore spacing-scale: compact swatch-field stack gap
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <label
+            htmlFor={state.id + "-format"}
+            className="block text-xs font-medium leading-4"
+          >
+            Format
+          </label>
+          <KiraSelect
+            id={state.id + "-format"}
+            options={FORMATS}
+            value={state.colorFormat}
+            onChange={state.changeFormat}
+            disabled={state.disabled}
+            clearable={false}
+            size="sm"
+            aria-label="Color format"
+          />
+        </div>
+      )}
       <div className="min-w-0 flex-1">
         <ColorTextField
           id={state.id + "-value"}

@@ -80,9 +80,21 @@ function FormatsDemo() {
           />
         </div>
       ))}
+      <div className="space-y-2">
+        <p className="text-sm font-medium">
+          Locked HEX (format without onFormatChange)
+        </p>
+        <ColorPicker
+          defaultValue="#8b5cf6"
+          format="hex"
+          label="Locked HEX accent"
+          hideContrastRatio
+        />
+      </div>
       <p className="text-xs text-muted-foreground sm:col-span-2">
         Enter drafts freely. Apply with Enter or blur; Escape restores the
         accepted value. Out-of-gamut OKLCH is mapped to sRGB with a notice.
+        Passing format without onFormatChange hides the selector.
       </p>
     </div>
   );
@@ -98,6 +110,7 @@ export function FormatsDemo() {
       {formats.map(format => (
         <ColorPicker key={format} defaultValue="#8b5cf6" defaultFormat={format} hideContrastRatio />
       ))}
+      <ColorPicker defaultValue="#8b5cf6" format="hex" hideContrastRatio />
     </div>
   );
 }`;
@@ -671,7 +684,7 @@ export default function ColorPickerPage() {
     <ComponentPage>
       <PageHeader
         title="Color Picker"
-        version="v2.0.0"
+        version="v2.1.0"
         description="A compact color picker with shared controls, accurate color formats and optional contrast and token workflows."
       />
       <FeatureGrid
@@ -957,7 +970,8 @@ const colorPickerPageAPISections = [
         prop: "format / defaultFormat",
         type: '"hex" | "hexa" | "rgb" | "hsl" | "oklch"',
         default: '"hex"',
-        description: "Controlled or initial display/copy format.",
+        description:
+          "Controlled or initial display/copy format. Passing format without onFormatChange locks the format and hides the Format selector.",
       },
       {
         prop: "onFormatChange",
@@ -1155,6 +1169,30 @@ const colorPickerPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const colorPickerPageChangelogEntries = [
+  {
+    version: "2.1.0",
+    date: "6 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Hue slider rainbow visibility",
+        description:
+          "Prevented the default slider range fill from overlapping the Hue rainbow gradient.",
+      },
+      {
+        type: "fixed",
+        title: "Stable popover positioning while dragging",
+        description:
+          "Kept live color updates in the sr-only status region, committed recent colors on pointer release or popover close, and constrained recent swatches to a single row.",
+      },
+      {
+        type: "changed",
+        title: "Format selector sizing and locked-format mode",
+        description:
+          "Widened the Format selector to 6.25rem with clearable={false}, and hid the Format dropdown when format is passed without onFormatChange.",
+      },
+    ],
+  },
   {
     version: "2.0.0",
     date: "14 November 2026",

@@ -25,12 +25,20 @@ export interface UseColorPickerOptions {
   readOnly?: boolean;
 }
 
+export interface SetColorOptions {
+  recordRecent?: boolean;
+}
+
 export interface UseColorPickerReturn {
   colorHsv: HsvaColor;
   alpha: number;
   recentColors: string[];
   harmonies: ColorHarmony[];
-  setColor: (color: HsvaColor, newAlpha?: number) => void;
+  setColor: (
+    color: HsvaColor,
+    newAlpha?: number,
+    options?: SetColorOptions,
+  ) => void;
   setColorFromHex: (hex: string) => void;
   setAlpha: (alpha: number) => void;
   addRecentColor: (hex: string) => void;
@@ -66,7 +74,7 @@ export function useColorPicker({
   );
 
   const setColor = React.useCallback(
-    (next: HsvaColor, alpha?: number) =>
+    (next: HsvaColor, alpha?: number, options?: SetColorOptions) =>
       commitColor(
         {
           disabled,
@@ -78,6 +86,7 @@ export function useColorPicker({
         },
         next,
         alpha,
+        options,
       ),
     [addRecentColor, disabled, onValueChange, readOnly, value],
   );
@@ -193,6 +202,7 @@ function commitColor(
   }: CommitColorContext,
   next: HsvaColor,
   alpha?: number,
+  options?: SetColorOptions,
 ): void {
   if (disabled || readOnly) return;
 
@@ -201,7 +211,11 @@ function commitColor(
   if (!parsed) return;
 
   if (value === undefined) setInternal(parsed);
-  addRecentColor(parsed.a < 1 ? hsvaToHexa(parsed) : hsvaToHex(parsed));
+
+  if (options?.recordRecent !== false) {
+    addRecentColor(parsed.a < 1 ? hsvaToHexa(parsed) : hsvaToHex(parsed));
+  }
+
   onValueChange?.(colorValue(parsed));
 }
 
