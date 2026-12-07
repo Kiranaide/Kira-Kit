@@ -120,13 +120,20 @@ interface BreadcrumbJsonLdProps {
   items: { name: string; href: string }[];
 }
 
+interface KiraBreadcrumbItem {
+  href: string;
+  label: string;
+  current?: boolean;
+  icon?: React.ReactNode;
+}
+
+type BreadcrumbEntry = Pick<
+  KiraBreadcrumbItem,
+  "href" | "label" | "current" | "icon"
+>;
+
 interface BreadcrumbCollapsibleProps {
-  items: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
+  items: BreadcrumbEntry[];
   maxItems?: number;
   itemsBeforeCollapse?: number;
   itemsAfterCollapse?: number;
@@ -490,26 +497,15 @@ function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
     () => ({
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
-      itemListElement: items.map((item, index) => {
-        const resolveItem1 = () => {
-          if (item.href.startsWith("http")) {
-            return item.href;
-          }
-
-          if (typeof window === "undefined") {
-            return item.href;
-          }
-
-          return `${window.location.origin}${item.href}`;
-        };
-
-        return {
-          "@type": "ListItem",
-          position: index + 1,
-          name: item.name,
-          item: resolveItem1(),
-        };
-      }),
+      itemListElement: items.map((item, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        name: item.name,
+        item:
+          item.href.startsWith("http") || typeof window === "undefined"
+            ? item.href
+            : `${window.location.origin}${item.href}`,
+      })),
     }),
     [items],
   );
@@ -522,130 +518,74 @@ function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
   );
 }
 
-function BreadcrumbCollapsible(input: BreadcrumbCollapsibleProps) {
-  const {
-    items,
-    itemsBeforeCollapse = BREADCRUMB_COLLAPSIBLE_DEFAULTS_1.itemsBeforeCollapse,
-    itemsAfterCollapse = BREADCRUMB_COLLAPSIBLE_DEFAULTS_1.itemsAfterCollapse,
-  } = input;
-
-  const { maxItems, separator, size, linkVariant, homeIcon } =
-    resolveComponentDefaults(input, BREADCRUMB_COLLAPSIBLE_DEFAULTS_1);
-
-  const [isExpanded, setIsExpanded] = React.useState(false);
-
-  const shouldCollapse = items.length > maxItems && !isExpanded;
-
-  const visibleItems = React.useMemo(() => {
-    if (!shouldCollapse) return items;
-
-    const beforeItems = items.slice(0, itemsBeforeCollapse);
-    const afterItems = items.slice(-itemsAfterCollapse);
-    const hiddenItems = items.slice(itemsBeforeCollapse, -itemsAfterCollapse);
-
-    return { beforeItems, afterItems, hiddenItems };
-  }, [items, shouldCollapse, itemsBeforeCollapse, itemsAfterCollapse]);
-
-  const renderItem = (
-    item: (typeof items)[number],
-    index: number,
-    position: number,
-  ) =>
-    renderBreadcrumbItem({
-      item,
-      index,
-      position,
-      size,
-      separator,
-      linkVariant,
-      homeIcon,
-    });
-
-  if (!shouldCollapse) {
-    return (
-      <Breadcrumb separator={separator}>
-        <BreadcrumbJsonLd
-          items={items.map((i) => ({ name: i.label, href: i.href }))}
-        />
-        <BreadcrumbList size={size}>
-          {items.map((item, index) => renderItem(item, index, index + 1))}
-        </BreadcrumbList>
-      </Breadcrumb>
-    );
-  }
-
-  // SAFETY: when shouldCollapse the useMemo above returned an object, not an array.
-  const { beforeItems, afterItems, hiddenItems } = visibleItems as {
-    beforeItems: typeof items;
-    afterItems: typeof items;
-    hiddenItems: typeof items;
-  };
-
-  return renderBreadcrumbCollapsibleView({
-    separator,
-    items,
-    size,
-    beforeItems,
-    renderItem,
-    hiddenItems,
-    setIsExpanded,
-    afterItems,
-    itemsAfterCollapse,
-    linkVariant,
-  });
-}
-
-function renderBreadcrumbItem({
+function renderBreadcrumbEntry({
   item,
-  index,
   position,
+  showSeparator,
   size,
   separator,
+  separatorClassName,
+  itemClassName,
   linkVariant,
-  homeIcon,
+  isHome,
+  homeShowLabel,
+  currentDataAttr,
+  truncate,
 }: {
-  item: BreadcrumbCollapsibleProps["items"][number];
-  index: number;
+  item: BreadcrumbEntry;
   position: number;
-  size: BreadcrumbCollapsibleProps["size"];
-  separator: BreadcrumbCollapsibleProps["separator"];
-  linkVariant: BreadcrumbCollapsibleProps["linkVariant"];
-  homeIcon: BreadcrumbCollapsibleProps["homeIcon"];
+  showSeparator: boolean;
+  size: "sm" | "default" | "lg" | undefined;
+  separator: React.ReactNode;
+  separatorClassName?: string;
+  itemClassName?: string;
+  linkVariant: "default" | "underline" | "ghost" | undefined;
+  isHome: boolean;
+  homeShowLabel?: boolean;
+  currentDataAttr?: boolean;
+  truncate?: boolean;
 }) {
   let content: React.ReactNode;
 
   if (item.current) {
     content = (
-      <BreadcrumbPage>
+      <BreadcrumbPage data-current={currentDataAttr ? "" : undefined}>
         {item.icon}
         {item.label}
       </BreadcrumbPage>
     );
-  } else if (homeIcon && index === 0) {
+  } else if (isHome) {
     content = (
-      <BreadcrumbHome href={item.href} showLabel={false} label={item.label} />
+      <BreadcrumbHome
+        href={item.href}
+        showLabel={homeShowLabel ?? true}
+        label={item.label}
+      />
     );
   } else {
+    const displayLabel =
+      truncate === false ? item.label : truncateMiddle(item.label);
+
     content = (
       <BreadcrumbLink
         href={item.href}
         variant={linkVariant}
-        title={
-          truncateMiddle(item.label) === item.label ? undefined : item.label
-        }
+        title={displayLabel === item.label ? undefined : item.label}
       >
         {item.icon}
-        {truncateMiddle(item.label)}
+        {displayLabel}
       </BreadcrumbLink>
     );
   }
 
   return (
     <React.Fragment key={item.href}>
-      {index > 0 && (
-        <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
+      {showSeparator && (
+        <BreadcrumbSeparator size={size} className={separatorClassName}>
+          {separator}
+        </BreadcrumbSeparator>
       )}
-      <BreadcrumbItem>
+      <BreadcrumbItem className={itemClassName}>
         <meta itemProp="position" content={String(position)} />
         {content}
       </BreadcrumbItem>
@@ -653,13 +593,87 @@ function renderBreadcrumbItem({
   );
 }
 
+function BreadcrumbCollapsible({
+  items,
+  maxItems = 4,
+  itemsBeforeCollapse = 1,
+  itemsAfterCollapse = 2,
+  separator,
+  size,
+  linkVariant,
+  homeIcon = false,
+}: BreadcrumbCollapsibleProps) {
+  const [isExpanded, setIsExpanded] = React.useState(false);
+  const shouldCollapse = items.length > maxItems && !isExpanded;
+
+  const collapsed = React.useMemo(() => {
+    if (!shouldCollapse) return null;
+
+    return {
+      beforeItems: items.slice(0, itemsBeforeCollapse),
+      afterItems: items.slice(-itemsAfterCollapse),
+      hiddenItems: items.slice(itemsBeforeCollapse, -itemsAfterCollapse),
+    };
+  }, [items, shouldCollapse, itemsBeforeCollapse, itemsAfterCollapse]);
+
+  const entry = (
+    item: BreadcrumbEntry,
+    position: number,
+    showSeparator: boolean,
+    isHome: boolean,
+  ) =>
+    renderBreadcrumbEntry({
+      item,
+      position,
+      showSeparator,
+      size,
+      separator,
+      linkVariant,
+      isHome,
+      homeShowLabel: false,
+    });
+
+  return (
+    <Breadcrumb separator={separator}>
+      <BreadcrumbJsonLd
+        items={items.map((i) => ({ name: i.label, href: i.href }))}
+      />
+      <BreadcrumbList size={size}>
+        {collapsed ? (
+          <>
+            {collapsed.beforeItems.map((item, index) =>
+              entry(item, index + 1, index > 0, homeIcon && index === 0),
+            )}
+
+            <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
+            <BreadcrumbItem>
+              <BreadcrumbEllipsis
+                items={collapsed.hiddenItems}
+                onExpand={() => setIsExpanded(true)}
+              />
+            </BreadcrumbItem>
+
+            {collapsed.afterItems.map((item, index) =>
+              entry(
+                item,
+                items.length - itemsAfterCollapse + index + 1,
+                true,
+                false,
+              ),
+            )}
+          </>
+        ) : (
+          items.map((item, index) =>
+            entry(item, index + 1, index > 0, homeIcon && index === 0),
+          )
+        )}
+      </BreadcrumbList>
+    </Breadcrumb>
+  );
+}
+
 interface BreadcrumbResponsiveProps {
-  items: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
+  items: BreadcrumbEntry[];
 
   mobileItems?: number;
   separator?: React.ReactNode;
@@ -695,61 +709,30 @@ function BreadcrumbResponsive({
           </>
         )}
 
-        {items.map((item, index) => {
-          const resolveValue3 = () => {
-            if (item.current) {
-              return (
-                <BreadcrumbPage>
-                  {item.icon}
-                  {item.label}
-                </BreadcrumbPage>
-              );
-            }
-
-            if (homeIcon && index === 0) {
-              return (
-                <BreadcrumbHome href={item.href} showLabel label={item.label} />
-              );
-            }
-
-            return (
-              <BreadcrumbLink
-                href={item.href}
-                variant={linkVariant}
-                title={
-                  truncateMiddle(item.label) === item.label
-                    ? undefined
-                    : item.label
-                }
-              >
-                {item.icon}
-                {truncateMiddle(item.label)}
-              </BreadcrumbLink>
-            );
-          };
-
-          return renderBreadcrumbtsxSectionPart2({
+        {items.map((item, index) =>
+          renderBreadcrumbEntry({
             item,
-            index,
+            position: index + 1,
+            showSeparator: index > 0,
             size,
-            items,
-            mobileItems,
             separator,
-            resolveValue3,
-          });
-        })}
+            separatorClassName:
+              index < items.length - mobileItems ? "hidden md:flex" : undefined,
+            itemClassName:
+              index < items.length - mobileItems
+                ? "hidden md:inline-flex"
+                : undefined,
+            linkVariant,
+            isHome: homeIcon && index === 0,
+          }),
+        )}
       </BreadcrumbList>
     </Breadcrumb>
   );
 }
 
 interface BreadcrumbMobileMenuProps {
-  items: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
+  items: BreadcrumbEntry[];
   className?: string;
 }
 
@@ -842,18 +825,6 @@ function BreadcrumbCopy({
   className,
   ...props
 }: BreadcrumbCopyProps) {
-  const resolveValue4 = () => {
-    if (copied) {
-      return "Path copied" as const;
-    }
-
-    if (copyError) {
-      return "Copy failed — press Ctrl+C to copy the path from the address bar" as const;
-    }
-
-    return label;
-  };
-
   const [copied, setCopied] = React.useState(false);
   const [copyError, setCopyError] = React.useState(false);
   const resetTimer = React.useRef<number | undefined>(undefined);
@@ -892,6 +863,15 @@ function BreadcrumbCopy({
     );
   };
 
+  let statusMessage = label;
+
+  if (copied) {
+    statusMessage = "Path copied";
+  } else if (copyError) {
+    statusMessage =
+      "Copy failed — press Ctrl+C to copy the path from the address bar";
+  }
+
   return (
     <button
       type="button"
@@ -910,16 +890,9 @@ function BreadcrumbCopy({
       ) : (
         <IconLink className="h-4 w-4" aria-hidden="true" />
       )}
-      <output className="sr-only">{resolveValue4()}</output>
+      <output className="sr-only">{statusMessage}</output>
     </button>
   );
-}
-
-interface KiraBreadcrumbItem {
-  href: string;
-  label: string;
-  current?: boolean;
-  icon?: React.ReactNode;
 }
 
 interface KiraBreadcrumbProps {
@@ -951,101 +924,100 @@ interface KiraBreadcrumbProps {
   className?: string;
 }
 
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
+// SAFETY: Immutable fallback tokens preserve the component's public default values.
+const KIRA_BREADCRUMB_DEFAULTS = {
+  homeIcon: false,
+  collapse: false,
+  responsive: false,
+  jsonLd: true,
+  overflow: "collapse",
+  copyPath: false,
+  mobileMenu: false,
+} as const;
+
+const BREADCRUMB_LIST_MODE_CLASSES = {
+  mobileMenu:
+    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
+    "hidden md:flex flex-wrap items-center gap-1.5 wrap-break-word text-sm",
+  scroll:
+    "flex-nowrap overflow-x-auto overscroll-contain scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden mask-[linear-gradient(to_right,transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)]",
+  collapse: undefined,
+} as const;
+
 function KiraBreadcrumb(input: KiraBreadcrumbProps) {
-  const {
-    items,
-    separator,
-    size,
-    linkVariant,
-    homeIcon,
-    collapse,
-    maxItems,
-    itemsBeforeCollapse,
-    itemsAfterCollapse,
-    responsive,
-    jsonLd,
-    overflow,
-    actions,
-    copyPath,
-    mobileMenu,
-    className,
-  } = resolveComponentDefaults(input, KIRA_BREADCRUMB_DEFAULTS_2);
+  const p = resolveComponentDefaults(input, KIRA_BREADCRUMB_DEFAULTS);
 
   const trailing =
-    actions || copyPath ? (
+    p.actions || p.copyPath ? (
       <BreadcrumbActions>
-        {actions}
-        {copyPath && <BreadcrumbCopy />}
+        {p.actions}
+        {p.copyPath && <BreadcrumbCopy />}
       </BreadcrumbActions>
     ) : null;
 
   // Collapse / responsive delegate to the existing rich sub-components.
-  if (responsive) {
+  if (p.responsive || p.collapse) {
     return (
-      <div className={cn("flex items-center", className)}>
-        <BreadcrumbResponsive
-          items={items}
-          separator={separator}
-          size={size}
-          linkVariant={linkVariant}
-          homeIcon={homeIcon}
-        />
+      <div className={cn("flex items-center", p.className)}>
+        {p.responsive ? (
+          <BreadcrumbResponsive
+            items={p.items}
+            separator={p.separator}
+            size={p.size}
+            linkVariant={p.linkVariant}
+            homeIcon={p.homeIcon}
+          />
+        ) : (
+          <BreadcrumbCollapsible
+            items={p.items}
+            separator={p.separator}
+            size={p.size}
+            linkVariant={p.linkVariant}
+            homeIcon={p.homeIcon}
+            maxItems={p.maxItems}
+            itemsBeforeCollapse={p.itemsBeforeCollapse}
+            itemsAfterCollapse={p.itemsAfterCollapse}
+          />
+        )}
         {trailing}
       </div>
     );
   }
 
-  if (collapse) {
-    return renderKiraBreadcrumbSectionPart3({
-      className,
-      items,
-      separator,
-      size,
-      linkVariant,
-      homeIcon,
-      maxItems,
-      itemsBeforeCollapse,
-      itemsAfterCollapse,
-      trailing,
-    });
-  }
-
   // Flat trail. In "scroll" mode the list is a horizontally scrollable row
   // with edge fade masks instead of collapsing.
-  const scroll = overflow === "scroll";
-
-  if (mobileMenu) {
-    return renderKiraBreadcrumbSectionPart4({
-      separator,
-      className,
-      jsonLd,
-      items,
-      size,
-      homeIcon,
-      linkVariant,
-      trailing,
-    });
-  }
+  const listMode = p.mobileMenu ? "mobileMenu" : p.overflow;
 
   return (
     <Breadcrumb
-      separator={separator}
-      className={cn("flex items-center", className)}
+      separator={p.separator}
+      className={cn("flex items-center", p.className)}
     >
-      {jsonLd && (
+      {p.jsonLd && (
         <BreadcrumbJsonLd
-          items={items.map((i) => ({ name: i.label, href: i.href }))}
+          items={p.items.map((i) => ({ name: i.label, href: i.href }))}
         />
       )}
-      {renderKiraBreadcrumbSectionPart5({
-        size,
-        scroll,
-        items,
-        homeIcon,
-        linkVariant,
-        separator,
-      })}
+      {p.mobileMenu && <BreadcrumbMobileMenu items={p.items} />}
+      <BreadcrumbList
+        size={p.size}
+        className={BREADCRUMB_LIST_MODE_CLASSES[listMode]}
+      >
+        {p.items.map((item, index) =>
+          renderBreadcrumbEntry({
+            item,
+            position: index + 1,
+            showSeparator: index > 0,
+            size: p.size,
+            separator: p.separator,
+            itemClassName: listMode === "scroll" ? "shrink-0" : undefined,
+            linkVariant: p.linkVariant,
+            isHome: p.homeIcon && index === 0,
+            currentDataAttr: true,
+            truncate: !p.mobileMenu,
+          }),
+        )}
+      </BreadcrumbList>
       {trailing}
     </Breadcrumb>
   );
@@ -1096,434 +1068,3 @@ export type {
   UseBreadcrumbsOptions,
   BreadcrumbItem as BreadcrumbItemType,
 };
-
-type renderBreadcrumbCollapsibleSectionPart1Args = {
-  separator: BreadcrumbCollapsibleProps["separator"];
-  items: BreadcrumbCollapsibleProps["items"];
-  size: BreadcrumbCollapsibleProps["size"];
-  beforeItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  renderItem: (
-    item: {
-      href: string;
-      label: string;
-      current?: boolean;
-      icon?: React.ReactNode;
-    },
-    index: number,
-    position: number,
-  ) => React.JSX.Element;
-  hiddenItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  setIsExpanded: React.Dispatch<React.SetStateAction<boolean>>;
-  afterItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  itemsAfterCollapse: number;
-  linkVariant: BreadcrumbCollapsibleProps["linkVariant"];
-};
-
-function renderBreadcrumbCollapsibleSectionPart1({
-  separator,
-  items,
-  size,
-  beforeItems,
-  renderItem,
-  hiddenItems,
-  setIsExpanded,
-  afterItems,
-  itemsAfterCollapse,
-  linkVariant,
-}: renderBreadcrumbCollapsibleSectionPart1Args) {
-  return (
-    <Breadcrumb separator={separator}>
-      <BreadcrumbJsonLd
-        items={items.map((i) => ({ name: i.label, href: i.href }))}
-      />
-      <BreadcrumbList size={size}>
-        {beforeItems.map((item, index) => renderItem(item, index, index + 1))}
-
-        <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
-        <BreadcrumbItem>
-          <BreadcrumbEllipsis
-            items={hiddenItems}
-            onExpand={() => setIsExpanded(true)}
-          />
-        </BreadcrumbItem>
-
-        {afterItems.map((item, index) => {
-          const position = items.length - itemsAfterCollapse + index + 1;
-
-          return (
-            <React.Fragment key={item.href}>
-              <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
-              <BreadcrumbItem>
-                <meta itemProp="position" content={String(position)} />
-                {item.current ? (
-                  <BreadcrumbPage>
-                    {item.icon}
-                    {item.label}
-                  </BreadcrumbPage>
-                ) : (
-                  <BreadcrumbLink
-                    href={item.href}
-                    variant={linkVariant}
-                    title={
-                      truncateMiddle(item.label) === item.label
-                        ? undefined
-                        : item.label
-                    }
-                  >
-                    {item.icon}
-                    {truncateMiddle(item.label)}
-                  </BreadcrumbLink>
-                )}
-              </BreadcrumbItem>
-            </React.Fragment>
-          );
-        })}
-      </BreadcrumbList>
-    </Breadcrumb>
-  );
-}
-
-type renderBreadcrumbtsxSectionPart2Args = {
-  item: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  };
-  index: number;
-  size: BreadcrumbResponsiveProps["size"];
-  items: BreadcrumbResponsiveProps["items"];
-  mobileItems: Exclude<BreadcrumbResponsiveProps["mobileItems"], undefined>;
-  separator: BreadcrumbResponsiveProps["separator"];
-  resolveValue3: () => React.JSX.Element;
-};
-
-function renderBreadcrumbtsxSectionPart2({
-  item,
-  index,
-  size,
-  items,
-  mobileItems,
-  separator,
-  resolveValue3,
-}: renderBreadcrumbtsxSectionPart2Args) {
-  return (
-    <React.Fragment key={item.href}>
-      {index > 0 && (
-        <BreadcrumbSeparator
-          size={size}
-          className={
-            index < items.length - mobileItems ? "hidden md:flex" : undefined
-          }
-        >
-          {separator}
-        </BreadcrumbSeparator>
-      )}
-      <BreadcrumbItem
-        className={
-          index < items.length - mobileItems
-            ? "hidden md:inline-flex"
-            : undefined
-        }
-      >
-        <meta itemProp="position" content={String(index + 1)} />
-        {resolveValue3()}
-      </BreadcrumbItem>
-    </React.Fragment>
-  );
-}
-
-type renderKiraBreadcrumbSectionPart3Args = {
-  className: KiraBreadcrumbProps["className"];
-  items: KiraBreadcrumbProps["items"];
-  separator: KiraBreadcrumbProps["separator"];
-  size: KiraBreadcrumbProps["size"];
-  linkVariant: KiraBreadcrumbProps["linkVariant"];
-  homeIcon: boolean;
-  maxItems: KiraBreadcrumbProps["maxItems"];
-  itemsBeforeCollapse: KiraBreadcrumbProps["itemsBeforeCollapse"];
-  itemsAfterCollapse: KiraBreadcrumbProps["itemsAfterCollapse"];
-  trailing: React.JSX.Element | null;
-};
-
-function renderKiraBreadcrumbSectionPart3({
-  className,
-  items,
-  separator,
-  size,
-  linkVariant,
-  homeIcon,
-  maxItems,
-  itemsBeforeCollapse,
-  itemsAfterCollapse,
-  trailing,
-}: renderKiraBreadcrumbSectionPart3Args) {
-  return (
-    <div className={cn("flex items-center", className)}>
-      <BreadcrumbCollapsible
-        items={items}
-        separator={separator}
-        size={size}
-        linkVariant={linkVariant}
-        homeIcon={homeIcon}
-        maxItems={maxItems}
-        itemsBeforeCollapse={itemsBeforeCollapse}
-        itemsAfterCollapse={itemsAfterCollapse}
-      />
-      {trailing}
-    </div>
-  );
-}
-
-type renderKiraBreadcrumbSectionPart4Args = {
-  separator: KiraBreadcrumbProps["separator"];
-  className: KiraBreadcrumbProps["className"];
-  jsonLd: boolean;
-  items: KiraBreadcrumbProps["items"];
-  size: KiraBreadcrumbProps["size"];
-  homeIcon: boolean;
-  linkVariant: KiraBreadcrumbProps["linkVariant"];
-  trailing: React.JSX.Element | null;
-};
-
-function renderKiraBreadcrumbSectionPart4({
-  separator,
-  className,
-  jsonLd,
-  items,
-  size,
-  homeIcon,
-  linkVariant,
-  trailing,
-}: renderKiraBreadcrumbSectionPart4Args) {
-  return (
-    <Breadcrumb
-      separator={separator}
-      className={cn("flex items-center", className)}
-    >
-      {jsonLd && (
-        <BreadcrumbJsonLd
-          items={items.map((i) => ({ name: i.label, href: i.href }))}
-        />
-      )}
-      <BreadcrumbMobileMenu items={items} />
-      {/* kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept */}
-      <BreadcrumbList
-        size={size}
-        className="hidden md:flex flex-wrap items-center gap-1.5 wrap-break-word text-sm"
-      >
-        {items.map((item, index) => {
-          const resolveValue5 = () => {
-            if (item.current) {
-              return (
-                <BreadcrumbPage data-current="">
-                  {item.icon}
-                  {item.label}
-                </BreadcrumbPage>
-              );
-            }
-
-            if (homeIcon && index === 0) {
-              return (
-                <BreadcrumbHome href={item.href} showLabel label={item.label} />
-              );
-            }
-
-            return (
-              <BreadcrumbLink href={item.href} variant={linkVariant}>
-                {item.icon}
-                {item.label}
-              </BreadcrumbLink>
-            );
-          };
-
-          return (
-            <React.Fragment key={item.href}>
-              {index > 0 && (
-                <BreadcrumbSeparator size={size}>
-                  {separator}
-                </BreadcrumbSeparator>
-              )}
-              <BreadcrumbItem>
-                <meta itemProp="position" content={String(index + 1)} />
-                {resolveValue5()}
-              </BreadcrumbItem>
-            </React.Fragment>
-          );
-        })}
-      </BreadcrumbList>
-      {trailing}
-    </Breadcrumb>
-  );
-}
-
-type renderKiraBreadcrumbSectionPart5Args = {
-  size: KiraBreadcrumbProps["size"];
-  scroll: boolean;
-  items: KiraBreadcrumbProps["items"];
-  homeIcon: boolean;
-  linkVariant: KiraBreadcrumbProps["linkVariant"];
-  separator: KiraBreadcrumbProps["separator"];
-};
-
-function renderKiraBreadcrumbSectionPart5({
-  size,
-  scroll,
-  items,
-  homeIcon,
-  linkVariant,
-  separator,
-}: renderKiraBreadcrumbSectionPart5Args) {
-  return (
-    <BreadcrumbList
-      size={size}
-      className={cn(
-        scroll &&
-          "flex-nowrap overflow-x-auto overscroll-contain scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden mask-[linear-gradient(to_right,transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)]",
-      )}
-    >
-      {items.map((item, index) => {
-        const resolveValue6 = () => {
-          if (item.current) {
-            return (
-              <BreadcrumbPage data-current="">
-                {item.icon}
-                {item.label}
-              </BreadcrumbPage>
-            );
-          }
-
-          if (homeIcon && index === 0) {
-            return (
-              <BreadcrumbHome href={item.href} showLabel label={item.label} />
-            );
-          }
-
-          return (
-            <BreadcrumbLink
-              href={item.href}
-              variant={linkVariant}
-              title={
-                truncateMiddle(item.label) === item.label
-                  ? undefined
-                  : item.label
-              }
-            >
-              {item.icon}
-              {truncateMiddle(item.label)}
-            </BreadcrumbLink>
-          );
-        };
-
-        return (
-          <React.Fragment key={item.href}>
-            {index > 0 && (
-              <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
-            )}
-            <BreadcrumbItem className={cn(scroll && "shrink-0")}>
-              <meta itemProp="position" content={String(index + 1)} />
-              {resolveValue6()}
-            </BreadcrumbItem>
-          </React.Fragment>
-        );
-      })}
-    </BreadcrumbList>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const BREADCRUMB_COLLAPSIBLE_DEFAULTS_1 = {
-  maxItems: 4,
-  itemsBeforeCollapse: 1,
-  itemsAfterCollapse: 2,
-  homeIcon: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_BREADCRUMB_DEFAULTS_2 = {
-  homeIcon: false,
-  collapse: false,
-  responsive: false,
-  jsonLd: true,
-  overflow: "collapse",
-  copyPath: false,
-  mobileMenu: false,
-} as const;
-
-type renderBreadcrumbCollapsibleViewArgs = {
-  separator: BreadcrumbCollapsibleProps["separator"];
-  items: BreadcrumbCollapsibleProps["items"];
-  size: BreadcrumbCollapsibleProps["size"];
-  beforeItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  renderItem: (
-    item: {
-      href: string;
-      label: string;
-      current?: boolean;
-      icon?: React.ReactNode;
-    },
-    index: number,
-    position: number,
-  ) => React.JSX.Element;
-  hiddenItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  setIsExpanded: React.Dispatch<React.SetStateAction<boolean>>;
-  afterItems: {
-    href: string;
-    label: string;
-    current?: boolean;
-    icon?: React.ReactNode;
-  }[];
-  itemsAfterCollapse: number;
-  linkVariant: BreadcrumbCollapsibleProps["linkVariant"];
-};
-
-function renderBreadcrumbCollapsibleView({
-  separator,
-  items,
-  size,
-  beforeItems,
-  renderItem,
-  hiddenItems,
-  setIsExpanded,
-  afterItems,
-  itemsAfterCollapse,
-  linkVariant,
-}: renderBreadcrumbCollapsibleViewArgs) {
-  return renderBreadcrumbCollapsibleSectionPart1({
-    separator,
-    items,
-    size,
-    beforeItems,
-    renderItem,
-    hiddenItems,
-    setIsExpanded,
-    afterItems,
-    itemsAfterCollapse,
-    linkVariant,
-  });
-}
