@@ -176,34 +176,48 @@ function EmptyContent({ render, ref, className, ...props }: EmptyPartProps) {
   });
 }
 
+function renderEmptyMedia(icon: React.ReactNode) {
+  if (icon == null || icon === false) return null;
+
+  // SAFETY: Object.hasOwn verifies a preset name before indexing the icon map.
+  const Icon =
+    isStringProp(icon) && Object.hasOwn(emptyIcons, icon)
+      ? emptyIcons[icon as keyof typeof emptyIcons]
+      : null;
+
+  return (
+    <EmptyMedia aria-hidden="true">
+      {Icon ? <Icon strokeWidth={1.5} /> : icon}
+    </EmptyMedia>
+  );
+}
+
 function Empty({
   render,
   ref,
   className,
-  size: sizeInput,
-  layout: layoutInput,
+  size = "default",
+  layout = "center",
   variant,
-  icon: iconInput,
-  title: titleInput,
+  icon = "inbox",
+  title = "No data",
   description,
   action,
   children,
   ...props
 }: EmptyProps) {
-  const { size, layout, icon, title } = useEmptyDefaults({
-    size: sizeInput,
-    layout: layoutInput,
-    icon: iconInput,
-    title: titleInput,
-  });
-
-  // SAFETY: Object.hasOwn verifies the preset name before indexing the icon map.
-  const { shorthand } = createEmptyContent({
-    icon,
-    title,
-    description,
-    action,
-  });
+  const shorthand = (
+    <>
+      {renderEmptyMedia(icon)}
+      <EmptyHeader>
+        {title != null && title !== "" && <EmptyTitle>{title}</EmptyTitle>}
+        {description != null && (
+          <EmptyDescription>{description}</EmptyDescription>
+        )}
+        {action != null && <EmptyContent>{action}</EmptyContent>}
+      </EmptyHeader>
+    </>
+  );
 
   // SAFETY: the root props are native div attributes plus data-slot/size/layout hooks.
   return useRender({
@@ -309,10 +323,58 @@ const emptyStateDefaults: Record<
   },
 };
 
-function KiraEmpty(arg0: KiraEmptyProps) {
-  const model = useKiraEmptyModel(arg0);
+function KiraEmpty({
+  state = "first-use",
+  query,
+  primaryAction,
+  secondaryAction,
+  icon,
+  title,
+  description,
+  children,
+  ...props
+}: KiraEmptyProps) {
+  const defaults = emptyStateDefaults[state];
 
-  return <KiraEmptyView {...model} />;
+  const operationKey = JSON.stringify([
+    state,
+    primaryAction?.label,
+    secondaryAction?.label,
+  ]);
+
+  const { current, run } = useEmptyActionOperation(state, operationKey);
+
+  return (
+    <Empty
+      {...props}
+      data-slot="kira-empty"
+      data-state={state}
+      aria-busy={state === "loading" || current.status === "pending"}
+      icon={icon === undefined ? defaults.icon : icon}
+      title={title ?? defaults.title}
+      description={
+        description ??
+        (state === "no-results" && query ? (
+          <>
+            No results for “{query}”. Try another phrase or clear your filters.
+          </>
+        ) : (
+          defaults.description
+        ))
+      }
+      action={
+        <KiraEmptyStatusView
+          primaryAction={primaryAction}
+          secondaryAction={secondaryAction}
+          current={current}
+          state={state}
+          run={run}
+        >
+          {children}
+        </KiraEmptyStatusView>
+      }
+    />
+  );
 }
 
 export {
@@ -341,7 +403,6 @@ export type {
   KiraEmptyProps,
 };
 
-// oxlint-disable-next-line eslint/complexity -- Pure JSX presentation keeps these related slots and accessibility attributes together.
 function KiraEmptyDisabledReasonView({
   kind,
   current,
@@ -349,22 +410,14 @@ function KiraEmptyDisabledReasonView({
   state,
   run,
 }: {
-  kind: "primary" | "secondary";
-  current:
-    | {
-        key: string;
-        active: "primary" | "secondary" | null;
-        status: "idle" | "pending" | "success" | "error";
-        message: string;
-      }
-    | { key: string; active: null; status: string; message: string };
+  kind: EmptyActionKind;
+  current: EmptyActionOperation;
   action: KiraEmptyAction;
   state: KiraEmptyState;
-  run: (
-    action: KiraEmptyAction,
-    kind: "primary" | "secondary",
-  ) => Promise<void>;
+  run: (action: KiraEmptyAction, kind: EmptyActionKind) => Promise<void>;
 }) {
+  const isPending = current.status === "pending" && current.active === kind;
+
   return (
     <div
       data-slot={`kira-empty-${kind}-action`}
@@ -372,7 +425,7 @@ function KiraEmptyDisabledReasonView({
     >
       <Button
         variant={kind === "primary" ? "default" : "outline"}
-        aria-busy={current.status === "pending" && current.active === kind}
+        aria-busy={isPending}
         disabled={
           action.disabled || state === "loading" || current.status === "pending"
         }
@@ -381,12 +434,8 @@ function KiraEmptyDisabledReasonView({
         }}
         className="max-w-full whitespace-normal [overflow-wrap:anywhere]"
       >
-        {current.status === "pending" && current.active === kind && (
-          <Spinner size="sm" aria-hidden="true" />
-        )}
-        {current.status === "pending" && current.active === kind
-          ? (action.pendingLabel ?? "Working…")
-          : action.label}
+        {isPending && <Spinner size="sm" aria-hidden="true" />}
+        {isPending ? (action.pendingLabel ?? "Working…") : action.label}
       </Button>
       {action.disabledReason && (
         <span
@@ -403,32 +452,40 @@ function KiraEmptyDisabledReasonView({
 function KiraEmptyStatusView({
   primaryAction,
   secondaryAction,
-  buildAction,
   current,
+  state,
+  run,
   children,
 }: {
   primaryAction: KiraEmptyAction | undefined;
   secondaryAction: KiraEmptyAction | undefined;
-  buildAction: (
-    action: KiraEmptyAction | undefined,
-    kind: "primary" | "secondary",
-  ) => React.JSX.Element | undefined;
-  current:
-    | {
-        key: string;
-        active: "primary" | "secondary" | null;
-        status: "idle" | "pending" | "success" | "error";
-        message: string;
-      }
-    | { key: string; active: null; status: string; message: string };
+  current: EmptyActionOperation;
+  state: KiraEmptyState;
+  run: (action: KiraEmptyAction, kind: EmptyActionKind) => Promise<void>;
   children: React.ReactNode;
 }) {
   return (
     <>
       {(primaryAction || secondaryAction) && (
         <EmptyContent>
-          {buildAction(primaryAction, "primary")}
-          {buildAction(secondaryAction, "secondary")}
+          {primaryAction && (
+            <KiraEmptyDisabledReasonView
+              kind="primary"
+              current={current}
+              action={primaryAction}
+              state={state}
+              run={run}
+            />
+          )}
+          {secondaryAction && (
+            <KiraEmptyDisabledReasonView
+              kind="secondary"
+              current={current}
+              action={secondaryAction}
+              state={state}
+              run={run}
+            />
+          )}
         </EmptyContent>
       )}
       <p
@@ -448,65 +505,6 @@ function KiraEmptyStatusView({
       {children}
     </>
   );
-}
-
-function useKiraEmptyModel({
-  state = "first-use",
-  query,
-  primaryAction,
-  secondaryAction,
-  icon,
-  title,
-  description,
-  children,
-  ...props
-}: KiraEmptyProps) {
-  const defaults = emptyStateDefaults[state];
-
-  const operationKey = JSON.stringify([
-    state,
-    primaryAction?.label,
-    secondaryAction?.label,
-  ]);
-
-  const { current, run } = useEmptyActionOperation(state, operationKey);
-
-  const buildAction = (
-    action: KiraEmptyAction | undefined,
-    kind: "primary" | "secondary",
-  ) =>
-    action && (
-      <KiraEmptyDisabledReasonView
-        kind={kind}
-        current={current}
-        action={action}
-        state={state}
-        run={run}
-      />
-    );
-
-  const buildContent = () => (
-    <KiraEmptyStatusView
-      primaryAction={primaryAction}
-      secondaryAction={secondaryAction}
-      buildAction={buildAction}
-      current={current}
-    >
-      {children}
-    </KiraEmptyStatusView>
-  );
-
-  return {
-    props,
-    state,
-    current,
-    icon,
-    defaults,
-    title,
-    description,
-    query,
-    buildContent,
-  };
 }
 
 type EmptyActionKind = "primary" | "secondary";
@@ -593,106 +591,4 @@ function useEmptyActionOperation(state: KiraEmptyState, operationKey: string) {
   };
 
   return { current, run };
-}
-
-function KiraEmptyView({
-  props,
-  state,
-  current,
-  icon,
-  defaults,
-  title,
-  description,
-  query,
-  buildContent,
-}: ReturnType<typeof useKiraEmptyModel>) {
-  return (
-    <Empty
-      {...props}
-      data-slot="kira-empty"
-      data-state={state}
-      aria-busy={state === "loading" || current.status === "pending"}
-      icon={icon === undefined ? defaults.icon : icon}
-      title={title ?? defaults.title}
-      description={
-        description ??
-        (state === "no-results" && query ? (
-          <>
-            No results for “{query}”. Try another phrase or clear your filters.
-          </>
-        ) : (
-          defaults.description
-        ))
-      }
-      action={buildContent()}
-    />
-  );
-}
-
-function useEmptyDefaults({
-  size: sizeInput,
-  layout: layoutInput,
-  icon: iconInput,
-  title: titleInput,
-}: {
-  size?: EmptyProps["size"];
-  layout?: EmptyProps["layout"];
-  icon?: EmptyProps["icon"];
-  title?: EmptyProps["title"];
-}) {
-  return React.useMemo(() => {
-    const {
-      size = "default",
-      layout = "center",
-      icon = "inbox",
-      title = "No data",
-    } = {
-      size: sizeInput,
-      layout: layoutInput,
-      icon: iconInput,
-      title: titleInput,
-    };
-
-    return { size, layout, icon, title };
-  }, [sizeInput, layoutInput, iconInput, titleInput]);
-}
-
-function createEmptyContent({
-  icon,
-  title,
-  description,
-  action,
-}: {
-  icon: React.ReactNode;
-  title: React.ReactNode;
-  description: EmptyProps["description"];
-  action: EmptyProps["action"];
-}) {
-  // SAFETY: Object.hasOwn verifies a preset name before indexing the icon map.
-  const Icon =
-    isStringProp(icon) && Object.hasOwn(emptyIcons, icon)
-      ? emptyIcons[icon as keyof typeof emptyIcons]
-      : null;
-
-  const media =
-    icon != null && icon !== false ? (
-      <EmptyMedia aria-hidden="true">
-        {Icon ? <Icon strokeWidth={1.5} /> : icon}
-      </EmptyMedia>
-    ) : null;
-
-  const shorthand = (
-    <>
-      {media}
-      <EmptyHeader>
-        {title != null && title !== "" && <EmptyTitle>{title}</EmptyTitle>}
-        {description != null && (
-          <EmptyDescription>{description}</EmptyDescription>
-        )}
-        {action != null && <EmptyContent>{action}</EmptyContent>}
-      </EmptyHeader>
-    </>
-  );
-
-  return { shorthand } satisfies { shorthand: typeof shorthand };
 }
