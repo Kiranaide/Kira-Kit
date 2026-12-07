@@ -51,7 +51,7 @@ function Card({
       data-size={size}
       data-variant={variant}
       className={cn(
-        "text-card-foreground overflow-hidden rounded-xl p-6 text-sm ring-1 [--card-bleed:--spacing(6)] data-[size=sm]:p-4 data-[size=sm]:[--card-bleed:--spacing(4)] has-[>img:first-child]:pt-0 has-[>img:last-child]:pb-0 *:[img:first-child]:-mx-[var(--card-bleed)] *:[img:first-child]:w-[calc(100%+var(--card-bleed)*2)] *:[img:first-child]:rounded-t-xl *:[img:last-child]:-mx-[var(--card-bleed)] *:[img:last-child]:w-[calc(100%+var(--card-bleed)*2)] *:[img:last-child]:rounded-b-xl group/card flex flex-col",
+        "text-card-foreground overflow-hidden rounded-xl p-6 text-sm ring-1 [--card-bleed:--spacing(6)] data-[size=sm]:p-4 data-[size=sm]:[--card-bleed:--spacing(4)] has-[>img:first-child]:pt-0 has-[>img:last-child]:pb-0 *:[img:first-child]:-mx-(--card-bleed) *:[img:first-child]:w-[calc(100%+var(--card-bleed)*2)] *:[img:first-child]:rounded-t-xl *:[img:last-child]:-mx-(--card-bleed) *:[img:last-child]:w-[calc(100%+var(--card-bleed)*2)] *:[img:last-child]:rounded-b-xl group/card flex flex-col",
         cardSurfaceVariants({ variant, size }),
         className,
       )}
@@ -134,6 +134,9 @@ function CardSkeleton({
 }: React.ComponentProps<"div"> & {
   size?: "default" | "sm";
 }) {
+  // kira-kit-ignore spacing-scale: text-line skeleton bones are optical placeholders, not controls
+  const lineClass = cn("rounded bg-muted", size === "sm" ? "h-2.5" : "h-3");
+
   return (
     <div
       data-slot="card-skeleton"
@@ -153,29 +156,11 @@ function CardSkeleton({
             size === "sm" ? "h-3 w-20" : "h-4 w-28",
           )}
         />
-        {/* kira-kit-ignore spacing-scale: text-line skeleton bones are optical placeholders, not controls */}
-        <div
-          className={cn(
-            "rounded bg-muted",
-            size === "sm" ? "h-2.5 w-32" : "h-3 w-44",
-          )}
-        />
+        <div className={cn(lineClass, size === "sm" ? "w-32" : "w-44")} />
       </div>
       <div className="mt-3 space-y-2">
-        {/* kira-kit-ignore spacing-scale: text-line skeleton bones are optical placeholders, not controls */}
-        <div
-          className={cn(
-            "rounded bg-muted",
-            size === "sm" ? "h-2.5 w-full" : "h-3 w-full",
-          )}
-        />
-        {/* kira-kit-ignore spacing-scale: text-line skeleton bones are optical placeholders, not controls */}
-        <div
-          className={cn(
-            "rounded bg-muted",
-            size === "sm" ? "h-2.5 w-4/5" : "h-3 w-4/5",
-          )}
-        />
+        <div className={cn(lineClass, "w-full")} />
+        <div className={cn(lineClass, "w-4/5")} />
       </div>
     </div>
   );
