@@ -18,7 +18,7 @@ import {
   PopoverContent,
   PopoverTrigger,
 } from "@/components/ui/popover";
-import { isStringProp, resolveComponentDefaults } from "@/lib/component-utils";
+import { isStringProp } from "@/lib/component-utils";
 
 type AvatarSize = "xs" | "sm" | "default" | "lg" | "xl" | "2xl" | "3xl" | "4xl";
 
@@ -210,49 +210,108 @@ interface AvatarProps
   "aria-label"?: string;
 }
 
-function Avatar(input: AvatarProps) {
-  const {
-    className,
-    size,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
-    shape: cornerStyle,
-    ring,
-    status,
-    statusPosition,
-    statusPulse,
-    statusLabel,
-    badge,
-    children,
-    onClick,
-    "aria-label": ariaLabel,
-    ...props
-  } = resolveComponentDefaults(input, AVATAR_DEFAULTS_1);
-
-  const isInteractive = Boolean(onClick);
+function AvatarStatusDot({
+  status,
+  size = "default",
+  position = "bottom-right",
+  pulse = false,
+  label,
+}: {
+  status: NonNullable<AvatarProps["status"]>;
+  size?: AvatarSize | null;
+  position?: NonNullable<AvatarProps["statusPosition"]>;
+  pulse?: boolean;
+  label?: string;
+}) {
   const reducedMotion = useReducedMotion();
+
+  return (
+    <>
+      <span
+        aria-hidden="true"
+        className={cn(
+          statusVariants({ status, size: size ?? "default", position }),
+        )}
+      >
+        {pulse && status === "online" && !reducedMotion && (
+          <span className="absolute inset-0 rounded-full bg-success animate-ping" />
+        )}
+      </span>
+      {label && <span className="sr-only">{label}</span>}
+    </>
+  );
+}
+
+function Avatar({
+  className,
+  size = "default",
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
+  shape: cornerStyle = "circle",
+  ring,
+  status,
+  statusPosition,
+  statusPulse,
+  statusLabel,
+  badge,
+  children,
+  onClick,
+  "aria-label": ariaLabel,
+  ...props
+}: AvatarProps) {
+  const isInteractive = Boolean(onClick);
 
   return (
     // The status dot must live outside the image-clipping box: `Avatar`'s own
     // `overflow-hidden` (needed to crop the image to its shape) would clip a
     // corner dot sitting at the circle's edge. This wrapper is an unstyled,
     // size-less positioning context so the dot can be a sibling instead.
-    renderAvatarWrapperPart1({
-      isInteractive,
-      onClick,
-      ariaLabel,
-      size,
-      cornerStyle,
-      ring,
-      className,
-      props,
-      children,
-      status,
-      statusPosition,
-      statusPulse,
-      reducedMotion,
-      statusLabel,
-      badge,
-    })
+    <span
+      data-slot="avatar-wrapper"
+      className="relative inline-flex shrink-0 align-middle"
+    >
+      <AvatarPrimitive.Root
+        data-slot="avatar"
+        // An interactive avatar is a real button: AT announces a control named by
+        // aria-label, and native Enter/Space activation and focusability apply —
+        // no tabIndex/onKeyDown shim. `role="img"` is for the non-interactive case
+        // only; on a button it would erase the button semantics.
+        render={
+          isInteractive ? (
+            <button
+              type="button"
+              onClick={onClick}
+              aria-label={ariaLabel ?? "Avatar"}
+            />
+          ) : undefined
+        }
+        role={isInteractive || !ariaLabel ? undefined : "img"}
+        aria-label={isInteractive ? undefined : ariaLabel}
+        className={cn(
+          avatarVariants({
+            size,
+
+            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
+            shape: cornerStyle,
+            interactive: isInteractive,
+          }),
+          ring && avatarRingVariants({ ring }),
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </AvatarPrimitive.Root>
+      {status && (
+        <AvatarStatusDot
+          status={status}
+          size={size}
+          position={statusPosition}
+          pulse={statusPulse}
+          label={statusLabel}
+        />
+      )}
+      {badge}
+    </span>
   );
 }
 
@@ -351,14 +410,15 @@ interface AvatarBadgeProps extends Omit<
   content?: React.ReactNode;
 }
 
-function AvatarBadge(inputProps: AvatarBadgeProps) {
-  const { className, variant, size, position, content, children, ...props } =
-    resolveComponentDefaults(inputProps, {
-      variant: "destructive",
-      size: "default",
-      position: "top-right",
-    });
-
+function AvatarBadge({
+  className,
+  variant = "destructive",
+  size = "default",
+  position = "top-right",
+  content,
+  children,
+  ...props
+}: AvatarBadgeProps) {
   return (
     <span
       data-slot="avatar-badge"
@@ -420,56 +480,95 @@ interface AvatarGroupProps extends React.HTMLAttributes<HTMLDivElement> {
   onAddMember?: () => void;
 }
 
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function AvatarGroup(input: AvatarGroupProps) {
-  const {
-    max,
-    overlap,
-    size,
-    tooltips,
-    overflowNames,
-    onAddMember,
-    className,
-    children,
-    ...props
-  } = resolveComponentDefaults(input, AVATAR_GROUP_DEFAULTS_2);
+function wrapAvatarWithTooltip(node: React.ReactNode, tooltips: boolean) {
+  if (!tooltips || !React.isValidElement<{ "data-name"?: unknown }>(node)) {
+    return node;
+  }
 
+  // Only string names on valid elements can become tooltip labels.
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Group children can have arbitrary props; validate the tooltip label.
+  const name = isStringProp(node.props["data-name"])
+    ? node.props["data-name"]
+    : undefined;
+
+  if (!name) return node;
+
+  return (
+    <Tooltip>
+      <TooltipTrigger render={<span>{node}</span>} />
+      <TooltipContent>{name}</TooltipContent>
+    </Tooltip>
+  );
+}
+
+function AvatarGroupOverflow({
+  chipClassName,
+  overlap,
+  hidden,
+  overflowNames,
+}: {
+  chipClassName: string;
+  overlap: number;
+  hidden: React.ReactNode[];
+  overflowNames?: string[];
+}) {
+  const remaining = hidden.length;
+
+  return (
+    <Popover>
+      <PopoverTrigger
+        render={
+          <button
+            type="button"
+            className={chipClassName}
+            style={{ marginLeft: `${overlap}px`, zIndex: 0 }}
+            aria-label={`Show ${remaining} more`}
+          >
+            +{remaining}
+          </button>
+        }
+      />
+      <PopoverContent className="w-auto max-w-xs">
+        <div className="flex flex-wrap gap-2">
+          {React.Children.map(hidden, (avatar, i) => (
+            <div className="flex flex-col items-center gap-1">
+              {avatar}
+              {overflowNames?.[i] && (
+                <span className="text-[10px] text-muted-foreground">
+                  {overflowNames[i]}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function AvatarGroup({
+  max = 3,
+  overlap = -8,
+  size = "default",
+  tooltips = false,
+  overflowNames,
+  onAddMember,
+  className,
+  children,
+  ...props
+}: AvatarGroupProps) {
   const avatars = React.Children.toArray(children);
   const visible = avatars.slice(0, max);
   const hidden = avatars.slice(max);
-  const remaining = hidden.length;
 
   const overflowChipSize = cn(
     "flex items-center justify-center bg-muted text-muted-foreground font-medium rounded-full ring-2 ring-background",
     avatarVariants({ size }),
   );
 
-  const wrap = (node: React.ReactNode) => {
-    // Only string names on valid elements can become tooltip labels.
-    let name: string | undefined;
-
-    if (
-      React.isValidElement<{ "data-name"?: unknown }>(node) &&
-      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Group children can have arbitrary props; validate the tooltip label.
-      isStringProp(node.props["data-name"])
-    ) {
-      name = node.props["data-name"];
-    }
-
-    if (!tooltips || !name) return node;
-
-    return (
-      <Tooltip>
-        <TooltipTrigger render={<span>{node}</span>} />
-        <TooltipContent>{name}</TooltipContent>
-      </Tooltip>
-    );
-  };
-
   return (
     <div
       data-slot="avatar-group"
-
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
       role="group"
       aria-label="Avatar group"
@@ -484,18 +583,18 @@ function AvatarGroup(input: AvatarGroupProps) {
             zIndex: visible.length - index,
           }}
         >
-          {wrap(avatar)}
+          {wrapAvatarWithTooltip(avatar, tooltips)}
         </div>
       ))}
 
-      {remaining > 0 &&
-        renderAvatarGroupSectionPart2({
-          overflowChipSize,
-          overlap,
-          remaining,
-          hidden,
-          overflowNames,
-        })}
+      {hidden.length > 0 && (
+        <AvatarGroupOverflow
+          chipClassName={overflowChipSize}
+          overlap={overlap}
+          hidden={hidden}
+          overflowNames={overflowNames}
+        />
+      )}
 
       {onAddMember && (
         <button
@@ -656,179 +755,3 @@ export type {
   KiraAvatarProps,
   AvatarSize,
 };
-
-type renderAvatarWrapperPart1Args = {
-  isInteractive: boolean;
-  onClick: AvatarProps["onClick"];
-  ariaLabel: AvatarProps["aria-label"];
-  size: "default" | "sm" | "lg" | "xl" | "xs" | "2xl" | "3xl" | "4xl" | null;
-  cornerStyle: "circle" | "square" | "rounded" | null;
-  ring: AvatarProps["ring"];
-  className: AvatarProps["className"];
-  props: Omit<
-    AvatarProps,
-    | "className"
-    | "size"
-    | "shape"
-    | "ring"
-    | "status"
-    | "statusPosition"
-    | "statusPulse"
-    | "statusLabel"
-    | "badge"
-    | "children"
-    | "onClick"
-    | "aria-label"
-  >;
-  children: AvatarProps["children"];
-  status: AvatarProps["status"];
-  statusPosition: "top-right" | "top-left" | "bottom-right" | "bottom-left";
-  statusPulse: boolean;
-  reducedMotion: ReturnType<typeof useReducedMotion>;
-  statusLabel: AvatarProps["statusLabel"];
-  badge: AvatarProps["badge"];
-};
-
-// oxlint-disable-next-line eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderAvatarWrapperPart1({
-  isInteractive,
-  onClick,
-  ariaLabel,
-  size,
-  cornerStyle,
-  ring,
-  className,
-  props,
-  children,
-  status,
-  statusPosition,
-  statusPulse,
-  reducedMotion,
-  statusLabel,
-  badge,
-}: renderAvatarWrapperPart1Args) {
-  return (
-    <span
-      data-slot="avatar-wrapper"
-      className="relative inline-flex shrink-0 align-middle"
-    >
-      <AvatarPrimitive.Root
-        data-slot="avatar"
-        // An interactive avatar is a real button: AT announces a control named by
-        // aria-label, and native Enter/Space activation and focusability apply —
-        // no tabIndex/onKeyDown shim. `role="img"` is for the non-interactive case
-        // only; on a button it would erase the button semantics.
-        render={
-          isInteractive ? (
-            <button
-              type="button"
-              onClick={onClick}
-              aria-label={ariaLabel ?? "Avatar"}
-            />
-          ) : undefined
-        }
-        role={isInteractive || !ariaLabel ? undefined : "img"}
-        aria-label={isInteractive ? undefined : ariaLabel}
-        className={cn(
-          avatarVariants({
-            size,
-
-            // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
-            shape: cornerStyle,
-            interactive: isInteractive,
-          }),
-          ring && ring !== "default" && avatarRingVariants({ ring }),
-          className,
-        )}
-        {...props}
-      >
-        {children}
-      </AvatarPrimitive.Root>
-      {status && (
-        <>
-          <span
-            aria-hidden="true"
-            className={cn(
-              statusVariants({
-                status,
-                size: size ?? "default",
-                position: statusPosition,
-              }),
-            )}
-          >
-            {statusPulse && status === "online" && !reducedMotion && (
-              <span className="absolute inset-0 rounded-full bg-success animate-ping" />
-            )}
-          </span>
-          {statusLabel && <span className="sr-only">{statusLabel}</span>}
-        </>
-      )}
-      {badge}
-    </span>
-  );
-}
-
-type renderAvatarGroupSectionPart2Args = {
-  overflowChipSize: ReturnType<typeof cn>;
-  overlap: number;
-  remaining: number;
-  hidden: React.ReactNode[];
-  overflowNames: AvatarGroupProps["overflowNames"];
-};
-
-function renderAvatarGroupSectionPart2({
-  overflowChipSize,
-  overlap,
-  remaining,
-  hidden,
-  overflowNames,
-}: renderAvatarGroupSectionPart2Args) {
-  return (
-    <Popover>
-      <PopoverTrigger
-        render={
-          <button
-            type="button"
-            className={overflowChipSize}
-            style={{ marginLeft: `${overlap}px`, zIndex: 0 }}
-            aria-label={`Show ${remaining} more`}
-          >
-            +{remaining}
-          </button>
-        }
-      />
-      <PopoverContent className="w-auto max-w-xs">
-        <div className="flex flex-wrap gap-2">
-          {React.Children.map(hidden, (avatar, i) => (
-            <div className="flex flex-col items-center gap-1">
-              {avatar}
-              {overflowNames?.[i] && (
-                <span className="text-[10px] text-muted-foreground">
-                  {overflowNames[i]}
-                </span>
-              )}
-            </div>
-          ))}
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const AVATAR_DEFAULTS_1 = {
-  size: "default",
-  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
-  shape: "circle",
-
-  statusPosition: "bottom-right",
-  statusPulse: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const AVATAR_GROUP_DEFAULTS_2 = {
-  max: 3,
-  overlap: -8,
-  size: "default",
-  tooltips: false,
-} as const;
