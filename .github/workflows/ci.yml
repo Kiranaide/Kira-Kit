@@ -43,6 +43,9 @@ jobs:
       - name: Check component demos
         run: bun run check:pages
 
+      - name: Test (site & contracts)
+        run: bun run test
+
       - name: Typecheck (cli)
         working-directory: packages/cli
         run: bun run typecheck
