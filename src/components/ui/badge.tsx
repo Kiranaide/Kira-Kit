@@ -191,20 +191,53 @@ interface BadgeProps
   pressed?: boolean;
 }
 
+const BADGE_PRESETS: Record<
+  NonNullable<BadgeProps["preset"]>,
+  { variant: NonNullable<BadgeProps["variant"]>; label?: string }
+> = {
+  beta: { variant: "warning-soft", label: "Beta" },
+  new: { variant: "success-soft", label: "New" },
+  version: { variant: "secondary" },
+};
+
+function useBadgeDismiss(
+  disabled: boolean | undefined,
+  loading: boolean | undefined,
+  onClose: (() => void) | undefined,
+  reducedMotion: boolean,
+) {
+  const [isVisible, setIsVisible] = React.useState(true);
+  const [isClosing, setIsClosing] = React.useState(false);
+
+  const handleClose = React.useCallback(() => {
+    if (loading || disabled) return;
+    setIsClosing(true);
+    setTimeout(
+      () => {
+        setIsVisible(false);
+        onClose?.();
+      },
+      reducedMotion ? 0 : 150,
+    );
+  }, [loading, disabled, onClose, reducedMotion]);
+
+  return { isVisible, isClosing, handleClose };
+}
+
 function useBadgeModel({
   className,
-  variant: variantInput,
-  size: sizeInput,
+  variant = "default",
+  size = "default",
   icon,
-  iconPosition: iconPositionInput,
-  dot: dotInput,
-  dotPulse: dotPulseInput,
-  dismissible: dismissibleInput,
+  iconPosition,
+  dot,
+  dotPulse,
+  dismissible,
   onClose,
-  loading: loadingInput,
-  disabled: disabledInput,
-  closeLabel: closeLabelInput,
-  shimmer: shimmerInput,
+  loading,
+  disabled,
+  closeLabel,
+  shimmer,
   trend,
   preset,
   pressed,
@@ -212,47 +245,19 @@ function useBadgeModel({
   children,
   ...props
 }: BadgeProps) {
-  const { variant, size, iconPosition, dot, dotPulse, dismissible } =
-    useBadgeOptions({
-      variant: variantInput,
-      size: sizeInput,
-      iconPosition: iconPositionInput,
-      dot: dotInput,
-      dotPulse: dotPulseInput,
-      dismissible: dismissibleInput,
-    });
-
-  const { loading, disabled, closeLabel, shimmer } = useBadgeOptions2({
-    loading: loadingInput,
-    disabled: disabledInput,
-    closeLabel: closeLabelInput,
-    shimmer: shimmerInput,
-  });
-
-  const [isVisible, setIsVisible] = React.useState(true);
-  const [isClosing, setIsClosing] = React.useState(false);
   const reducedMotion = useReducedMotion();
 
-  // Preset shorthands: resolve variant + default content when not overridden.
-  const presetVariant: NonNullable<BadgeProps["variant"]> | undefined =
-    badgeResolvePresetVariant1(preset);
-
-  const resolvedVariant = presetVariant ?? variant;
-
-  const resolvedChildren = children ?? badgeResolveResolvedChildren2(preset);
-
-  const handleClose = React.useCallback(
-    () =>
-      badgeUseCallback(
-        loading,
-        disabled,
-        setIsClosing,
-        setIsVisible,
-        onClose,
-        reducedMotion,
-      ),
-    [loading, disabled, onClose, reducedMotion],
+  const { isVisible, isClosing, handleClose } = useBadgeDismiss(
+    disabled,
+    loading,
+    onClose,
+    reducedMotion,
   );
+
+  // Preset shorthands: resolve variant + default content when not overridden.
+  const presetConfig = preset ? BADGE_PRESETS[preset] : undefined;
+  const resolvedVariant = presetConfig?.variant ?? variant;
+  const resolvedChildren = children ?? presetConfig?.label;
 
   return {
     className,
@@ -299,8 +304,8 @@ function Badge(input: BadgeProps) {
     resolvedVariant,
   } = model;
 
-  const dotColor = dot === true || dot === false ? "default" : dot;
-  const hasDot = dot !== false;
+  const dotColor = !dot || dot === true ? "default" : dot;
+  const hasDot = Boolean(dot);
 
   const badgeContent = (
     <BadgeMainContentView {...model} hasDot={hasDot} dotColor={dotColor} />
@@ -325,7 +330,7 @@ function Badge(input: BadgeProps) {
             size,
             clickable: Boolean(props.onClick),
             disabled,
-            shimmer: shimmer && !reducedMotion,
+            shimmer: Boolean(shimmer) && !reducedMotion,
           }),
           { "flex-row-reverse": iconPosition === "right" },
           {
@@ -508,40 +513,26 @@ function useCountTicker({
 
 function CountBadge({
   count,
-  max: maxInput,
-  format: formatInput,
-  size: sizeInput,
-  variant: variantInput,
+  max = 99,
+  format = "default",
+  size = "default",
+  variant = "default",
   icon,
-  iconPosition: iconPositionInput,
-  pulse: pulseInput,
-  animateCount: animateCountInput,
+  iconPosition,
+  pulse,
+  animateCount,
   className,
   ...props
 }: CountBadgeProps) {
-  const { max, format, size, variant, iconPosition, pulse } =
-    useCountBadgeOptions({
-      max: maxInput,
-      format: formatInput,
-      size: sizeInput,
-      variant: variantInput,
-      iconPosition: iconPositionInput,
-      pulse: pulseInput,
-    });
-
-  const { animateCount } = useCountBadgeOptions2({
-    animateCount: animateCountInput,
-  });
-
   const reducedMotion = useReducedMotion();
-  const showPulse = pulse && count > 0 && !reducedMotion;
+  const showPulse = Boolean(pulse) && count > 0 && !reducedMotion;
   const displayCount = formatCount(count, format, max);
 
   const numberRef = useCountTicker({
     count,
     max,
     displayCount,
-    enabled: animateCount && format === "default" && !reducedMotion,
+    enabled: Boolean(animateCount) && format === "default" && !reducedMotion,
   });
 
   return (
@@ -590,23 +581,16 @@ interface TagBadgeProps extends Omit<BadgeProps, "variant"> {
 }
 
 function TagBadge({
-  variant: variantInput,
-  size: sizeInput,
+  variant = "default",
+  size = "sm",
   icon,
-  iconPosition: iconPositionInput,
-  removable: removableInput,
+  iconPosition = "left",
+  removable = false,
   onRemove,
   children,
   className,
   ...props
 }: TagBadgeProps) {
-  const { variant, size, iconPosition, removable } = useTagBadgeOptions({
-    variant: variantInput,
-    size: sizeInput,
-    iconPosition: iconPositionInput,
-    removable: removableInput,
-  });
-
   const [isRemoved, setIsRemoved] = React.useState(false);
 
   const handleRemove = () => {
@@ -696,58 +680,38 @@ interface KiraBadgeProps {
   dotPulse?: BadgeProps["dotPulse"];
 }
 
-function KiraBadge(input: KiraBadgeProps) {
-  const {
-    mode: modeInput,
-    variant,
-    size,
-    className,
-    children,
-    icon,
-    iconPosition,
-    dismissible,
-    onClose,
-    status: statusInput,
-    label,
-    pulse: pulseInput,
-    count: countInput,
-    max,
-    format,
-    animateCount,
-  } = input;
-
-  const { mode, status, pulse, count } = useKiraBadgeOptions({
-    mode: modeInput,
-    status: statusInput,
-    pulse: pulseInput,
-    count: countInput,
-  });
-
+function KiraBadge({
+  mode = "badge",
+  status = "default",
+  pulse = "none",
+  count = 0,
+  ...rest
+}: KiraBadgeProps) {
   if (mode === "status") {
     return (
       <KiraStatusBadge
         status={status}
-        size={size}
+        size={rest.size}
         pulse={pulse}
-        label={label}
-        className={className}
+        label={rest.label}
+        className={rest.className}
       />
     );
   }
 
   if (mode === "count") {
     return (
-      <KiraBadgeCountMode
+      <KiraCountBadge
         count={count}
-        max={max}
-        format={format}
-        size={size}
-        variant={variant}
-        icon={icon}
-        iconPosition={iconPosition}
-        pulse={pulse}
-        animateCount={animateCount}
-        className={className}
+        max={rest.max}
+        format={rest.format}
+        size={rest.size}
+        variant={rest.variant}
+        icon={rest.icon}
+        iconPosition={rest.iconPosition}
+        pulse={pulse !== "none"}
+        animateCount={rest.animateCount}
+        className={rest.className}
       />
     );
   }
@@ -757,20 +721,37 @@ function KiraBadge(input: KiraBadgeProps) {
       <TagBadge
         // SAFETY: TagBadge's variant union is a subset of BadgeProps' union;
         // out-of-subset values were already gated by the mode switch above.
-        variant={variant as TagBadgeProps["variant"]}
-        size={size}
-        icon={icon}
-        iconPosition={iconPosition}
-        removable={dismissible}
-        onRemove={onClose}
-        className={className}
+        variant={rest.variant as TagBadgeProps["variant"]}
+        size={rest.size}
+        icon={rest.icon}
+        iconPosition={rest.iconPosition}
+        removable={rest.dismissible}
+        onRemove={rest.onClose}
+        className={rest.className}
       >
-        {children}
+        {rest.children}
       </TagBadge>
     );
   }
 
-  return <KiraBadgeBaseMode {...input} mode={mode} />;
+  return (
+    <Badge
+      variant={rest.variant}
+      size={rest.size}
+      icon={rest.icon}
+      iconPosition={rest.iconPosition}
+      trend={rest.trend}
+      shimmer={rest.shimmer}
+      preset={rest.preset}
+      dismissible={rest.dismissible}
+      onClose={rest.onClose}
+      dot={mode === "dot" ? (rest.dot ?? true) : rest.dot}
+      dotPulse={rest.dotPulse}
+      className={rest.className}
+    >
+      {rest.children}
+    </Badge>
+  );
 }
 
 function KiraStatusBadge({
@@ -824,286 +805,22 @@ export type {
   KiraBadgeProps,
 };
 
-function resolveBadgeOptions({
-  variant = "default",
-  size = "default",
-  iconPosition = "left",
-  dot = false,
-  dotPulse = "none",
-  dismissible = false,
-}: {
-  variant?: BadgeProps["variant"];
-  size?: BadgeProps["size"];
-  iconPosition?: BadgeProps["iconPosition"];
-  dot?: BadgeProps["dot"];
-  dotPulse?: BadgeProps["dotPulse"];
-  dismissible?: BadgeProps["dismissible"];
-}) {
-  return { variant, size, iconPosition, dot, dotPulse, dismissible };
-}
-
-function resolveBadgeOptions2({
-  loading = false,
-  disabled = false,
-  closeLabel = "Remove",
-  shimmer = false,
-}: {
-  loading?: BadgeProps["loading"];
-  disabled?: BadgeProps["disabled"];
-  closeLabel?: BadgeProps["closeLabel"];
-  shimmer?: BadgeProps["shimmer"];
-}) {
-  return { loading, disabled, closeLabel, shimmer };
-}
-
-function resolveCountBadgeOptions({
-  max = 99,
-  format = "default",
-  size = "default",
-  variant = "default",
-  iconPosition = "left",
-  pulse = false,
-}: {
-  max?: CountBadgeProps["max"];
-  format?: CountBadgeProps["format"];
-  size?: CountBadgeProps["size"];
-  variant?: CountBadgeProps["variant"];
-  iconPosition?: CountBadgeProps["iconPosition"];
-  pulse?: CountBadgeProps["pulse"];
-}) {
-  return { max, format, size, variant, iconPosition, pulse };
-}
-
-function resolveCountBadgeOptions2({
-  animateCount = false,
-}: {
-  animateCount?: CountBadgeProps["animateCount"];
-}) {
-  return { animateCount };
-}
-
-function resolveTagBadgeOptions({
-  variant = "default",
-  size = "sm",
-  iconPosition = "left",
-  removable = false,
-}: {
-  variant?: TagBadgeProps["variant"];
-  size?: TagBadgeProps["size"];
-  iconPosition?: TagBadgeProps["iconPosition"];
-  removable?: TagBadgeProps["removable"];
-}) {
-  return { variant, size, iconPosition, removable };
-}
-
-function resolveKiraBadgeOptions({
-  mode = "badge",
-  status = "default",
-  pulse = "none",
-  count = 0,
-}: {
-  mode?: KiraBadgeProps["mode"];
-  status?: KiraBadgeProps["status"];
-  pulse?: KiraBadgeProps["pulse"];
-  count?: KiraBadgeProps["count"];
-}) {
-  return { mode, status, pulse, count };
-}
-
-function useBadgeOptions({
-  variant: variantInput,
-  size: sizeInput,
-  iconPosition: iconPositionInput,
-  dot: dotInput,
-  dotPulse: dotPulseInput,
-  dismissible: dismissibleInput,
-}: Parameters<typeof resolveBadgeOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveBadgeOptions({
-        variant: variantInput,
-        size: sizeInput,
-        iconPosition: iconPositionInput,
-        dot: dotInput,
-        dotPulse: dotPulseInput,
-        dismissible: dismissibleInput,
-      }),
-    [
-      variantInput,
-      sizeInput,
-      iconPositionInput,
-      dotInput,
-      dotPulseInput,
-      dismissibleInput,
-    ],
-  );
-}
-
-function useBadgeOptions2({
-  loading: loadingInput,
-  disabled: disabledInput,
-  closeLabel: closeLabelInput,
-  shimmer: shimmerInput,
-}: Parameters<typeof resolveBadgeOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveBadgeOptions2({
-        loading: loadingInput,
-        disabled: disabledInput,
-        closeLabel: closeLabelInput,
-        shimmer: shimmerInput,
-      }),
-    [loadingInput, disabledInput, closeLabelInput, shimmerInput],
-  );
-}
-
-function useCountBadgeOptions({
-  max: maxInput,
-  format: formatInput,
-  size: sizeInput,
-  variant: variantInput,
-  iconPosition: iconPositionInput,
-  pulse: pulseInput,
-}: Parameters<typeof resolveCountBadgeOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCountBadgeOptions({
-        max: maxInput,
-        format: formatInput,
-        size: sizeInput,
-        variant: variantInput,
-        iconPosition: iconPositionInput,
-        pulse: pulseInput,
-      }),
-    [
-      maxInput,
-      formatInput,
-      sizeInput,
-      variantInput,
-      iconPositionInput,
-      pulseInput,
-    ],
-  );
-}
-
-function useCountBadgeOptions2({
-  animateCount: animateCountInput,
-}: Parameters<typeof resolveCountBadgeOptions2>[0]) {
-  return React.useMemo(
-    () => resolveCountBadgeOptions2({ animateCount: animateCountInput }),
-    [animateCountInput],
-  );
-}
-
-function useTagBadgeOptions({
-  variant: variantInput,
-  size: sizeInput,
-  iconPosition: iconPositionInput,
-  removable: removableInput,
-}: Parameters<typeof resolveTagBadgeOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveTagBadgeOptions({
-        variant: variantInput,
-        size: sizeInput,
-        iconPosition: iconPositionInput,
-        removable: removableInput,
-      }),
-    [variantInput, sizeInput, iconPositionInput, removableInput],
-  );
-}
-
-function useKiraBadgeOptions({
-  mode: modeInput,
-  status: statusInput,
-  pulse: pulseInput,
-  count: countInput,
-}: Parameters<typeof resolveKiraBadgeOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraBadgeOptions({
-        mode: modeInput,
-        status: statusInput,
-        pulse: pulseInput,
-        count: countInput,
-      }),
-    [modeInput, statusInput, pulseInput, countInput],
-  );
-}
-
-function badgeResolvePresetVariant1(
-  preset: "beta" | "new" | "version" | undefined,
-) {
-  if (preset === "beta") {
-    return "warning-soft" as const;
-  }
-
-  if (preset === "new") {
-    return "success-soft" as const;
-  }
-
-  if (preset === "version") {
-    return "secondary" as const;
-  }
-
-  return undefined;
-}
-
-function badgeResolveResolvedChildren2(
-  preset: "beta" | "new" | "version" | undefined,
-) {
-  if (preset === "beta") {
-    return "Beta" as const;
-  }
-
-  if (preset === "new") {
-    return "New" as const;
-  }
-
-  return undefined;
-}
-
-function badgeUseCallback(
-  loading: boolean,
-  disabled: boolean,
-  setIsClosing: React.Dispatch<React.SetStateAction<boolean>>,
-  setIsVisible: React.Dispatch<React.SetStateAction<boolean>>,
-  onClose: (() => void) | undefined,
-  reducedMotion: boolean,
-) {
-  if (loading || disabled) return;
-  setIsClosing(true);
-  setTimeout(
-    () => {
-      setIsVisible(false);
-      onClose?.();
-    },
-    reducedMotion ? 0 : 150,
-  );
-}
-
-type BadgeMainContentViewProps = {
+type BadgeMainContentViewProps = Pick<
+  ReturnType<typeof useBadgeModel>,
+  | "size"
+  | "reducedMotion"
+  | "dotPulse"
+  | "trend"
+  | "loading"
+  | "icon"
+  | "dismissible"
+  | "resolvedChildren"
+  | "handleClose"
+  | "disabled"
+  | "closeLabel"
+> & {
   hasDot: boolean;
-  dotColor:
-    | "default"
-    | "secondary"
-    | "destructive"
-    | "success"
-    | "warning"
-    | "info"
-    | "outline"
-    | "muted";
-  size: "default" | "xs" | "sm" | "lg" | "xl" | null;
-  reducedMotion: boolean;
-  dotPulse: "none" | "continuous" | "once";
-  trend: BadgeProps["trend"];
-  loading: boolean;
-  icon: BadgeProps["icon"];
-  dismissible: boolean;
-  resolvedChildren: React.ReactNode;
-  handleClose: () => void;
-  disabled: boolean;
-  closeLabel: string;
+  dotColor: NonNullable<Exclude<BadgeProps["dot"], boolean>>;
 };
 
 // oxlint-disable-next-line eslint/complexity -- The pure badge content renderer keeps its optional dot, trend, loading icon and dismiss affordance in one inline sequence.
@@ -1120,7 +837,7 @@ function BadgeMainContentView({
   resolvedChildren,
   handleClose,
   disabled,
-  closeLabel,
+  closeLabel = "Remove",
 }: BadgeMainContentViewProps) {
   return (
     <>
@@ -1200,58 +917,4 @@ function badgeInteraction({
     isNativeRendered,
     ariaPressed: isInteractive ? pressed : undefined,
   };
-}
-
-function KiraBadgeCountMode({
-  count,
-  pulse,
-  ...props
-}: Pick<
-  KiraBadgeProps,
-  | "max"
-  | "format"
-  | "size"
-  | "variant"
-  | "icon"
-  | "iconPosition"
-  | "animateCount"
-  | "className"
-> & { count: number; pulse: NonNullable<KiraBadgeProps["pulse"]> }) {
-  return <KiraCountBadge {...props} count={count} pulse={pulse !== "none"} />;
-}
-
-function KiraBadgeBaseMode({
-  mode,
-  variant,
-  size,
-  icon,
-  iconPosition,
-  trend,
-  shimmer,
-  preset,
-  dismissible,
-  onClose,
-  dot,
-  dotPulse,
-  className,
-  children,
-}: KiraBadgeProps & { mode: NonNullable<KiraBadgeProps["mode"]> }) {
-  return (
-    <Badge
-      variant={variant}
-      size={size}
-      icon={icon}
-      iconPosition={iconPosition}
-      trend={trend}
-      shimmer={shimmer}
-      preset={preset}
-      dismissible={dismissible}
-      onClose={onClose}
-      dot={mode === "dot" ? (dot ?? true) : dot}
-      dotPulse={dotPulse}
-      className={className}
-    >
-      {children}
-    </Badge>
-  );
 }
