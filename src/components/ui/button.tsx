@@ -469,23 +469,19 @@ function LoadingButtonContent({
   isLoading,
   loadingText,
   children,
-}: {
-  isLoading: boolean;
-  loadingText?: string;
-  children: React.ReactNode;
-}) {
+}: Pick<LoadingButtonProps, "isLoading" | "loadingText" | "children">) {
   if (!isLoading) return children;
 
-  if (loadingText || children) {
-    return (
-      <>
-        <span className="sr-only">{loadingText || "Loading"}</span>
-        {loadingText ?? children}
-      </>
-    );
-  }
+  const content = loadingText ?? children;
 
-  return loadingText ?? children;
+  if (!loadingText && !children) return content;
+
+  return (
+    <>
+      <span className="sr-only">{loadingText || "Loading"}</span>
+      {content}
+    </>
+  );
 }
 
 function LoadingButton({
@@ -499,23 +495,20 @@ function LoadingButton({
   rightIcon,
   ...props
 }: LoadingButtonProps) {
-  const effectiveLeftIcon = isLoading ? (
-    <LoadingSpinner size={size} />
-  ) : (
-    leftIcon
-  );
+  const isDisabled = disabled || isLoading;
 
-  const effectiveRightIcon = isLoading ? undefined : rightIcon;
+  const icons = isLoading
+    ? { leftIcon: <LoadingSpinner size={size} />, rightIcon: undefined }
+    : { leftIcon, rightIcon };
 
   return (
     <Button
       className={cn({ "cursor-wait": isLoading }, className)}
-      disabled={disabled || isLoading}
+      disabled={isDisabled}
       aria-busy={isLoading}
-      aria-disabled={disabled || isLoading}
+      aria-disabled={isDisabled}
       size={size}
-      leftIcon={effectiveLeftIcon}
-      rightIcon={effectiveRightIcon}
+      {...icons}
       {...props}
     >
       <LoadingButtonContent isLoading={isLoading} loadingText={loadingText}>
