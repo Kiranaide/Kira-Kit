@@ -26,6 +26,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 type Orientation = "horizontal" | "vertical";
 
+type SplitPane = "split" | "sidebar" | "main";
+
 const splitViewVariants = cva(
   "flex size-full min-h-0 min-w-0 flex-col overflow-hidden",
   {
@@ -56,7 +58,7 @@ interface SplitViewProps extends Omit<
   onCollapsedChange?: (collapsed: boolean) => void;
   onSidebarSizeChange?: (percentage: number) => void;
   /** Presentation only; both pane contents remain mounted. */
-  pane?: "split" | "sidebar" | "main";
+  pane?: SplitPane;
   disabledReason?: string;
   className?: string;
 }
@@ -68,22 +70,6 @@ interface SplitViewRef {
   resizeSidebar: (percentage: number) => void;
   getSidebarSize: () => number | undefined;
 }
-
-function percentage(value: number, fallback: number) {
-  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : fallback;
-}
-
-const splitLayoutStorage = createValidatedLayoutStorage({ expectedPanels: 2 });
-
-const SplitView = React.forwardRef<SplitViewRef, SplitViewProps>(
-  function SplitView(input0, input1) {
-    const state0 = useSplitViewSetup(input0, input1);
-    const state1 = useSplitViewState2(state0);
-    const state2 = useSplitViewActions(state1);
-
-    return renderSplitView(state2);
-  },
-);
 
 interface SplitViewPreset {
   label: string;
@@ -102,255 +88,180 @@ interface KiraSplitViewProps extends Omit<SplitViewProps, "pane"> {
   onRetry?: () => void;
 }
 
-function KiraSplitView(
-  input0: KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> },
-) {
-  const state0 = useKiraSplitViewSetup(input0);
-  const state1 = useKiraSplitViewActions(state0);
+// SAFETY: Immutable fallback tokens preserve the component's public default values.
+const SPLIT_VIEW_DEFAULTS = {
+  orientation: "horizontal",
+  variant: "default",
+  defaultSize: 25,
+  minSize: 10,
+  maxSize: 75,
+  mainMinSize: 10,
+  collapsible: true,
+  collapsedSize: 0,
+  defaultCollapsed: false,
+  showToggle: true,
+  showResizeControls: true,
+  sidebarLabel: "Sidebar",
+  mainLabel: "Main content",
+  pane: "split",
+  disabled: false,
+} as const;
 
-  return renderKiraSplitView(state1);
+const SPLIT_VIEW_OMIT_KEYS = [
+  "orientation",
+  "variant",
+  "defaultSize",
+  "minSize",
+  "maxSize",
+  "mainMinSize",
+  "collapsible",
+  "collapsedSize",
+  "defaultCollapsed",
+  "sidebarContent",
+  "mainContent",
+  "showToggle",
+  "showResizeControls",
+  "sidebarLabel",
+  "mainLabel",
+  "onCollapsedChange",
+  "onSidebarSizeChange",
+  "pane",
+  "disabled",
+  "disabledReason",
+  "autoSaveId",
+  "className",
+] as const;
+
+const KIRA_SPLIT_VIEW_DEFAULTS = {
+  responsive: true,
+  defaultActivePane: "sidebar",
+  presets: [
+    { label: "Narrow list", size: 25 },
+    { label: "Balanced", size: 50 },
+    { label: "Wide list", size: 65 },
+  ],
+  loading: false,
+  empty: false,
+  sidebarLabel: "Work queue",
+  mainLabel: "Review details",
+} as const;
+
+const splitLayoutStorage = createValidatedLayoutStorage({ expectedPanels: 2 });
+
+function percentage(value: number, fallback: number) {
+  return Number.isFinite(value) ? Math.max(0, Math.min(100, value)) : fallback;
 }
 
-export { SplitView, KiraSplitView, splitViewVariants };
+function calculateSplitViewSizes({
+  mainMinSize,
+  maxSize,
+  minSize,
+  collapsedSize,
+  defaultSize,
+}: {
+  mainMinSize: number;
+  maxSize: number;
+  minSize: number;
+  collapsedSize: number;
+  defaultSize: number;
+}) {
+  const mainMinimum = Math.min(90, percentage(mainMinSize, 10));
 
-export type {
-  SplitViewProps,
-  SplitViewRef,
-  SplitViewPreset,
-  KiraSplitViewProps,
-};
+  const maximum = Math.max(
+    1,
+    Math.min(percentage(maxSize, 75), 100 - mainMinimum),
+  );
 
-type resolvesplitviewtsxChoice1Args = {
-  sidebarHidden: boolean;
-  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
-  mainHidden: boolean;
-  mainContentRef: React.RefObject<HTMLDivElement | null>;
-};
+  const minimum = Math.max(1, Math.min(percentage(minSize, 10), maximum));
 
-function resolvesplitviewtsxChoice1({
-  sidebarHidden,
-  sidebarContentRef,
-  mainHidden,
-  mainContentRef,
-}: resolvesplitviewtsxChoice1Args) {
-  if (sidebarHidden) {
-    return sidebarContentRef.current;
-  }
+  const collapseSize = Math.min(percentage(collapsedSize, 0), minimum - 0.1);
 
-  if (mainHidden) {
-    return mainContentRef.current;
-  }
+  const initialSize = Math.max(
+    minimum,
+    Math.min(maximum, percentage(defaultSize, 25)),
+  );
+
+  return { mainMinimum, maximum, minimum, collapseSize, initialSize };
+}
+
+function isValidSplitViewLayout(
+  layout: Record<string, number> | undefined,
+  sidebarId: string,
+  mainId: string,
+) {
+  return (
+    layout &&
+    Object.keys(layout).length === 2 &&
+    Number.isFinite(layout[sidebarId]) &&
+    Number.isFinite(layout[mainId])
+  );
+}
+
+function getHiddenSplitPane(
+  pane: SplitPane,
+  sidebarHidden: boolean,
+  sidebarContentRef: React.RefObject<HTMLDivElement | null>,
+  mainContentRef: React.RefObject<HTMLDivElement | null>,
+) {
+  if (sidebarHidden) return sidebarContentRef.current;
+
+  if (pane === "sidebar") return mainContentRef.current;
 
   return null;
 }
 
-type resolvebuildDetailChoice2Args = {
-  loading: renderKiraSplitViewDetailPart5Args["loading"];
-  error: renderKiraSplitViewDetailPart5Args["error"];
-};
-
-function resolvebuildDetailChoice2({
-  loading,
-  error,
-}: resolvebuildDetailChoice2Args) {
-  if (loading) {
-    return "Refreshing details; your draft stays available.";
-  }
-
-  if (error) {
-    return error;
-  }
-
-  return "Choose an item from the queue to begin a review.";
-}
-
-type renderSplitviewtsxSectionPart1Args = {
-  disabled: boolean;
-  isCollapsed: boolean;
-  panelRef: ReturnType<typeof usePanelRef>;
-  minimum: number;
-  initialSize: number;
-  maximum: number;
-};
-
-function RenderSplitviewtsxSectionPart1({
-  disabled,
-  isCollapsed,
-  panelRef,
-  minimum,
-  initialSize,
-  maximum,
-}: renderSplitviewtsxSectionPart1Args) {
-  return (
-    <>
-      <Button
-        data-slot="split-view-narrower"
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={disabled || isCollapsed}
-        onClick={() =>
-          panelRef.current?.resize(
-            Math.max(
-              minimum,
-              (panelRef.current?.getSize().asPercentage ?? initialSize) - 5,
-            ) + "%",
-          )
-        }
-      >
-        Narrower
-      </Button>
-      <Button
-        data-slot="split-view-wider"
-        type="button"
-        variant="ghost"
-        size="sm"
-        disabled={disabled || isCollapsed}
-        onClick={() =>
-          panelRef.current?.resize(
-            Math.min(
-              maximum,
-              (panelRef.current?.getSize().asPercentage ?? initialSize) + 5,
-            ) + "%",
-          )
-        }
-      >
-        Wider
-      </Button>
-    </>
-  );
-}
-
-type renderSplitViewTogglePart2Args = {
-  disabled: boolean;
-  isCollapsed: boolean;
-  sidebarLabel: string;
-  contentId: string;
-  toggle: () => void;
-};
-
-function RenderSplitViewTogglePart2({
-  disabled,
-  isCollapsed,
-  sidebarLabel,
-  contentId,
-  toggle,
-}: renderSplitViewTogglePart2Args) {
-  return (
-    <Button
-      data-slot="split-view-toggle"
-      type="button"
-      variant="ghost"
-      size="sm"
-      disabled={disabled}
-      aria-label={(isCollapsed ? "Show " : "Hide ") + sidebarLabel}
-      aria-expanded={!isCollapsed}
-      aria-controls={contentId}
-      onClick={toggle}
-    >
-      {isCollapsed ? (
-        <IconChevronDown aria-hidden="true" className="size-4" />
-      ) : (
-        <IconChevronUp aria-hidden="true" className="size-4" />
-      )}
-      {isCollapsed ? "Show sidebar" : "Hide sidebar"}
-    </Button>
-  );
-}
-
-type renderSplitViewSidebarPart3Args = {
-  sidebarId: string;
-  panelRef: ReturnType<typeof usePanelRef>;
-  collapsible: boolean;
-  collapseSize: number;
-  defaultCollapsed: boolean;
-  initialSize: number;
-  minimum: number;
-  maximum: number;
-  pane: "main" | "split" | "sidebar";
-  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
-  rootRef: React.RefObject<HTMLDivElement | null>;
-  setIsCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
-  setLastExpandedSize: React.Dispatch<React.SetStateAction<number>>;
-  isCollapsed: boolean;
-  onCollapsedChange: ((collapsed: boolean) => void) | undefined;
-  onSidebarSizeChange: ((percentage: number) => void) | undefined;
-  contentId: string;
-  sidebarLabel: string;
-  sidebarContent: React.ReactNode;
-};
-
-function renderSplitViewSidebarPart3({
-  sidebarId,
-  panelRef,
-  collapsible,
-  collapseSize,
-  defaultCollapsed,
-  initialSize,
-  minimum,
-  maximum,
+function useSplitViewFocusManagement({
   pane,
-  sidebarContentRef,
-  rootRef,
-  setIsCollapsed,
-  setLastExpandedSize,
   isCollapsed,
-  onCollapsedChange,
-  onSidebarSizeChange,
-  contentId,
-  sidebarLabel,
-  sidebarContent,
-}: renderSplitViewSidebarPart3Args) {
-  return (
-    <ResizablePanel
-      data-slot="split-view-sidebar"
-      id={sidebarId}
-      panelRef={panelRef}
-      collapsible={collapsible}
-      collapsedSize={collapseSize + "%"}
-      defaultSize={
-        (defaultCollapsed && collapsible ? collapseSize : initialSize) + "%"
-      }
-      minSize={minimum + "%"}
-      maxSize={maximum + "%"}
-      onResize={(size) =>
-        handleSplitSidebarResize({
-          size: size.asPercentage,
-          pane,
-          collapsible,
-          collapseSize,
-          sidebarContentRef,
-          rootRef,
-          setIsCollapsed,
-          isCollapsed,
-          setLastExpandedSize,
-          onCollapsedChange,
-          onSidebarSizeChange,
-        })
-      }
-    >
-      <div
-        ref={sidebarContentRef}
-        tabIndex={-1}
-        id={contentId}
-        data-slot="split-view-sidebar-content"
+  focusedPaneRef,
+  sidebarContentRef,
+  mainContentRef,
+}: {
+  pane: SplitPane;
+  isCollapsed: boolean;
+  focusedPaneRef: React.RefObject<HTMLElement | null>;
+  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
+  mainContentRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  React.useLayoutEffect(() => {
+    const focused = focusedPaneRef.current;
+    const sidebarHidden = pane === "main" || (pane === "split" && isCollapsed);
 
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
-        role="region"
-        aria-label={sidebarLabel}
-        inert={pane === "main" || (pane === "split" && isCollapsed)}
-        aria-hidden={
-          pane === "main" || (pane === "split" && isCollapsed) || undefined
-        }
-        className={cn(
-          "h-full min-h-0 min-w-0 overflow-auto",
-          pane === "split" && isCollapsed && "invisible",
-        )}
-      >
-        {sidebarContent}
-      </div>
-    </ResizablePanel>
+    const hiddenPane = getHiddenSplitPane(
+      pane,
+      sidebarHidden,
+      sidebarContentRef,
+      mainContentRef,
+    );
+
+    if (!focused || !hiddenPane?.contains(focused)) return;
+
+    // Browsers can reset activeElement to body when the focused pane becomes inert.
+    if (
+      document.activeElement !== focused &&
+      document.activeElement !== document.body
+    )
+      return;
+
+    const destination = sidebarHidden
+      ? mainContentRef.current
+      : sidebarContentRef.current;
+
+    destination?.focus({ preventScroll: true });
+  }, [pane, isCollapsed, focusedPaneRef, sidebarContentRef, mainContentRef]);
+}
+
+function focusSplitToggleIfContained(
+  sidebarContentRef: React.RefObject<HTMLDivElement | null>,
+  rootRef: React.RefObject<HTMLDivElement | null>,
+) {
+  if (!sidebarContentRef.current?.contains(document.activeElement)) return;
+
+  const toggle = rootRef.current?.querySelector<HTMLElement>(
+    '[data-slot="split-view-toggle"]',
   );
+
+  (toggle ?? rootRef.current)?.focus();
 }
 
 function handleSplitSidebarResize({
@@ -367,7 +278,7 @@ function handleSplitSidebarResize({
   onSidebarSizeChange,
 }: {
   size: number;
-  pane: "split" | "main" | "sidebar";
+  pane: SplitPane;
   collapsible: boolean;
   collapseSize: number;
   sidebarContentRef: React.RefObject<HTMLDivElement | null>;
@@ -380,78 +291,528 @@ function handleSplitSidebarResize({
 }) {
   if (pane !== "split") return;
 
-  const next = shouldCollapseSplitSidebar(size, collapsible, collapseSize);
+  const next = collapsible && size <= collapseSize + 0.01;
 
-  if (next) focusSplitViewToggleIfNeeded(sidebarContentRef, rootRef);
+  if (next) focusSplitToggleIfContained(sidebarContentRef, rootRef);
+
   setIsCollapsed(next);
 
   if (!next) setLastExpandedSize(size);
 
   if (next !== isCollapsed) onCollapsedChange?.(next);
+
   onSidebarSizeChange?.(size);
 }
 
-function shouldCollapseSplitSidebar(
-  size: number,
-  collapsible: boolean,
-  collapseSize: number,
+function useSplitViewHandle(
+  ref: React.ForwardedRef<SplitViewRef>,
+  {
+    disabled,
+    collapsible,
+    pane,
+    panelRef,
+    minimum,
+    maximum,
+    initialSize,
+    lastExpandedSize,
+    toggle,
+  }: {
+    disabled: boolean;
+    collapsible: boolean;
+    pane: SplitPane;
+    panelRef: ReturnType<typeof usePanelRef>;
+    minimum: number;
+    maximum: number;
+    initialSize: number;
+    lastExpandedSize: number;
+    toggle: () => void;
+  },
 ) {
-  return collapsible && size <= collapseSize + 0.01;
+  const canToggle = !disabled && collapsible && pane === "split";
+
+  React.useImperativeHandle(ref, () => ({
+    toggleSidebar: toggle,
+    expandSidebar: () => {
+      if (canToggle) panelRef.current?.resize(lastExpandedSize + "%");
+    },
+    collapseSidebar: () => {
+      if (canToggle) panelRef.current?.collapse();
+    },
+    resizeSidebar: (value) => {
+      if (!disabled && pane === "split")
+        panelRef.current?.resize(
+          Math.max(minimum, Math.min(maximum, percentage(value, initialSize))) +
+            "%",
+        );
+    },
+    getSidebarSize: () => panelRef.current?.getSize().asPercentage,
+  }));
 }
 
-function focusSplitViewToggleIfNeeded(
-  sidebarContentRef: React.RefObject<HTMLDivElement | null>,
-  rootRef: React.RefObject<HTMLDivElement | null>,
-) {
-  if (!sidebarContentRef.current?.contains(document.activeElement)) return;
+function getSplitViewGroupClass(pane: SplitPane) {
+  return cn(
+    "min-h-0 flex-1",
+    pane !== "split" &&
+      "*:data-panel:basis-full! *:data-panel:grow! *:data-panel:shrink-0! *:data-[slot=split-view-handle]:hidden!",
+    pane === "main" && "*:data-[slot=split-view-sidebar]:hidden!",
+    pane === "sidebar" && "*:data-[slot=split-view-main]:hidden!",
+  );
+}
 
-  const toggle = rootRef.current?.querySelector<HTMLElement>(
-    '[data-slot="split-view-toggle"]',
+function useSplitViewPersistence({
+  autoSaveId,
+  instanceId,
+  orientation,
+  sidebarId,
+  mainId,
+  propDefaultLayout,
+  startSize,
+}: {
+  autoSaveId?: string;
+  instanceId: string;
+  orientation: Orientation;
+  sidebarId: string;
+  mainId: string;
+  propDefaultLayout: SplitViewProps["defaultLayout"];
+  startSize: number;
+}) {
+  const saved = useDefaultLayout({
+    id: `kira:split-view:${autoSaveId ?? instanceId}:${orientation}`,
+    storage: autoSaveId ? splitLayoutStorage : unsavedLayoutStorage,
+  });
+
+  const savedLayout = saved.defaultLayout;
+
+  const validSavedLayout = isValidSplitViewLayout(
+    savedLayout,
+    sidebarId,
+    mainId,
   );
 
-  (toggle ?? rootRef.current)?.focus();
+  const defaultLayout = (validSavedLayout ? savedLayout : undefined) ??
+    propDefaultLayout ?? {
+      [sidebarId]: startSize,
+      [mainId]: 100 - startSize,
+    };
+
+  return { onLayoutChanged: saved.onLayoutChanged, defaultLayout };
 }
 
-type renderKiraSplitViewToolbarPart4Args = {
-  singlePane: boolean;
-  activePane: "main" | "sidebar";
-  sidebarLabel: string;
-  selectPane: (pane: "sidebar" | "main") => void;
-  mainLabel: string;
-  presets: SplitViewPreset[];
-  props: Omit<
-    KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> },
-    | "responsive"
-    | "activePane"
-    | "defaultActivePane"
-    | "onActivePaneChange"
-    | "presets"
-    | "loading"
-    | "empty"
-    | "error"
-    | "onRetry"
-    | "ref"
-    | "className"
-    | "sidebarLabel"
-    | "mainLabel"
-    | "mainContent"
-    | "onSidebarSizeChange"
-  >;
-  size: number;
-  splitRef: React.RefObject<SplitViewRef | null>;
+type SplitBounds = ReturnType<typeof calculateSplitViewSizes>;
+
+type ResolvedSplitViewProps = ReturnType<
+  typeof resolveComponentDefaults<SplitViewProps, typeof SPLIT_VIEW_DEFAULTS>
+>;
+
+type SplitViewRefs = {
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
+  mainContentRef: React.RefObject<HTMLDivElement | null>;
+  focusedPaneRef: React.RefObject<HTMLElement | null>;
+  panelRef: ReturnType<typeof usePanelRef>;
 };
 
-function renderKiraSplitViewToolbarPart4({
+type SplitViewToolbarProps = {
+  resolved: ResolvedSplitViewProps;
+  isCollapsed: boolean;
+  panelRef: ReturnType<typeof usePanelRef>;
+  bounds: SplitBounds;
+  contentId: string;
+  toggle: () => void;
+};
+
+function SplitViewToolbar({ panelRef, resolved, ...p }: SplitViewToolbarProps) {
+  const resizeDisabled = resolved.disabled || p.isCollapsed;
+
+  const stepResize = (delta: number) => {
+    const current =
+      panelRef.current?.getSize().asPercentage ?? p.bounds.initialSize;
+
+    const target =
+      delta < 0
+        ? Math.max(p.bounds.minimum, current + delta)
+        : Math.min(p.bounds.maximum, current + delta);
+
+    panelRef.current?.resize(target + "%");
+  };
+
+  return (
+    <div
+      data-slot="split-view-toolbar"
+      className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
+    >
+      <span
+        data-slot="split-view-label"
+        className="min-w-0 wrap-break-word text-sm font-medium"
+      >
+        {resolved.sidebarLabel}
+      </span>
+      <div data-slot="split-view-actions" className="flex flex-wrap gap-1">
+        {resolved.showResizeControls && (
+          <>
+            <Button
+              data-slot="split-view-narrower"
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={resizeDisabled}
+              onClick={() => stepResize(-5)}
+            >
+              Narrower
+            </Button>
+            <Button
+              data-slot="split-view-wider"
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={resizeDisabled}
+              onClick={() => stepResize(5)}
+            >
+              Wider
+            </Button>
+          </>
+        )}
+        {resolved.showToggle && resolved.collapsible && (
+          <Button
+            data-slot="split-view-toggle"
+            type="button"
+            variant="ghost"
+            size="sm"
+            disabled={resolved.disabled}
+            aria-label={
+              (p.isCollapsed ? "Show " : "Hide ") + resolved.sidebarLabel
+            }
+            aria-expanded={!p.isCollapsed}
+            aria-controls={p.contentId}
+            onClick={p.toggle}
+          >
+            {p.isCollapsed ? (
+              <IconChevronDown aria-hidden="true" className="size-4" />
+            ) : (
+              <IconChevronUp aria-hidden="true" className="size-4" />
+            )}
+            {p.isCollapsed ? "Show sidebar" : "Hide sidebar"}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+type SplitViewPanelsProps = {
+  props: Omit<SplitViewProps, (typeof SPLIT_VIEW_OMIT_KEYS)[number]>;
+  resolved: ResolvedSplitViewProps;
+  onPersistLayout: ReturnType<typeof useDefaultLayout>["onLayoutChanged"];
+  defaultLayout: Record<string, number>;
+  sidebarId: string;
+  mainId: string;
+  contentId: string;
+  startSize: number;
+  bounds: SplitBounds;
+  isCollapsed: boolean;
+  panelRef: ReturnType<typeof usePanelRef>;
+  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
+  mainContentRef: React.RefObject<HTMLDivElement | null>;
+  onSidebarResize: (size: number) => void;
+};
+
+function SplitViewMainPanel({
+  mainContentRef,
+  mainId,
+  minSize,
+  mainLabel,
+  hidden,
+  mainContent,
+}: {
+  mainContentRef: React.RefObject<HTMLDivElement | null>;
+  mainId: string;
+  minSize: number;
+  mainLabel: string;
+  hidden: boolean;
+  mainContent: React.ReactNode;
+}) {
+  return (
+    <ResizablePanel
+      data-slot="split-view-main"
+      id={mainId}
+      minSize={minSize + "%"}
+    >
+      <div
+        ref={mainContentRef}
+        tabIndex={-1}
+        data-slot="split-view-main-content"
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
+        role="region"
+        aria-label={mainLabel}
+        inert={hidden}
+        aria-hidden={hidden || undefined}
+        className="h-full min-h-0 min-w-0 overflow-auto"
+      >
+        {mainContent}
+      </div>
+    </ResizablePanel>
+  );
+}
+
+function SplitViewPanels({
+  panelRef,
+  sidebarContentRef,
+  mainContentRef,
+  resolved,
+  ...p
+}: SplitViewPanelsProps) {
+  const sidebarHidden =
+    resolved.pane === "main" || (resolved.pane === "split" && p.isCollapsed);
+
+  return (
+    <ResizablePanelGroup
+      {...p.props}
+      data-slot="split-view-group"
+      data-pane={resolved.pane}
+      orientation={resolved.orientation}
+      disabled={resolved.disabled || resolved.pane !== "split"}
+      onLayoutChange={(layout) => {
+        if (resolved.pane === "split") p.props.onLayoutChange?.(layout);
+      }}
+      onLayoutChanged={(layout, meta) => {
+        if (resolved.pane === "split") {
+          p.onPersistLayout(layout, meta);
+          p.props.onLayoutChanged?.(layout, meta);
+        }
+      }}
+      className={getSplitViewGroupClass(resolved.pane)}
+      defaultLayout={p.defaultLayout}
+    >
+      <ResizablePanel
+        data-slot="split-view-sidebar"
+        id={p.sidebarId}
+        panelRef={panelRef}
+        collapsible={resolved.collapsible}
+        collapsedSize={p.bounds.collapseSize + "%"}
+        defaultSize={p.startSize + "%"}
+        minSize={p.bounds.minimum + "%"}
+        maxSize={p.bounds.maximum + "%"}
+        onResize={(size) => p.onSidebarResize(size.asPercentage)}
+      >
+        <div
+          ref={sidebarContentRef}
+          tabIndex={-1}
+          id={p.contentId}
+          data-slot="split-view-sidebar-content"
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
+          role="region"
+          aria-label={resolved.sidebarLabel}
+          inert={sidebarHidden}
+          aria-hidden={sidebarHidden || undefined}
+          className={cn(
+            "h-full min-h-0 min-w-0 overflow-auto",
+            resolved.pane === "split" && p.isCollapsed && "invisible",
+          )}
+        >
+          {resolved.sidebarContent}
+        </div>
+      </ResizablePanel>
+      <ResizableHandle
+        data-slot="split-view-handle"
+        aria-label={"Resize " + resolved.sidebarLabel}
+      />
+      <SplitViewMainPanel
+        mainContentRef={mainContentRef}
+        mainId={p.mainId}
+        minSize={p.bounds.mainMinimum}
+        mainLabel={resolved.mainLabel}
+        hidden={resolved.pane === "sidebar"}
+        mainContent={resolved.mainContent}
+      />
+    </ResizablePanelGroup>
+  );
+}
+
+function useSplitViewController(
+  resolved: ResolvedSplitViewProps,
+  ref: React.ForwardedRef<SplitViewRef>,
+  refs: SplitViewRefs,
+) {
+  const instanceId = React.useId();
+  const initialCollapsed = resolved.defaultCollapsed && resolved.collapsible;
+  const [isCollapsed, setIsCollapsed] = React.useState(initialCollapsed);
+
+  const bounds = calculateSplitViewSizes(resolved);
+
+  const [lastExpandedSize, setLastExpandedSize] = React.useState(
+    bounds.initialSize,
+  );
+
+  const idPrefix = resolved.autoSaveId ?? instanceId;
+  const sidebarId = idPrefix + ":sidebar";
+  const mainId = idPrefix + ":main";
+  const startSize = initialCollapsed ? bounds.collapseSize : bounds.initialSize;
+
+  const persistence = useSplitViewPersistence({
+    autoSaveId: resolved.autoSaveId,
+    instanceId,
+    orientation: resolved.orientation,
+    sidebarId,
+    mainId,
+    propDefaultLayout: resolved.defaultLayout,
+    startSize,
+  });
+
+  const toggle = () => {
+    if (resolved.disabled || !resolved.collapsible || resolved.pane !== "split")
+      return;
+
+    if (refs.panelRef.current?.isCollapsed())
+      refs.panelRef.current.resize(lastExpandedSize + "%");
+    else refs.panelRef.current?.collapse();
+  };
+
+  const onSidebarResize = (size: number) =>
+    handleSplitSidebarResize({
+      size,
+      pane: resolved.pane,
+      collapsible: resolved.collapsible,
+      collapseSize: bounds.collapseSize,
+      sidebarContentRef: refs.sidebarContentRef,
+      rootRef: refs.rootRef,
+      setIsCollapsed,
+      isCollapsed,
+      setLastExpandedSize,
+      onCollapsedChange: resolved.onCollapsedChange,
+      onSidebarSizeChange: resolved.onSidebarSizeChange,
+    });
+
+  useSplitViewFocusManagement({
+    pane: resolved.pane,
+    isCollapsed,
+    focusedPaneRef: refs.focusedPaneRef,
+    sidebarContentRef: refs.sidebarContentRef,
+    mainContentRef: refs.mainContentRef,
+  });
+
+  useSplitViewHandle(ref, {
+    ...resolved,
+    panelRef: refs.panelRef,
+    ...bounds,
+    lastExpandedSize,
+    toggle,
+  });
+
+  return {
+    reasonId: instanceId + ":reason",
+    contentId: instanceId + ":sidebar-content",
+    sidebarId,
+    mainId,
+    bounds,
+    isCollapsed,
+    ...persistence,
+    toggle,
+    onSidebarResize,
+    startSize,
+    showToolbar:
+      (resolved.showResizeControls ||
+        (resolved.showToggle && resolved.collapsible)) &&
+      resolved.pane === "split",
+  };
+}
+
+const SplitView = React.forwardRef<SplitViewRef, SplitViewProps>(
+  function SplitView(input, ref) {
+    const resolved = resolveComponentDefaults(input, SPLIT_VIEW_DEFAULTS);
+    const props = omitComponentProps(resolved, SPLIT_VIEW_OMIT_KEYS);
+
+    const rootRef = React.useRef<HTMLDivElement>(null);
+    const sidebarContentRef = React.useRef<HTMLDivElement>(null);
+    const mainContentRef = React.useRef<HTMLDivElement>(null);
+    const focusedPaneRef = React.useRef<HTMLElement | null>(null);
+    const panelRef = usePanelRef();
+
+    const s = useSplitViewController(resolved, ref, {
+      rootRef,
+      sidebarContentRef,
+      mainContentRef,
+      focusedPaneRef,
+      panelRef,
+    });
+
+    return (
+      <div
+        ref={rootRef}
+        onFocusCapture={(event) => {
+          focusedPaneRef.current = event.target;
+        }}
+        tabIndex={-1}
+        data-slot="split-view"
+        data-orientation={resolved.orientation}
+        data-collapsed={s.isCollapsed || undefined}
+        data-disabled={resolved.disabled || undefined}
+        aria-describedby={resolved.disabledReason ? s.reasonId : undefined}
+        className={cn(
+          splitViewVariants({ variant: resolved.variant }),
+          resolved.className,
+        )}
+      >
+        {s.showToolbar && (
+          <SplitViewToolbar
+            resolved={resolved}
+            isCollapsed={s.isCollapsed}
+            panelRef={panelRef}
+            bounds={s.bounds}
+            contentId={s.contentId}
+            toggle={s.toggle}
+          />
+        )}
+        {resolved.disabledReason && (
+          <p
+            id={s.reasonId}
+            data-slot="split-view-disabled-reason"
+            className="border-b px-3 py-2 text-sm text-muted-foreground"
+          >
+            {resolved.disabledReason}
+          </p>
+        )}
+        <SplitViewPanels
+          props={props}
+          resolved={resolved}
+          onPersistLayout={s.onLayoutChanged}
+          defaultLayout={s.defaultLayout}
+          sidebarId={s.sidebarId}
+          mainId={s.mainId}
+          contentId={s.contentId}
+          startSize={s.startSize}
+          bounds={s.bounds}
+          isCollapsed={s.isCollapsed}
+          panelRef={panelRef}
+          sidebarContentRef={sidebarContentRef}
+          mainContentRef={mainContentRef}
+          onSidebarResize={s.onSidebarResize}
+        />
+      </div>
+    );
+  },
+);
+
+function KiraSplitViewToolbar({
   singlePane,
   activePane,
   sidebarLabel,
-  selectPane,
   mainLabel,
   presets,
-  props,
+  disabled,
   size,
-  splitRef,
-}: renderKiraSplitViewToolbarPart4Args) {
+  selectPane,
+  onResizePreset,
+}: {
+  singlePane: boolean;
+  activePane: "main" | "sidebar";
+  sidebarLabel: string;
+  mainLabel: string;
+  presets: readonly SplitViewPreset[];
+  disabled: boolean | undefined;
+  size: number;
+  selectPane: (pane: "sidebar" | "main") => void;
+  onResizePreset: (size: number) => void;
+}) {
   return (
     <div
       data-slot="kira-split-view-toolbar"
@@ -490,9 +851,9 @@ function renderKiraSplitViewToolbarPart4({
             type="button"
             size="sm"
             variant="ghost"
-            disabled={props.disabled}
+            disabled={disabled}
             aria-pressed={Math.abs(size - preset.size) < 0.5}
-            onClick={() => splitRef.current?.resizeSidebar(preset.size)}
+            onClick={() => onResizePreset(preset.size)}
           >
             {preset.label}
           </Button>
@@ -502,23 +863,24 @@ function renderKiraSplitViewToolbarPart4({
   );
 }
 
-type renderKiraSplitViewDetailPart5Args = {
-  loading: boolean;
-  error: (KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> })["error"];
-  empty: boolean;
-  onRetry: (KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> })["onRetry"];
-  mainContent: (KiraSplitViewProps & {
-    ref?: React.Ref<SplitViewRef>;
-  })["mainContent"];
-};
-
-function renderKiraSplitViewDetailPart5({
+function KiraSplitViewDetail({
   loading,
   error,
   empty,
   onRetry,
   mainContent,
-}: renderKiraSplitViewDetailPart5Args) {
+}: {
+  loading: boolean;
+  error: string | undefined;
+  empty: boolean;
+  onRetry: (() => void) | undefined;
+  mainContent: React.ReactNode;
+}) {
+  let feedbackText = "Choose an item from the queue to begin a review.";
+
+  if (loading) feedbackText = "Refreshing details; your draft stays available.";
+  else if (error) feedbackText = error;
+
   return (
     <div
       data-slot="kira-split-view-detail"
@@ -543,7 +905,7 @@ function renderKiraSplitViewDetailPart5({
           existing live region preserves its block layout and div ref contract;
           output introduces form-associated semantics.
           <output className="text-sm text-muted-foreground" aria-live="polite">
-            {resolvebuildDetailChoice2({ loading, error })}
+            {feedbackText}
           </output>
           {error && onRetry && (
             <Button
@@ -571,625 +933,43 @@ function renderKiraSplitViewDetailPart5({
   );
 }
 
-type renderKiraSplitViewPart6Args = {
-  wrapperRef: React.RefObject<HTMLDivElement | null>;
-  singlePane: boolean;
-  className: (KiraSplitViewProps & {
-    ref?: React.Ref<SplitViewRef>;
-  })["className"];
-  buildControls: () => React.JSX.Element;
-  props: Omit<
-    KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> },
-    | "responsive"
-    | "activePane"
-    | "defaultActivePane"
-    | "onActivePaneChange"
-    | "presets"
-    | "loading"
-    | "empty"
-    | "error"
-    | "onRetry"
-    | "ref"
-    | "className"
-    | "sidebarLabel"
-    | "mainLabel"
-    | "mainContent"
-    | "onSidebarSizeChange"
-  >;
-  splitRef: React.RefObject<SplitViewRef | null>;
-  sidebarLabel: string;
-  mainLabel: string;
-  activePane: "main" | "sidebar";
-  buildDetail: () => React.JSX.Element;
-  setSize: React.Dispatch<React.SetStateAction<number>>;
-  onSidebarSizeChange: (KiraSplitViewProps & {
-    ref?: React.Ref<SplitViewRef>;
-  })["onSidebarSizeChange"];
-};
-
-function RenderKiraSplitViewPart6({
-  wrapperRef,
-  singlePane,
-  className,
-  buildControls,
-  props,
-  splitRef,
-  sidebarLabel,
-  mainLabel,
-  activePane,
-  buildDetail,
-  setSize,
-  onSidebarSizeChange,
-}: renderKiraSplitViewPart6Args) {
-  return (
-    <div
-      ref={wrapperRef}
-      data-slot="kira-split-view"
-      data-compact={singlePane || undefined}
-      className={cn(
-        "flex size-full min-h-0 min-w-0 flex-col overflow-hidden",
-        className,
-      )}
-    >
-      {buildControls()}
-      <SplitView
-        {...props}
-        ref={splitRef}
-        className="min-h-0 flex-1"
-        sidebarLabel={sidebarLabel}
-        mainLabel={mainLabel}
-        pane={singlePane ? activePane : "split"}
-        mainContent={buildDetail()}
-        onSidebarSizeChange={(value) => {
-          setSize(value);
-          onSidebarSizeChange?.(value);
-        }}
-      />
-    </div>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const SPLIT_VIEW_TSX_DEFAULTS_1 = {
-  orientation: "horizontal",
-  variant: "default",
-  defaultSize: 25,
-  minSize: 10,
-  maxSize: 75,
-  mainMinSize: 10,
-  collapsible: true,
-  collapsedSize: 0,
-  defaultCollapsed: false,
-  showToggle: true,
-  showResizeControls: true,
-  sidebarLabel: "Sidebar",
-  mainLabel: "Main content",
-  pane: "split",
-  disabled: false,
-} as const;
-
-function useSplitViewSetup(
-  input: SplitViewProps,
-  ref: React.ForwardedRef<SplitViewRef>,
+function useCompactSplitViewport(
+  wrapperRef: React.RefObject<HTMLDivElement | null>,
 ) {
-  const resolvedProps = resolveComponentDefaults(
-    input,
-    SPLIT_VIEW_TSX_DEFAULTS_1,
-  );
+  const [compact, setCompact] = React.useState(false);
 
-  const { collapsible, defaultCollapsed } = resolvedProps;
+  React.useEffect(() => {
+    const element = wrapperRef.current;
 
-  const props = omitComponentProps(resolvedProps, [
-    "orientation",
-    "variant",
-    "defaultSize",
-    "minSize",
-    "maxSize",
-    "mainMinSize",
-    "collapsible",
-    "collapsedSize",
-    "defaultCollapsed",
-    "sidebarContent",
-    "mainContent",
-    "showToggle",
-    "showResizeControls",
-    "sidebarLabel",
-    "mainLabel",
-    "onCollapsedChange",
-    "onSidebarSizeChange",
-    "pane",
-    "disabled",
-    "disabledReason",
-    "autoSaveId",
-    "className",
-  ] as const);
+    if (!element) return;
 
-  const instanceId = React.useId();
-
-  const rootRef = React.useRef<HTMLDivElement>(null);
-
-  const sidebarContentRef = React.useRef<HTMLDivElement>(null);
-
-  const mainContentRef = React.useRef<HTMLDivElement>(null);
-
-  const focusedPaneRef = React.useRef<HTMLElement | null>(null);
-
-  const reasonId = instanceId + ":reason";
-
-  const panelRef = usePanelRef();
-
-  const [isCollapsed, setIsCollapsed] = React.useState(
-    defaultCollapsed && collapsible,
-  );
-
-  return {
-    ...resolvedProps,
-    props,
-    ref,
-    instanceId,
-    rootRef,
-    sidebarContentRef,
-    mainContentRef,
-    focusedPaneRef,
-    reasonId,
-    panelRef,
-    isCollapsed,
-    setIsCollapsed,
-  };
-}
-
-function useSplitViewState2(state: ReturnType<typeof useSplitViewSetup>) {
-  const {
-    autoSaveId,
-    orientation,
-    defaultSize,
-    minSize,
-    maxSize,
-    mainMinSize,
-    collapsible,
-    collapsedSize,
-    pane,
-    disabled,
-    instanceId,
-    sidebarContentRef,
-    mainContentRef,
-    focusedPaneRef,
-    panelRef,
-    isCollapsed,
-  } = state;
-
-  const { mainMinimum, maximum, minimum, collapseSize, initialSize } =
-    calculateSplitViewSizes({
-      mainMinSize,
-      maxSize,
-      minSize,
-      collapsedSize,
-      defaultSize,
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry && entry.contentRect.width > 0)
+        setCompact(entry.contentRect.width < 640);
     });
 
-  const [lastExpandedSize, setLastExpandedSize] = React.useState(initialSize);
+    observer.observe(element);
 
-  const { sidebarId, mainId, contentId } = getSplitViewContentIds(
-    autoSaveId,
-    instanceId,
-  );
+    return () => observer.disconnect();
+  }, [wrapperRef]);
 
-  const { saved, savedLayout, validSavedLayout } = useSplitViewStoredLayout({
-    autoSaveId,
-    instanceId,
-    orientation,
-    sidebarId,
-    mainId,
-  });
-
-  const toggle = () =>
-    toggleSplitViewSidebar({
-      disabled,
-      collapsible,
-      pane,
-      panelRef,
-      lastExpandedSize,
-    });
-
-  useSplitViewFocusManagement({
-    pane,
-    isCollapsed,
-    focusedPaneRef,
-    sidebarContentRef,
-    mainContentRef,
-  });
-
-  return {
-    ...state,
-    mainMinimum,
-    maximum,
-    minimum,
-    collapseSize,
-    initialSize,
-    lastExpandedSize,
-    setLastExpandedSize,
-    sidebarId,
-    mainId,
-    contentId,
-    saved,
-    savedLayout,
-    validSavedLayout,
-    toggle,
-  };
+  return compact;
 }
 
-function getSplitViewContentIds(
-  autoSaveId: string | undefined,
-  instanceId: string,
+function useForwardSplitViewRef(
+  ref: React.Ref<SplitViewRef> | undefined,
+  splitRef: React.RefObject<SplitViewRef | null>,
 ) {
-  return {
-    sidebarId: (autoSaveId ?? instanceId) + ":sidebar",
-    mainId: (autoSaveId ?? instanceId) + ":main",
-    contentId: instanceId + ":sidebar-content",
-  };
-}
-
-function useSplitViewFocusManagement({
-  pane,
-  isCollapsed,
-  focusedPaneRef,
-  sidebarContentRef,
-  mainContentRef,
-}: {
-  pane: "split" | "main" | "sidebar";
-  isCollapsed: boolean;
-  focusedPaneRef: React.RefObject<HTMLElement | null>;
-  sidebarContentRef: React.RefObject<HTMLDivElement | null>;
-  mainContentRef: React.RefObject<HTMLDivElement | null>;
-}) {
-  React.useLayoutEffect(() => {
-    const focused = focusedPaneRef.current;
-    const sidebarHidden = pane === "main" || (pane === "split" && isCollapsed);
-
-    const hiddenPane = resolvesplitviewtsxChoice1({
-      sidebarHidden,
-      sidebarContentRef,
-      mainHidden: pane === "sidebar",
-      mainContentRef,
-    });
-
-    if (!focused || !hiddenPane?.contains(focused)) return;
-
-    // Browsers can reset activeElement to body when the focused pane becomes inert.
-    if (
-      document.activeElement !== focused &&
-      document.activeElement !== document.body
-    )
-      return;
-
-    const destination = sidebarHidden
-      ? mainContentRef.current
-      : sidebarContentRef.current;
-
-    destination?.focus({ preventScroll: true });
-  }, [pane, isCollapsed, focusedPaneRef, sidebarContentRef, mainContentRef]);
-}
-
-function toggleSplitViewSidebar({
-  disabled,
-  collapsible,
-  pane,
-  panelRef,
-  lastExpandedSize,
-}: {
-  disabled: boolean;
-  collapsible: boolean;
-  pane: "split" | "main" | "sidebar";
-  panelRef: ReturnType<typeof usePanelRef>;
-  lastExpandedSize: number;
-}) {
-  if (disabled || !collapsible || pane !== "split") return;
-
-  if (panelRef.current?.isCollapsed())
-    panelRef.current.resize(lastExpandedSize + "%");
-  else panelRef.current?.collapse();
-}
-
-function useSplitViewStoredLayout({
-  autoSaveId,
-  instanceId,
-  orientation,
-  sidebarId,
-  mainId,
-}: {
-  autoSaveId?: string;
-  instanceId: string;
-  orientation: string;
-  sidebarId: string;
-  mainId: string;
-}) {
-  const saved = useDefaultLayout({
-    id: `kira:split-view:${autoSaveId ?? instanceId}:${orientation}`,
-    storage: autoSaveId ? splitLayoutStorage : unsavedLayoutStorage,
-  });
-
-  const savedLayout = saved.defaultLayout;
-
-  const validSavedLayout = isValidSplitViewLayout(
-    savedLayout,
-    sidebarId,
-    mainId,
-  );
-
-  return { saved, savedLayout, validSavedLayout };
-}
-
-function calculateSplitViewSizes({
-  mainMinSize,
-  maxSize,
-  minSize,
-  collapsedSize,
-  defaultSize,
-}: {
-  mainMinSize: number;
-  maxSize: number;
-  minSize: number;
-  collapsedSize: number;
-  defaultSize: number;
-}) {
-  const mainMinimum = Math.min(90, percentage(mainMinSize, 10));
-
-  const maximum = Math.max(
-    1,
-    Math.min(percentage(maxSize, 75), 100 - mainMinimum),
-  );
-
-  const minimum = Math.max(1, Math.min(percentage(minSize, 10), maximum));
-  const collapseSize = Math.min(percentage(collapsedSize, 0), minimum - 0.1);
-
-  const initialSize = Math.max(
-    minimum,
-    Math.min(maximum, percentage(defaultSize, 25)),
-  );
-
-  return { mainMinimum, maximum, minimum, collapseSize, initialSize };
-}
-
-function isValidSplitViewLayout(
-  layout: Record<string, number> | undefined,
-  sidebarId: string,
-  mainId: string,
-) {
-  return (
-    layout &&
-    Object.keys(layout).length === 2 &&
-    Number.isFinite(layout[sidebarId]) &&
-    Number.isFinite(layout[mainId])
-  );
-}
-
-function useSplitViewActions(state: ReturnType<typeof useSplitViewState2>) {
-  const {
-    ref,
-    collapsible,
-    pane,
-    disabled,
-    panelRef,
-    maximum,
-    minimum,
-    initialSize,
-    lastExpandedSize,
-    toggle,
-  } = state;
-
   React.useImperativeHandle(ref, () => ({
-    toggleSidebar: toggle,
-    expandSidebar: () => {
-      if (!disabled && collapsible && pane === "split")
-        panelRef.current?.resize(lastExpandedSize + "%");
-    },
-    collapseSidebar: () => {
-      if (!disabled && collapsible && pane === "split")
-        panelRef.current?.collapse();
-    },
-    resizeSidebar: (value) => {
-      if (!disabled && pane === "split")
-        panelRef.current?.resize(
-          Math.max(minimum, Math.min(maximum, percentage(value, initialSize))) +
-            "%",
-        );
-    },
-    getSidebarSize: () => panelRef.current?.getSize().asPercentage,
+    toggleSidebar: () => splitRef.current?.toggleSidebar(),
+    expandSidebar: () => splitRef.current?.expandSidebar(),
+    collapseSidebar: () => splitRef.current?.collapseSidebar(),
+    resizeSidebar: (value) => splitRef.current?.resizeSidebar(value),
+    getSidebarSize: () => splitRef.current?.getSidebarSize(),
   }));
-
-  return { ...state };
 }
 
-// oxlint-disable-next-line eslint/max-lines-per-function, eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderSplitView({
-  sidebarContent,
-  mainContent,
-  onCollapsedChange,
-  onSidebarSizeChange,
-  disabledReason,
-  className,
-  props,
-  orientation,
-  variant,
-  collapsible,
-  defaultCollapsed,
-  showToggle,
-  showResizeControls,
-  sidebarLabel,
-  mainLabel,
-  pane,
-  disabled,
-  rootRef,
-  sidebarContentRef,
-  mainContentRef,
-  focusedPaneRef,
-  reasonId,
-  panelRef,
-  isCollapsed,
-  setIsCollapsed,
-  mainMinimum,
-  maximum,
-  minimum,
-  collapseSize,
-  initialSize,
-  setLastExpandedSize,
-  sidebarId,
-  mainId,
-  contentId,
-  saved,
-  savedLayout,
-  validSavedLayout,
-  toggle,
-}: ReturnType<typeof useSplitViewActions>) {
-  return (
-    <div
-      ref={rootRef}
-      onFocusCapture={(event) => {
-        focusedPaneRef.current = event.target;
-      }}
-      tabIndex={-1}
-      data-slot="split-view"
-      data-orientation={orientation}
-      data-collapsed={isCollapsed || undefined}
-      data-disabled={disabled || undefined}
-      aria-describedby={disabledReason ? reasonId : undefined}
-      className={cn(splitViewVariants({ variant }), className)}
-    >
-      {(showResizeControls || (showToggle && collapsible)) &&
-        pane === "split" && (
-          <div
-            data-slot="split-view-toolbar"
-            className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2"
-          >
-            <span
-              data-slot="split-view-label"
-              className="min-w-0 wrap-break-word text-sm font-medium"
-            >
-              {sidebarLabel}
-            </span>
-            <div
-              data-slot="split-view-actions"
-              className="flex flex-wrap gap-1"
-            >
-              {showResizeControls && (
-                <RenderSplitviewtsxSectionPart1
-                  {...{
-                    disabled,
-                    isCollapsed,
-                    panelRef,
-                    minimum,
-                    initialSize,
-                    maximum,
-                  }}
-                />
-              )}
-              {showToggle && collapsible && (
-                <RenderSplitViewTogglePart2
-                  {...{
-                    disabled,
-                    isCollapsed,
-                    sidebarLabel,
-                    contentId,
-                    toggle,
-                  }}
-                />
-              )}
-            </div>
-          </div>
-        )}
-      {disabledReason && (
-        <p
-          id={reasonId}
-          data-slot="split-view-disabled-reason"
-          className="border-b px-3 py-2 text-sm text-muted-foreground"
-        >
-          {disabledReason}
-        </p>
-      )}
-      <ResizablePanelGroup
-        {...props}
-        data-slot="split-view-group"
-        data-pane={pane}
-        orientation={orientation}
-        disabled={disabled || pane !== "split"}
-        onLayoutChange={(layout) => {
-          if (pane === "split") props.onLayoutChange?.(layout);
-        }}
-        onLayoutChanged={(layout, meta) => {
-          if (pane === "split") {
-            saved.onLayoutChanged(layout, meta);
-            props.onLayoutChanged?.(layout, meta);
-          }
-        }}
-        className={cn(
-          "min-h-0 flex-1",
-          pane !== "split" &&
-            "*:data-panel:basis-full! *:data-panel:grow! *:data-panel:shrink-0! *:data-[slot=split-view-handle]:hidden!",
-          pane === "main" && "*:data-[slot=split-view-sidebar]:hidden!",
-          pane === "sidebar" && "*:data-[slot=split-view-main]:hidden!",
-        )}
-        defaultLayout={
-          (validSavedLayout ? savedLayout : undefined) ??
-          props.defaultLayout ?? {
-            [sidebarId]:
-              defaultCollapsed && collapsible ? collapseSize : initialSize,
-            [mainId]:
-              100 -
-              (defaultCollapsed && collapsible ? collapseSize : initialSize),
-          }
-        }
-      >
-        {renderSplitViewSidebarPart3({
-          sidebarId,
-          panelRef,
-          collapsible,
-          collapseSize,
-          defaultCollapsed,
-          initialSize,
-          minimum,
-          maximum,
-          pane,
-          sidebarContentRef,
-          rootRef,
-          setIsCollapsed,
-          setLastExpandedSize,
-          isCollapsed,
-          onCollapsedChange,
-          onSidebarSizeChange,
-          contentId,
-          sidebarLabel,
-          sidebarContent,
-        })}
-        <ResizableHandle
-          data-slot="split-view-handle"
-          aria-label={"Resize " + sidebarLabel}
-        />
-        <ResizablePanel
-          data-slot="split-view-main"
-          id={mainId}
-          minSize={mainMinimum + "%"}
-        >
-          <div
-            ref={mainContentRef}
-            tabIndex={-1}
-            data-slot="split-view-main-content"
-
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
-            role="region"
-            aria-label={mainLabel}
-            inert={pane === "sidebar"}
-            aria-hidden={pane === "sidebar" || undefined}
-            className="h-full min-h-0 min-w-0 overflow-auto"
-          >
-            {mainContent}
-          </div>
-        </ResizablePanel>
-      </ResizablePanelGroup>
-    </div>
-  );
-}
-
-function useKiraSplitViewSetup(
+function KiraSplitView(
   input: KiraSplitViewProps & { ref?: React.Ref<SplitViewRef> },
 ) {
   const {
@@ -1209,104 +989,17 @@ function useKiraSplitViewSetup(
     mainContent,
     onSidebarSizeChange,
     ...props
-  } = resolveComponentDefaults(input, {
-    responsive: true,
-    defaultActivePane: "sidebar",
-    presets: [
-      { label: "Narrow list", size: 25 },
-      { label: "Balanced", size: 50 },
-      { label: "Wide list", size: 65 },
-    ],
-    loading: false,
-    empty: false,
-    sidebarLabel: "Work queue",
-    mainLabel: "Review details",
-  });
+  } = resolveComponentDefaults(input, KIRA_SPLIT_VIEW_DEFAULTS);
 
   const [localPane, setLocalPane] = React.useState(defaultActivePane);
-
   const activePane = controlledPane ?? localPane;
-
   const [size, setSize] = React.useState(props.defaultSize ?? 25);
 
   const splitRef = React.useRef<SplitViewRef>(null);
-
   const wrapperRef = React.useRef<HTMLDivElement>(null);
+  const compact = useCompactSplitViewport(wrapperRef);
 
-  const [compact, setCompact] = React.useState(false);
-
-  React.useEffect(() => {
-    const element = wrapperRef.current;
-
-    if (!element) return;
-
-    const observer = new ResizeObserver(([entry]) => {
-      if (entry && entry.contentRect.width > 0)
-        setCompact(entry.contentRect.width < 640);
-    });
-
-    observer.observe(element);
-
-    return () => observer.disconnect();
-  }, []);
-
-  return {
-    responsive,
-    controlledPane,
-    onActivePaneChange,
-    presets,
-    loading,
-    empty,
-    error,
-    onRetry,
-    ref,
-    className,
-    sidebarLabel,
-    mainLabel,
-    mainContent,
-    onSidebarSizeChange,
-    props,
-    setLocalPane,
-    activePane,
-    size,
-    setSize,
-    splitRef,
-    wrapperRef,
-    compact,
-  };
-}
-
-function useKiraSplitViewActions(
-  state: ReturnType<typeof useKiraSplitViewSetup>,
-) {
-  const {
-    responsive,
-    controlledPane,
-    onActivePaneChange,
-    presets,
-    loading,
-    empty,
-    error,
-    onRetry,
-    ref,
-    sidebarLabel,
-    mainLabel,
-    mainContent,
-    props,
-    setLocalPane,
-    activePane,
-    size,
-    splitRef,
-    compact,
-  } = state;
-
-  React.useImperativeHandle(ref, () => ({
-    toggleSidebar: () => splitRef.current?.toggleSidebar(),
-    expandSidebar: () => splitRef.current?.expandSidebar(),
-    collapseSidebar: () => splitRef.current?.collapseSidebar(),
-    resizeSidebar: (value) => splitRef.current?.resizeSidebar(value),
-    getSidebarSize: () => splitRef.current?.getSidebarSize(),
-  }));
+  useForwardSplitViewRef(ref, splitRef);
 
   const selectPane = (pane: "sidebar" | "main") => {
     if (controlledPane === undefined) setLocalPane(pane);
@@ -1315,61 +1008,59 @@ function useKiraSplitViewActions(
 
   const singlePane = responsive && compact;
 
-  const buildControls = () =>
-    renderKiraSplitViewToolbarPart4({
-      singlePane,
-      activePane,
-      sidebarLabel,
-      selectPane,
-      mainLabel,
-      presets,
-      props,
-      size,
-      splitRef,
-    });
-
-  const buildDetail = () =>
-    renderKiraSplitViewDetailPart5({
-      loading,
-      error,
-      empty,
-      onRetry,
-      mainContent,
-    });
-
-  return { ...state, singlePane, buildControls, buildDetail };
-}
-
-function renderKiraSplitView({
-  className,
-  sidebarLabel,
-  mainLabel,
-  onSidebarSizeChange,
-  props,
-  activePane,
-  setSize,
-  splitRef,
-  wrapperRef,
-  singlePane,
-  buildControls,
-  buildDetail,
-}: ReturnType<typeof useKiraSplitViewActions>) {
   return (
-    <RenderKiraSplitViewPart6
-      {...{
-        wrapperRef,
-        singlePane,
+    <div
+      ref={wrapperRef}
+      data-slot="kira-split-view"
+      data-compact={singlePane || undefined}
+      className={cn(
+        "flex size-full min-h-0 min-w-0 flex-col overflow-hidden",
         className,
-        buildControls,
-        props,
-        splitRef,
-        sidebarLabel,
-        mainLabel,
-        activePane,
-        buildDetail,
-        setSize,
-        onSidebarSizeChange,
-      }}
-    />
+      )}
+    >
+      <KiraSplitViewToolbar
+        singlePane={singlePane}
+        activePane={activePane}
+        sidebarLabel={sidebarLabel}
+        mainLabel={mainLabel}
+        presets={presets}
+        disabled={props.disabled}
+        size={size}
+        selectPane={selectPane}
+        onResizePreset={(presetSize) =>
+          splitRef.current?.resizeSidebar(presetSize)
+        }
+      />
+      <SplitView
+        {...props}
+        ref={splitRef}
+        className="min-h-0 flex-1"
+        sidebarLabel={sidebarLabel}
+        mainLabel={mainLabel}
+        pane={singlePane ? activePane : "split"}
+        mainContent={
+          <KiraSplitViewDetail
+            loading={loading}
+            error={error}
+            empty={empty}
+            onRetry={onRetry}
+            mainContent={mainContent}
+          />
+        }
+        onSidebarSizeChange={(value) => {
+          setSize(value);
+          onSidebarSizeChange?.(value);
+        }}
+      />
+    </div>
   );
 }
+
+export { SplitView, KiraSplitView, splitViewVariants };
+
+export type {
+  SplitViewProps,
+  SplitViewRef,
+  SplitViewPreset,
+  KiraSplitViewProps,
+};
