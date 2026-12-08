@@ -314,7 +314,7 @@ function stepState(
 
   if (index === value) return "active";
 
-  if (sets.completedSteps.has(index) || index < value) return "completed";
+  if (index < value) return "completed";
 
   return "pending";
 }
@@ -737,7 +737,9 @@ const StepperIndicator = React.forwardRef<
   const item = useStepperItemContext();
   const reduced = useReducedMotion();
 
-  const icons = {
+  const icons: Record<StepState, React.ReactNode> = {
+    active: undefined,
+    pending: undefined,
     completed: completedIcon,
     error: errorIcon,
     loading: loadingIcon ?? (
@@ -747,12 +749,7 @@ const StepperIndicator = React.forwardRef<
   };
 
   const number = Math.max(model.visibleSteps.indexOf(item.stepValue), 0) + 1;
-
-  const stateIcon = Object.entries(icons).find(
-    ([state]) => state === item.state,
-  )?.[1];
-
-  const content = stateIcon ?? children ?? number;
+  const content = icons[item.state] ?? children ?? number;
 
   return (
     <div
@@ -1271,21 +1268,9 @@ interface KiraStepperProps extends Omit<StepperProps, "children"> {
 const mobileStackClasses =
   "[&>[data-slot=stepper-list]]:max-sm:flex-col [&_[data-slot=stepper-item]]:max-sm:w-full [&_[data-slot=stepper-item]]:max-sm:flex-none [&_[data-slot=stepper-item]]:max-sm:pb-6 [&_[data-slot=stepper-item]:last-child]:max-sm:pb-0 [&_[data-slot=stepper-item-button]]:max-sm:flex-row [&_[data-slot=stepper-item-button]]:max-sm:items-start [&_[data-slot=stepper-content]]:max-sm:w-auto [&_[data-slot=stepper-content]]:max-sm:flex-1 [&_[data-slot=stepper-content]]:max-sm:pt-1 [&_[data-slot=stepper-content]]:max-sm:text-start [&_[data-slot=stepper-separator]]:max-sm:start-[calc(var(--step-size)/2+0.25rem)] [&_[data-slot=stepper-separator]]:max-sm:end-auto [&_[data-slot=stepper-separator]]:max-sm:top-[calc(var(--step-size)+0.75rem)] [&_[data-slot=stepper-separator]]:max-sm:bottom-2 [&_[data-slot=stepper-separator]]:max-sm:h-auto [&_[data-slot=stepper-separator]]:max-sm:w-px";
 
-function KiraStepper({
-  steps,
-  mobileStacked = true,
-  orientation = "horizontal",
-  className,
-  children,
-  ...props
-}: KiraStepperProps) {
+function KiraStepper({ steps, children, ...props }: KiraStepperProps) {
   return (
-    <Stepper
-      orientation={orientation}
-      mobileStacked={mobileStacked}
-      className={className}
-      {...props}
-    >
+    <Stepper {...props}>
       {steps.map((step, index) => (
         <StepperItem
           key={step.id}
