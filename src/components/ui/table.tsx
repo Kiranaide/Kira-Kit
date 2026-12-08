@@ -127,7 +127,13 @@ function Table(input: TableProps) {
     ariaColCount,
     ariaRowCount,
     ...props
-  } = resolveComponentDefaults(input, TABLE_DEFAULTS_1);
+  } = resolveComponentDefaults(input, {
+    striped: false,
+    bordered: false,
+    density: "comfortable",
+    isGrid: false,
+    stickyHeader: false,
+  });
 
   return (
     <div
@@ -333,55 +339,41 @@ const SORT_TO_ARIA: Record<Exclude<SortDirection, "none">, AriaSort> = {
   desc: "descending",
 };
 
+const SORT_META: Record<
+  SortDirection,
+  { nextLabel: string; Icon: typeof IconArrowUp; iconClass?: string }
+> = {
+  asc: { nextLabel: "descending", Icon: IconArrowUp },
+  desc: { nextLabel: "clear sort", Icon: IconArrowDown },
+  none: {
+    nextLabel: "ascending",
+    Icon: IconArrowsSort,
+    iconClass: "opacity-50",
+  },
+};
+
+const SORT_ALIGN_CLASSES: Record<Align, string> = {
+  left: "justify-start text-left",
+  center: "justify-center text-center",
+  right: "justify-end text-right",
+};
+
 function SortableTableHead({
   className,
   children,
   sortState = "none",
   onSort,
-  align = "left",
+  align,
   sortLabel,
   ...props
 }: SortableTableHeadProps) {
-  const resolveNextLabel1 = () => {
-    if (sortState === "asc") {
-      return "descending" as const;
-    }
-
-    if (sortState === "desc") {
-      return "clear sort" as const;
-    }
-
-    return "ascending" as const;
-  };
-
-  const resolveClassName2 = () => {
-    if (align === "right") {
-      return "justify-end text-right" as const;
-    }
-
-    if (align === "center") {
-      return "justify-center text-center" as const;
-    }
-
-    return "justify-start text-left" as const;
-  };
-
-  const resolveValue3 = () => {
-    if (sortState === "asc") {
-      // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-      return <IconArrowUp className="size-3.5" />;
-    }
-
-    if (sortState === "desc") {
-      // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-      return <IconArrowDown className="size-3.5" />;
-    }
-
-    // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    return <IconArrowsSort className="size-3.5 opacity-50" />;
-  };
-
-  const nextLabel = resolveNextLabel1();
+  const {
+    nextLabel,
+    Icon: SortIcon,
+    iconClass,
+  } = SORT_META[
+    sortState === "asc" || sortState === "desc" ? sortState : "none"
+  ];
 
   const name = sortLabel ?? (isStringProp(children) ? children : undefined);
 
@@ -400,12 +392,15 @@ function SortableTableHead({
         aria-label={name ? `${name}, sort ${nextLabel}` : `Sort ${nextLabel}`}
         className={cn(
           "flex min-h-(--head-h,3rem) w-full items-center gap-1.5 px-(--cell-px,1rem) font-medium hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset motion-safe:transition-colors",
-          resolveClassName2(),
+          SORT_ALIGN_CLASSES[
+            align === "center" || align === "right" ? align : "left"
+          ],
         )}
       >
         {children}
         <span className="shrink-0 text-muted-foreground" aria-hidden="true">
-          {resolveValue3()}
+          {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
+          <SortIcon className={cn("size-3.5", iconClass)} />
         </span>
       </button>
     </TableHead>
@@ -482,6 +477,14 @@ const collator = new Intl.Collator(undefined, {
   sensitivity: "base",
 });
 
+function compareBigInts(left: bigint, right: bigint) {
+  if (left < right) return -1;
+
+  if (left > right) return 1;
+
+  return 0;
+}
+
 function compareValues<Value>(a: Value, b: Value): number {
   if (isNumberProp(a) && isNumberProp(b)) return a - b;
 
@@ -493,6 +496,12 @@ function compareValues<Value>(a: Value, b: Value): number {
 
   return collator.compare(String(a), String(b));
 }
+
+const NEXT_SORT_DIR: Record<SortDirection, SortDirection> = {
+  asc: "desc",
+  desc: "none",
+  none: "asc",
+};
 
 function useTableSort<T>(
   data: T[],
@@ -511,23 +520,15 @@ function useTableSort<T>(
     const sign = sortDir === "asc" ? 1 : -1;
 
     return data.slice().sort((a, b) => {
-      const resolveValue5 = () => {
-        if (av == null) {
-          if (bv == null) {
-            return 0 as const;
-          }
-
-          return 1 as const;
-        }
-
-        return -1;
-      };
-
       const av = a[sortKey];
       const bv = b[sortKey];
 
       // Empty values stay last in BOTH directions (previously flipped to first on desc).
-      if (av == null || bv == null) return resolveValue5();
+      if (av == null && bv == null) return 0;
+
+      if (av == null) return 1;
+
+      if (bv == null) return -1;
 
       return sign * compareValues(av, bv);
     });
@@ -542,21 +543,9 @@ function useTableSort<T>(
         return;
       }
 
-      setSortDir((prev) => {
-        const resolveToggle6 = () => {
-          if (prev === "asc") {
-            return "desc" as const;
-          }
-
-          if (prev === "desc") {
-            return "none" as const;
-          }
-
-          return "asc" as const;
-        };
-
-        return resolveToggle6();
-      });
+      setSortDir((prev) =>
+        prev === "asc" || prev === "desc" ? NEXT_SORT_DIR[prev] : "asc",
+      );
     },
     [sortKey],
   );
@@ -736,22 +725,15 @@ interface KiraTableProps<T> {
 }
 
 const SELECT_COL_WIDTH = "3rem"; // matches w-12 on the select cells
+const SELECT_CELL_CLASS = "w-12 min-w-12 max-w-12 px-0 text-center";
 
-const alignClass = (a?: Align) => {
-  const resolveAlignClass7 = () => {
-    if (a === "center") {
-      return "text-center" as const;
-    }
-
-    if (a === "right") {
-      return "text-right" as const;
-    }
-
-    return undefined;
-  };
-
-  return resolveAlignClass7();
+const ALIGN_CLASSES: Partial<Record<Align, string>> = {
+  center: "text-center",
+  right: "text-right",
 };
+
+const alignClass = (a?: Align) =>
+  a === "center" || a === "right" ? ALIGN_CLASSES[a] : undefined;
 
 const headerText = <T,>(col: KiraTableColumn<T>) =>
   isStringProp(col.header) ? col.header : String(col.key);
@@ -767,11 +749,330 @@ const widthStyle = (
 const formatCell = <Value,>(v: Value) =>
   v == null || v === "" ? "—" : String(v);
 
-function KiraTable<T>(input0: KiraTableProps<T>) {
-  const state0 = useTableSetup<T>(input0);
-  const state1 = useTableActions<T>(state0);
+function getPinnedColumns<T>(
+  columns: KiraTableColumn<T>[],
+  selectable: boolean,
+) {
+  const sticky = columns.filter((c) => c.stickyColumn);
+  const select = selectable && sticky.length > 0;
+  const widths: string[] = select ? [SELECT_COL_WIDTH] : [];
+  const byKey = new Map<keyof T, StickyCellProps>();
 
-  return renderTable<T>(state1);
+  sticky.forEach((col, i) => {
+    const isLast = i === sticky.length - 1;
+    byKey.set(col.key, {
+      stickyColumn: true,
+      stickyOffset: widths.length ? `calc(${widths.join(" + ")})` : undefined,
+      stickyEdge: isLast,
+    });
+
+    if (col.width) widths.push(col.width);
+    else if (!isLast && import.meta.env.DEV) {
+      console.warn(
+        `[KiraTable] Pinned column "${String(col.key)}" needs a \`width\` so later pinned columns can be offset.`,
+      );
+    }
+  });
+
+  return { select, byKey };
+}
+
+function useKiraTableState<T>({
+  columns,
+  data,
+  density,
+  getRowId,
+  onSelectionChange,
+  defaultSort,
+  persistKey,
+  selectable,
+}: KiraTableProps<T> & { selectable: boolean }) {
+  const storedDensity = useDensityPersistence(persistKey, density);
+  const effectiveDensity = storedDensity ?? density ?? "comfortable";
+
+  const idOf = React.useCallback(
+    (row: T) => (getRowId ? getRowId(row) : String(row[columns[0].key])),
+    [getRowId, columns],
+  );
+
+  const { sorted, sortKey, sortDir, toggle } = useTableSort(data, defaultSort);
+
+  const {
+    selected,
+    isAllSelected,
+    isSomeSelected,
+    toggle: toggleRow,
+    toggleAll,
+  } = useRowSelection(sorted, idOf);
+
+  const selectAllChecked: boolean | "indeterminate" =
+    isAllSelected || (isSomeSelected ? "indeterminate" : false);
+
+  // React 19.2 stable: an inline onSelectionChange no longer re-fires the effect.
+  const emitSelection = React.useEffectEvent((next: Set<string>) =>
+    onSelectionChange?.([...next]),
+  );
+
+  const lastEmitted = React.useRef(selected);
+  // skips the mount (and StrictMode re-mount) emit
+  React.useEffect(() => {
+    if (lastEmitted.current === selected) return;
+    lastEmitted.current = selected;
+    emitSelection(selected);
+  }, [selected]);
+
+  // Debounced sr-only sort announcement (WCAG 4.1.3), only after user action.
+  const userSorted = React.useRef(false);
+  const [announce, setAnnounce] = React.useState("");
+
+  const sortMessage = React.useEffectEvent(() => {
+    const col = columns.find((c) => c.key === sortKey);
+
+    if (!col || sortDir === "none") return "Sort cleared";
+
+    return `Sorted by ${headerText(col)}, ${sortDir === "asc" ? "ascending" : "descending"}`;
+  });
+
+  React.useEffect(() => {
+    if (!userSorted.current) return;
+    const t = setTimeout(() => setAnnounce(sortMessage()), 400);
+
+    return () => clearTimeout(t);
+  }, [sortKey, sortDir]);
+
+  const onSort = React.useCallback(
+    (key: keyof T) => {
+      userSorted.current = true;
+      toggle(key);
+    },
+    [toggle],
+  );
+
+  // Pinned layout: the select column pins with the data columns, and each
+  // pinned column is offset by the widths of those before it.
+  const pin = React.useMemo(
+    () => getPinnedColumns(columns, selectable),
+    [columns, selectable],
+  );
+
+  return {
+    effectiveDensity,
+    idOf,
+    sorted,
+    sortKey,
+    sortDir,
+    onSort,
+    selected,
+    selectAllChecked,
+    toggleRow,
+    toggleAll,
+    announce,
+    pin,
+    totalCols: columns.length + (selectable ? 1 : 0),
+  };
+}
+
+function KiraTableHeader<T>({
+  selectable,
+  pin,
+  selectAllChecked,
+  toggleAll,
+  columns,
+  sortKey,
+  sortDir,
+  onSort,
+}: {
+  selectable: boolean;
+  pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
+  selectAllChecked: boolean | "indeterminate";
+  toggleAll: () => void;
+  columns: KiraTableColumn<T>[];
+  sortKey: keyof T | null;
+  sortDir: SortDirection;
+  onSort: (key: keyof T) => void;
+}) {
+  return (
+    <TableHeader>
+      <TableRow>
+        {selectable && (
+          <TableHead
+            className={SELECT_CELL_CLASS}
+            stickyColumn={pin.select}
+            stickyEdge={false}
+          >
+            <Checkbox
+              aria-label="Select all rows"
+              checked={selectAllChecked}
+              onCheckedChange={() => toggleAll()}
+            />
+          </TableHead>
+        )}
+        {columns.map((col) => {
+          const sticky = pin.byKey.get(col.key);
+          const style = widthStyle(col.width, !!sticky);
+
+          return col.sortable ? (
+            <SortableTableHead
+              key={String(col.key)}
+              {...sticky}
+              style={style}
+              align={col.align}
+              sortLabel={headerText(col)}
+              sortState={sortKey === col.key ? sortDir : "none"}
+              onSort={() => onSort(col.key)}
+            >
+              {col.header}
+            </SortableTableHead>
+          ) : (
+            <TableHead
+              key={String(col.key)}
+              {...sticky}
+              style={style}
+              className={alignClass(col.align)}
+            >
+              {col.header}
+            </TableHead>
+          );
+        })}
+      </TableRow>
+    </TableHeader>
+  );
+}
+
+function KiraTableBody<T>({
+  sorted,
+  totalCols,
+  empty,
+  idOf,
+  selected,
+  selectable,
+  pin,
+  toggleRow,
+  columns,
+}: {
+  sorted: T[];
+  totalCols: number;
+  empty: React.ReactNode;
+  idOf: (row: T) => string;
+  selected: Set<string>;
+  selectable: boolean;
+  pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
+  toggleRow: (id: string) => void;
+  columns: KiraTableColumn<T>[];
+}) {
+  return (
+    <TableBody>
+      {sorted.length === 0 ? (
+        <TableEmpty colSpan={totalCols} message={empty} />
+      ) : (
+        sorted.map((row) => {
+          const id = idOf(row);
+          const isSel = selected.has(id);
+
+          return (
+            <TableRow key={id} isSelected={selectable ? isSel : undefined}>
+              {selectable && (
+                <TableCell
+                  className={SELECT_CELL_CLASS}
+                  stickyColumn={pin.select}
+                  stickyEdge={false}
+                >
+                  <Checkbox
+                    aria-label={`Select row ${id}`}
+                    checked={isSel}
+                    onCheckedChange={() => toggleRow(id)}
+                  />
+                </TableCell>
+              )}
+              {columns.map((col) => {
+                const sticky = pin.byKey.get(col.key);
+
+                return (
+                  <TableCell
+                    key={String(col.key)}
+                    {...sticky}
+                    style={widthStyle(col.width, !!sticky)}
+                    className={alignClass(col.align)}
+                  >
+                    {col.cell ? col.cell(row) : formatCell(row[col.key])}
+                  </TableCell>
+                );
+              })}
+            </TableRow>
+          );
+        })
+      )}
+    </TableBody>
+  );
+}
+
+function KiraTable<T>(inputProps: KiraTableProps<T>) {
+  const props = resolveComponentDefaults(inputProps, {
+    loading: false,
+    loadingRows: 5,
+    selectable: false,
+  });
+
+  const {
+    effectiveDensity,
+    idOf,
+    sorted,
+    sortKey,
+    sortDir,
+    onSort,
+    selected,
+    selectAllChecked,
+    toggleRow,
+    toggleAll,
+    announce,
+    pin,
+    totalCols,
+  } = useKiraTableState(props);
+
+  return (
+    <>
+      <output className="sr-only" aria-live="polite">
+        {announce}
+      </output>
+      <Table
+        density={effectiveDensity}
+        striped={props.striped}
+        bordered={props.bordered}
+        stickyHeader={props.stickyHeader}
+        label={props.label}
+        aria-busy={props.loading || undefined}
+        className={props.className}
+        containerClassName={props.containerClassName}
+      >
+        {props.caption && <TableCaption>{props.caption}</TableCaption>}
+        <KiraTableHeader
+          selectable={props.selectable}
+          pin={pin}
+          selectAllChecked={selectAllChecked}
+          toggleAll={toggleAll}
+          columns={props.columns}
+          sortKey={sortKey}
+          sortDir={sortDir}
+          onSort={onSort}
+        />
+        {props.loading ? (
+          <TableSkeleton rows={props.loadingRows} columns={totalCols} />
+        ) : (
+          <KiraTableBody
+            sorted={sorted}
+            totalCols={totalCols}
+            empty={props.empty}
+            idOf={idOf}
+            selected={selected}
+            selectable={props.selectable}
+            pin={pin}
+            toggleRow={toggleRow}
+            columns={props.columns}
+          />
+        )}
+      </Table>
+    </>
+  );
 }
 
 export {
@@ -807,480 +1108,3 @@ export type {
   SortDirection,
   AriaSort,
 };
-
-const compareBigInts = (left: bigint, right: bigint) => {
-  if (left < right) {
-    return -1;
-  }
-
-  if (left > right) {
-    return 1 as const;
-  }
-
-  return 0 as const;
-};
-
-type renderKiraTableSectionPart1Args<T> = {
-  selectable: Exclude<KiraTableProps<T>["selectable"], undefined>;
-  selectCellClass: "w-12 min-w-12 max-w-12 px-0 text-center";
-  pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
-  resolveChecked8: () => boolean | "indeterminate";
-  toggleAll: ReturnType<typeof useRowSelection>["toggleAll"];
-  columns: KiraTableProps<T>["columns"];
-  sortKey: keyof T | null;
-  sortDir: ReturnType<typeof useTableSort>["sortDir"];
-  userSorted: React.RefObject<boolean>;
-  toggle: (key: keyof T) => void;
-};
-
-function renderKiraTableSectionPart1<T>({
-  selectable,
-  selectCellClass,
-  pin,
-  resolveChecked8,
-  toggleAll,
-  columns,
-  sortKey,
-  sortDir,
-  userSorted,
-  toggle,
-}: renderKiraTableSectionPart1Args<T>) {
-  return (
-    <TableHeader>
-      <TableRow>
-        {selectable && (
-          <TableHead
-            className={selectCellClass}
-            stickyColumn={pin.select}
-            stickyEdge={false}
-          >
-            <Checkbox
-              aria-label="Select all rows"
-              checked={resolveChecked8()}
-              onCheckedChange={() => toggleAll()}
-            />
-          </TableHead>
-        )}
-        {columns.map((col) => {
-          const sticky = pin.byKey.get(col.key);
-          const style = widthStyle(col.width, !!sticky);
-
-          return col.sortable ? (
-            <SortableTableHead
-              key={String(col.key)}
-              {...sticky}
-              style={style}
-              align={col.align}
-              sortLabel={headerText(col)}
-              sortState={sortKey === col.key ? sortDir : "none"}
-              onSort={() => {
-                userSorted.current = true;
-                toggle(col.key);
-              }}
-            >
-              {col.header}
-            </SortableTableHead>
-          ) : (
-            <TableHead
-              key={String(col.key)}
-              {...sticky}
-              style={style}
-              className={alignClass(col.align)}
-            >
-              {col.header}
-            </TableHead>
-          );
-        })}
-      </TableRow>
-    </TableHeader>
-  );
-}
-
-type renderKiraTableSectionPart2Args<T> = {
-  sorted: T[];
-  totalCols: number;
-  empty: KiraTableProps<T>["empty"];
-  idOf: (row: T) => string;
-  selected: ReturnType<typeof useRowSelection>["selected"];
-  selectable: Exclude<KiraTableProps<T>["selectable"], undefined>;
-  selectCellClass: "w-12 min-w-12 max-w-12 px-0 text-center";
-  pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
-  toggleRow: ReturnType<typeof useRowSelection>["toggle"];
-  columns: KiraTableProps<T>["columns"];
-};
-
-function renderKiraTableSectionPart2<T>({
-  sorted,
-  totalCols,
-  empty,
-  idOf,
-  selected,
-  selectable,
-  selectCellClass,
-  pin,
-  toggleRow,
-  columns,
-}: renderKiraTableSectionPart2Args<T>) {
-  return (
-    <TableBody>
-      {sorted.length === 0 ? (
-        <TableEmpty colSpan={totalCols} message={empty} />
-      ) : (
-        sorted.map((row) => {
-          const id = idOf(row);
-          const isSel = selected.has(id);
-
-          return (
-            <TableRow key={id} isSelected={selectable ? isSel : undefined}>
-              {selectable && (
-                <TableCell
-                  className={selectCellClass}
-                  stickyColumn={pin.select}
-                  stickyEdge={false}
-                >
-                  <Checkbox
-                    aria-label={`Select row ${id}`}
-                    checked={isSel}
-                    onCheckedChange={() => toggleRow(id)}
-                  />
-                </TableCell>
-              )}
-              {columns.map((col) => {
-                const sticky = pin.byKey.get(col.key);
-
-                return (
-                  <TableCell
-                    key={String(col.key)}
-                    {...sticky}
-                    style={widthStyle(col.width, !!sticky)}
-                    className={alignClass(col.align)}
-                  >
-                    {col.cell ? col.cell(row) : formatCell(row[col.key])}
-                  </TableCell>
-                );
-              })}
-            </TableRow>
-          );
-        })
-      )}
-    </TableBody>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const TABLE_DEFAULTS_1 = {
-  striped: false,
-  bordered: false,
-  density: "comfortable",
-  isGrid: false,
-  stickyHeader: false,
-} as const;
-
-type renderKiraTableViewArgs<T> = {
-  announce: string;
-  effectiveDensity: TableDensity;
-  striped: KiraTableProps<T>["striped"];
-  bordered: KiraTableProps<T>["bordered"];
-  stickyHeader: KiraTableProps<T>["stickyHeader"];
-  label: KiraTableProps<T>["label"];
-  loading: KiraTableProps<T>["loading"];
-  className: KiraTableProps<T>["className"];
-  containerClassName: KiraTableProps<T>["containerClassName"];
-  caption: KiraTableProps<T>["caption"];
-  selectable: boolean;
-  selectCellClass: "w-12 min-w-12 max-w-12 px-0 text-center";
-  pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
-  resolveChecked8: () => boolean | "indeterminate";
-  toggleAll: () => void;
-  columns: KiraTableProps<T>["columns"];
-  sortKey: keyof T | null;
-  sortDir: SortDirection;
-  userSorted: React.RefObject<boolean>;
-  toggle: (key: keyof T) => void;
-  loadingRows: KiraTableProps<T>["loadingRows"];
-  totalCols: number;
-  sorted: T[];
-  empty: KiraTableProps<T>["empty"];
-  idOf: (row: T) => string;
-  selected: Set<string>;
-  toggleRow: (id: string) => void;
-};
-
-function RenderKiraTableView<T>({
-  announce,
-  effectiveDensity,
-  striped,
-  bordered,
-  stickyHeader,
-  label,
-  loading,
-  className,
-  containerClassName,
-  caption,
-  selectable,
-  selectCellClass,
-  pin,
-  resolveChecked8,
-  toggleAll,
-  columns,
-  sortKey,
-  sortDir,
-  userSorted,
-  toggle,
-  loadingRows,
-  totalCols,
-  sorted,
-  empty,
-  idOf,
-  selected,
-  toggleRow,
-}: renderKiraTableViewArgs<T>) {
-  return (
-    <>
-      <output className="sr-only" aria-live="polite">
-        {announce}
-      </output>
-      <Table
-        density={effectiveDensity}
-        striped={striped}
-        bordered={bordered}
-        stickyHeader={stickyHeader}
-        label={label}
-        aria-busy={loading || undefined}
-        className={className}
-        containerClassName={containerClassName}
-      >
-        {caption && <TableCaption>{caption}</TableCaption>}
-        {renderKiraTableSectionPart1({
-          selectable,
-          selectCellClass,
-          pin,
-          resolveChecked8,
-          toggleAll,
-          columns,
-          sortKey,
-          sortDir,
-          userSorted,
-          toggle,
-        })}
-        {loading ? (
-          <TableSkeleton rows={loadingRows} columns={totalCols} />
-        ) : (
-          renderKiraTableSectionPart2({
-            sorted,
-            totalCols,
-            empty,
-            idOf,
-            selected,
-            selectable,
-            selectCellClass,
-            pin,
-            toggleRow,
-            columns,
-          })
-        )}
-      </Table>
-    </>
-  );
-}
-
-function useTableSetup<T>(inputProps: KiraTableProps<T>) {
-  const resolvedProps = resolveComponentDefaults(inputProps, {
-    loading: false,
-    loadingRows: 5,
-    selectable: false,
-  });
-
-  const {
-    columns,
-    data,
-    density,
-    getRowId,
-    onSelectionChange,
-    defaultSort,
-    persistKey,
-  } = resolvedProps;
-
-  const resolveChecked8 = () => {
-    if (isAllSelected) {
-      return true;
-    }
-
-    if (isSomeSelected) {
-      return "indeterminate" as const;
-    }
-
-    return false;
-  };
-
-  const storedDensity = useDensityPersistence(persistKey, density);
-
-  const effectiveDensity = storedDensity ?? density ?? "comfortable";
-
-  const idOf = React.useCallback(
-    (row: T) => (getRowId ? getRowId(row) : String(row[columns[0].key])),
-    [getRowId, columns],
-  );
-
-  const { sorted, sortKey, sortDir, toggle } = useTableSort(data, defaultSort);
-
-  const {
-    selected,
-    isAllSelected,
-    isSomeSelected,
-    toggle: toggleRow,
-    toggleAll,
-  } = useRowSelection(sorted, idOf);
-
-  // React 19.2 stable: an inline onSelectionChange no longer re-fires the effect.
-  const emitSelection = React.useEffectEvent((next: Set<string>) =>
-    onSelectionChange?.([...next]),
-  );
-
-  const lastEmitted = React.useRef(selected);
-  // skips the mount (and StrictMode re-mount) emit
-  React.useEffect(() => {
-    if (lastEmitted.current === selected) return;
-    lastEmitted.current = selected;
-    emitSelection(selected);
-  }, [selected]);
-
-  // Debounced sr-only sort announcement (WCAG 4.1.3), only after user action.
-  const userSorted = React.useRef(false);
-
-  const [announce, setAnnounce] = React.useState("");
-
-  return {
-    ...resolvedProps,
-    resolveChecked8,
-    effectiveDensity,
-    idOf,
-    sorted,
-    sortKey,
-    sortDir,
-    toggle,
-    selected,
-    toggleRow,
-    toggleAll,
-    userSorted,
-    announce,
-    setAnnounce,
-  };
-}
-
-function useTableActions<T>(state: ReturnType<typeof useTableSetup<T>>) {
-  const { columns, selectable, sortKey, sortDir, userSorted, setAnnounce } =
-    state;
-
-  const sortMessage = React.useEffectEvent(() => {
-    const col = columns.find((c) => c.key === sortKey);
-
-    if (!col || sortDir === "none") return "Sort cleared";
-
-    return `Sorted by ${headerText(col)}, ${sortDir === "asc" ? "ascending" : "descending"}`;
-  });
-
-  React.useEffect(() => {
-    if (!userSorted.current) return;
-    const t = setTimeout(() => setAnnounce(sortMessage()), 400);
-
-    return () => clearTimeout(t);
-  }, [sortKey, sortDir, userSorted, setAnnounce]);
-
-  // Pinned layout: the select column pins with the data columns, and each
-  // pinned column is offset by the widths of those before it.
-  const pin = React.useMemo(() => {
-    const sticky = columns.filter((c) => c.stickyColumn);
-    const select = selectable && sticky.length > 0;
-    const widths: string[] = select ? [SELECT_COL_WIDTH] : [];
-    const byKey = new Map<keyof T, StickyCellProps>();
-
-    sticky.forEach((col, i) => {
-      const isLast = i === sticky.length - 1;
-      byKey.set(col.key, {
-        stickyColumn: true,
-        stickyOffset: widths.length ? `calc(${widths.join(" + ")})` : undefined,
-        stickyEdge: isLast,
-      });
-
-      if (col.width) widths.push(col.width);
-      else if (!isLast && import.meta.env.DEV) {
-        console.warn(
-          `[KiraTable] Pinned column "${String(col.key)}" needs a \`width\` so later pinned columns can be offset.`,
-        );
-      }
-    });
-
-    return { select, byKey };
-  }, [columns, selectable]);
-
-  const totalCols = columns.length + (selectable ? 1 : 0);
-
-  const selectCellClass = "w-12 min-w-12 max-w-12 px-0 text-center" as const;
-
-  return { ...state, pin, totalCols, selectCellClass };
-}
-
-function renderTable<T>({
-  columns,
-  caption,
-  striped,
-  bordered,
-  stickyHeader,
-  label,
-  loading,
-  loadingRows,
-  empty,
-  selectable,
-  className,
-  containerClassName,
-  resolveChecked8,
-  effectiveDensity,
-  idOf,
-  sorted,
-  sortKey,
-  sortDir,
-  toggle,
-  selected,
-  toggleRow,
-  toggleAll,
-  userSorted,
-  announce,
-  pin,
-  totalCols,
-  selectCellClass,
-}: ReturnType<typeof useTableActions<T>>) {
-  return (
-    <RenderKiraTableView
-      {...{
-        announce,
-        effectiveDensity,
-        striped,
-        bordered,
-        stickyHeader,
-        label,
-        loading,
-        className,
-        containerClassName,
-        caption,
-        selectable,
-        selectCellClass,
-        pin,
-        resolveChecked8,
-        toggleAll,
-        columns,
-        sortKey,
-        sortDir,
-        userSorted,
-        toggle,
-        loadingRows,
-        totalCols,
-        sorted,
-        empty,
-        idOf,
-        selected,
-        toggleRow,
-      }}
-    />
-  );
-}
