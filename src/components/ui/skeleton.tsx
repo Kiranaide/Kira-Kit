@@ -122,7 +122,7 @@ function skeletonCount(value: number, fallback: number) {
     : fallback;
 }
 
-function SkeletonRoot(input: SkeletonRootProps) {
+function SkeletonRoot({ ref, ...input }: SkeletonRootProps) {
   const {
     loading,
     animated,
@@ -137,14 +137,21 @@ function SkeletonRoot(input: SkeletonRootProps) {
     className,
     children,
     style,
-    ref,
     ...props
-  } = resolveComponentDefaults(input, SKELETON_ROOT_DEFAULTS_1);
+  } = resolveComponentDefaults(input, SKELETON_ROOT_DEFAULTS);
 
   const localRef = React.useRef<HTMLDivElement>(null);
   const reduced = useReducedMotion();
   const parent = React.useContext(SkeletonContext);
-  const motion = loading && animated && !paused && !reduced && duration > 0;
+
+  const motion = isRootSkeletonMotion(
+    loading,
+    animated,
+    paused,
+    reduced,
+    duration,
+  );
+
   useSkeletonActivity(localRef, motion && !parent.grouped);
 
   const context = {
@@ -157,25 +164,41 @@ function SkeletonRoot(input: SkeletonRootProps) {
   };
 
   return (
-    <RenderSkeletonRootSectionPart1
-      {...{
-        context,
-        props,
-        localRef,
-        ref,
-        loading,
-        ariaLabel,
-        className,
-        motion,
-        parent,
-        style,
-        children,
-        announce,
-        ariaLive,
-        loadingLabel,
-        loadedLabel,
-      }}
-    />
+    <SkeletonContext.Provider value={context}>
+      <div
+        data-slot="skeleton-root"
+        {...props}
+        ref={(node) => {
+          localRef.current = node;
+
+          if (isFunctionProp(ref)) return ref(node);
+
+          if (ref) ref.current = node;
+        }}
+        data-loading={loading || undefined}
+        aria-busy={loading}
+        aria-label={ariaLabel}
+        className={cn("relative min-w-0", className)}
+        style={Object.assign(
+          {
+            "--skeleton-play-state":
+              motion && parent.grouped ? "inherit" : "paused",
+          },
+          style,
+        )}
+      >
+        {children}
+      </div>
+      {announce && !parent.grouped && (
+        <SkeletonStatus
+          loading={loading}
+          ariaLive={ariaLive}
+          loadingLabel={loadingLabel}
+          ariaLabel={ariaLabel}
+          loadedLabel={loadedLabel}
+        />
+      )}
+    </SkeletonContext.Provider>
   );
 }
 
@@ -196,12 +219,12 @@ function SkeletonBone({
   const localRef = React.useRef<HTMLDivElement>(null);
   const effectiveDuration = finiteTime(duration ?? group.duration, 2000);
 
-  const enabled = isSkeletonMotionEnabled({
+  const enabled = isSkeletonMotionEnabled(
     group,
     animated,
     reduced,
-    duration: effectiveDuration,
-  });
+    effectiveDuration,
+  );
 
   const stopped = group.paused || paused === true;
   useSkeletonActivity(localRef, enabled && !stopped && !group.grouped);
@@ -215,33 +238,53 @@ function SkeletonBone({
   };
 
   return (
-    <RenderSkeletonBonePart2
-      {...{
-        props,
-        localRef,
-        ref,
-        variant,
-        enabled,
-        className,
-        animationStyle,
-        style,
-        children,
+    <div
+      data-slot="skeleton-bone"
+      {...props}
+      ref={(node) => {
+        localRef.current = node;
+
+        if (isFunctionProp(ref)) return ref(node);
+
+        if (ref) ref.current = node;
       }}
-    />
+      aria-hidden="true"
+      inert
+      className={cn(
+        skeletonVariants({ variant, animated: enabled }),
+        className,
+      )}
+      style={{ ...animationStyle, ...style }}
+    >
+      {children}
+      {variant === "shimmer" && enabled && (
+        <span
+          data-slot="skeleton-shimmer"
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-linear-to-r from-transparent via-foreground/10 to-transparent motion-safe:animate-shimmer motion-reduce:hidden"
+          style={animationStyle}
+        />
+      )}
+    </div>
   );
 }
 
-function isSkeletonMotionEnabled({
-  group,
-  animated,
-  reduced,
-  duration,
-}: {
-  group: React.ContextType<typeof SkeletonContext>;
-  animated: SkeletonBoneProps["animated"];
-  reduced: boolean;
-  duration: number;
-}) {
+function isRootSkeletonMotion(
+  loading: boolean,
+  animated: boolean,
+  paused: boolean,
+  reduced: boolean,
+  duration: number,
+) {
+  return loading && animated && !paused && !reduced && duration > 0;
+}
+
+function isSkeletonMotionEnabled(
+  group: React.ContextType<typeof SkeletonContext>,
+  animated: SkeletonBoneProps["animated"],
+  reduced: boolean,
+  duration: number,
+) {
   return (
     group.loading &&
     group.animated &&
@@ -251,7 +294,7 @@ function isSkeletonMotionEnabled({
   );
 }
 
-function Skeleton({ ...props }: SkeletonBoneProps) {
+function Skeleton(props: SkeletonBoneProps) {
   return <SkeletonBone data-slot="skeleton" {...props} />;
 }
 
@@ -558,7 +601,7 @@ function KiraSkeleton(input: KiraSkeletonProps) {
     loadingLabel,
     loadedLabel,
     ...props
-  } = resolveComponentDefaults(input, KIRA_SKELETON_DEFAULTS_2);
+  } = resolveComponentDefaults(input, KIRA_SKELETON_DEFAULTS);
 
   const phase = useSkeletonPhase(loading, delayMs, minDurationMs);
   const [revealed, setRevealed] = React.useState(!loading);
@@ -568,46 +611,30 @@ function KiraSkeleton(input: KiraSkeletonProps) {
   const masking = !retaining && phase.kind !== "ready";
   const pending = loading || masking;
 
-  const buildFallback = () => {
-    if (fallback !== undefined) return fallback;
-
-    if (preset === "card") return <SkeletonCard />;
-
-    if (preset === "text") return <SkeletonLines count={count} />;
-
-    return (
-      <div data-slot="kira-skeleton-rows" className="space-y-4">
-        {Array.from({ length: skeletonCount(count, 3) }, (_, index) =>
-          preset === "list" ? (
-            <SkeletonListItem key={index} />
-          ) : (
-            <SkeletonTableRow key={index} />
-          ),
-        )}
-      </div>
-    );
-  };
-
-  const buildContent = () =>
-    renderBuildContentSectionPart3({
-      masking,
-      phase,
-      buildFallback,
-      revealed,
-      children,
-    });
-
   return (
     <SkeletonRoot
       {...props}
       data-slot="kira-skeleton"
-      data-state={resolveKiraSkeletonChoice1({ masking, phase, loading })}
+      data-state={kiraSkeletonState(masking, phase.kind, loading)}
       loading={pending}
       loadingLabel={retaining && loading ? "Refreshing content" : loadingLabel}
       loadedLabel={loadedLabel}
       style={{ minHeight, ...style }}
     >
-      {buildContent()}
+      <KiraSkeletonFallback
+        masking={masking}
+        waiting={phase.kind === "waiting"}
+        fallback={fallback}
+        preset={preset}
+        count={count}
+      />
+      <div
+        data-slot="kira-skeleton-content"
+        hidden={masking}
+        inert={masking || undefined}
+      >
+        {revealed ? children : null}
+      </div>
     </SkeletonRoot>
   );
 }
@@ -656,241 +683,90 @@ export type {
   KiraSkeletonProps,
 };
 
-type resolveKiraSkeletonChoice1Args = {
-  masking: boolean;
-  phase: ReturnType<typeof useSkeletonPhase>;
-  loading: KiraSkeletonProps["loading"];
-};
+function kiraSkeletonState(
+  masking: boolean,
+  phaseKind: SkeletonPhase["kind"],
+  loading: boolean,
+) {
+  if (masking) return phaseKind;
 
-function resolveKiraSkeletonChoice1({
-  masking,
-  phase,
-  loading,
-}: resolveKiraSkeletonChoice1Args) {
-  if (masking) {
-    return phase.kind;
-  }
-
-  if (loading) {
-    return "refreshing";
-  }
-
-  return "ready";
+  return loading ? "refreshing" : "ready";
 }
 
-type renderSkeletonRootSectionPart1Args = {
-  context: {
-    grouped: boolean;
-    loading: boolean;
-    animated: boolean;
-    paused: boolean;
-    duration: number;
-    delay: number;
-  };
-  props: Omit<
-    SkeletonRootProps,
-    | "loading"
-    | "animated"
-    | "paused"
-    | "duration"
-    | "delay"
-    | "loadingLabel"
-    | "loadedLabel"
-    | "announce"
-    | "aria-label"
-    | "aria-live"
-    | "className"
-    | "children"
-    | "style"
-    | "ref"
-  >;
-  localRef: React.RefObject<HTMLDivElement | null>;
-  ref: SkeletonRootProps["ref"];
-  loading: boolean;
-  ariaLabel: SkeletonRootProps["aria-label"];
-  className: SkeletonRootProps["className"];
-  motion: boolean;
-  parent: {
-    grouped: boolean;
-    loading: boolean;
-    animated: boolean;
-    paused: boolean;
-    duration: number;
-    delay: number;
-  };
-  style: SkeletonRootProps["style"];
-  children: SkeletonRootProps["children"];
-  announce: boolean;
-  ariaLive: "off" | "assertive" | "polite";
-  loadingLabel: SkeletonRootProps["loadingLabel"];
-  loadedLabel: string;
-};
-
-function RenderSkeletonRootSectionPart1({
-  context,
-  props,
-  localRef,
-  ref,
+function SkeletonStatus({
   loading,
-  ariaLabel,
-  className,
-  motion,
-  parent,
-  style,
-  children,
-  announce,
   ariaLive,
   loadingLabel,
+  ariaLabel,
   loadedLabel,
-}: renderSkeletonRootSectionPart1Args) {
-  return (
-    <SkeletonContext.Provider value={context}>
-      <div
-        data-slot="skeleton-root"
-        {...props}
-        ref={(node) => {
-          localRef.current = node;
-
-          if (isFunctionProp(ref)) return ref(node);
-
-          if (ref) ref.current = node;
-        }}
-        data-loading={loading || undefined}
-        aria-busy={loading}
-        aria-label={ariaLabel}
-        className={cn("relative min-w-0", className)}
-        style={Object.assign(
-          {
-            "--skeleton-play-state":
-              motion && parent.grouped ? "inherit" : "paused",
-          },
-          style,
-        )}
-      >
-        {children}
-      </div>
-      {announce && !parent.grouped && (
-        <div
-          data-slot="skeleton-status"
-          role={ariaLive === "off" ? undefined : "status"}
-          aria-live={ariaLive}
-          aria-atomic="true"
-          className="sr-only"
-        >
-          {loading
-            ? (loadingLabel ?? ariaLabel ?? "Loading content")
-            : loadedLabel}
-        </div>
-      )}
-    </SkeletonContext.Provider>
-  );
-}
-
-type renderSkeletonBonePart2Args = {
-  props: Omit<
-    SkeletonBoneProps,
-    | "className"
-    | "variant"
-    | "animated"
-    | "paused"
-    | "delay"
-    | "duration"
-    | "style"
-    | "ref"
-    | "children"
-  >;
-  localRef: React.RefObject<HTMLDivElement | null>;
-  ref: SkeletonBoneProps["ref"];
-  variant: Exclude<SkeletonBoneProps["variant"], undefined>;
-  enabled: boolean;
-  className: SkeletonBoneProps["className"];
-  animationStyle: React.CSSProperties;
-  style: SkeletonBoneProps["style"];
-  children: SkeletonBoneProps["children"];
-};
-
-function RenderSkeletonBonePart2({
-  props,
-  localRef,
-  ref,
-  variant,
-  enabled,
-  className,
-  animationStyle,
-  style,
-  children,
-}: renderSkeletonBonePart2Args) {
+}: {
+  loading: boolean;
+  ariaLive: "off" | "assertive" | "polite";
+  loadingLabel: SkeletonRootProps["loadingLabel"];
+  ariaLabel: SkeletonRootProps["aria-label"];
+  loadedLabel: string;
+}) {
   return (
     <div
-      data-slot="skeleton-bone"
-      {...props}
-      ref={(node) => {
-        localRef.current = node;
-
-        if (isFunctionProp(ref)) return ref(node);
-
-        if (ref) ref.current = node;
-      }}
-      aria-hidden="true"
-      inert
-      className={cn(
-        skeletonVariants({ variant, animated: enabled }),
-        className,
-      )}
-      style={{ ...animationStyle, ...style }}
+      data-slot="skeleton-status"
+      role={ariaLive === "off" ? undefined : "status"}
+      aria-live={ariaLive}
+      aria-atomic="true"
+      className="sr-only"
     >
-      {children}
-      {variant === "shimmer" && enabled && (
-        <span
-          data-slot="skeleton-shimmer"
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-linear-to-r from-transparent via-foreground/10 to-transparent motion-safe:animate-shimmer motion-reduce:hidden"
-          style={animationStyle}
-        />
-      )}
+      {loading ? (loadingLabel ?? ariaLabel ?? "Loading content") : loadedLabel}
     </div>
   );
 }
 
-type renderBuildContentSectionPart3Args = {
-  masking: boolean;
-  phase: ReturnType<typeof useSkeletonPhase>;
-  buildFallback: () => React.ReactNode;
-  revealed: boolean;
-  children: KiraSkeletonProps["children"];
-};
-
-function renderBuildContentSectionPart3({
+function KiraSkeletonFallback({
   masking,
-  phase,
-  buildFallback,
-  revealed,
-  children,
-}: renderBuildContentSectionPart3Args) {
+  waiting,
+  fallback,
+  preset,
+  count,
+}: {
+  masking: boolean;
+  waiting: boolean;
+  fallback: React.ReactNode;
+  preset: NonNullable<KiraSkeletonProps["preset"]>;
+  count: number;
+}) {
+  let content = fallback;
+
+  if (content === undefined) {
+    if (preset === "card") content = <SkeletonCard />;
+    else if (preset === "text") content = <SkeletonLines count={count} />;
+    else {
+      content = (
+        <div data-slot="kira-skeleton-rows" className="space-y-4">
+          {Array.from({ length: skeletonCount(count, 3) }, (_, index) =>
+            preset === "list" ? (
+              <SkeletonListItem key={index} />
+            ) : (
+              <SkeletonTableRow key={index} />
+            ),
+          )}
+        </div>
+      );
+    }
+  }
+
   return (
-    <>
-      <div
-        data-slot="kira-skeleton-fallback"
-        hidden={!masking}
-        aria-hidden="true"
-        inert
-        style={{ visibility: phase.kind === "waiting" ? "hidden" : undefined }}
-      >
-        {buildFallback()}
-      </div>
-      <div
-        data-slot="kira-skeleton-content"
-        hidden={masking}
-        inert={masking || undefined}
-      >
-        {revealed ? children : null}
-      </div>
-    </>
+    <div
+      data-slot="kira-skeleton-fallback"
+      hidden={!masking}
+      aria-hidden="true"
+      inert
+      style={{ visibility: waiting ? "hidden" : undefined }}
+    >
+      {content}
+    </div>
   );
 }
 
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const SKELETON_ROOT_DEFAULTS_1 = {
+const SKELETON_ROOT_DEFAULTS = {
   loading: true,
   animated: true,
   paused: false,
@@ -902,7 +778,7 @@ const SKELETON_ROOT_DEFAULTS_1 = {
 } as const;
 
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_SKELETON_DEFAULTS_2 = {
+const KIRA_SKELETON_DEFAULTS = {
   preset: "text",
   count: 3,
   delayMs: 150,
