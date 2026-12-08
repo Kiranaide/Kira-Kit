@@ -93,6 +93,8 @@ interface TimePickerProps extends Omit<
 // kira-kit-ignore spacing-scale: date/time-picker trigger ladder is a documented non-change (PR follow-up)
 const iconSize = { sm: "size-3.5", default: "size-4", lg: "size-5" } as const;
 
+const DEFAULT_PRESETS = ["09:00", "12:30", "17:00", "21:00"];
+
 /** Named contract for hour/minute/second triples shared by parsing, panels and emits. */
 interface TimeParts {
   hours: number;
@@ -131,770 +133,8 @@ function timeTotal(p: TimeParts, granularity: TimeGranularity): number {
     : p.hours * 60 + p.minutes;
 }
 
-/*                                   Panel                                    */
-
-const fieldLabels = {
-  hours: "Hour",
-  minutes: "Minute",
-  seconds: "Second",
-} as const;
-
-type StepperUnit = keyof typeof fieldLabels;
-
-const unitMax: Record<StepperUnit, number> = {
-  hours: 23,
-  minutes: 59,
-  seconds: 59,
-};
-
-interface PanelProps {
-  value: Date | undefined;
-  emit: (patch: Partial<TimeParts>) => void;
-  granularity: TimeGranularity;
-  variant: TimePickerVariant;
-  hourStep: number;
-  minuteStep: number;
-  secondStep: number;
-  hourCycle: 12 | 24;
-  presets: string[];
-  isAllowed: (p: TimeParts) => boolean;
-  disabled?: boolean;
-}
-
-/** Typeable hour/minute(/second) fields with large +/- steppers. */
-function StepperFields(arg0: PanelProps) {
-  const model = useStepperFieldsModel(arg0);
-
-  return <StepperFieldsView {...model} />;
-}
-
-function GridLabel({ children }: { children: string }) {
-  return (
-    // kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception
-    <p
-      data-slot="time-picker-grid-label"
-      aria-hidden
-      className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-    >
-      {children}
-    </p>
-  );
-}
-
-/** Quick-pick chips + tappable hour/minute cell grids. No typing needed. */
-function PresetGrid({
-  value,
-  emit,
-  minuteStep,
-  hourCycle,
-  presets,
-  isAllowed,
-  disabled,
-}: PanelProps) {
-  const parts = value && isValid(value) ? timeParts(value) : null;
-  const current = parts ?? { hours: -1, minutes: -1, seconds: 0 };
-  const hourCount = hourCycle === 12 ? 12 : 24;
-
-  const minutes = timeGridMinutes(minuteStep);
-
-  const chipAllowed = (text: string) => {
-    const p = parseTimeText(text);
-
-    return p ? isAllowed(p) : false;
-  };
-
-  const chipActive = (text: string) => {
-    const p = parseTimeText(text);
-
-    return !!p && p.hours === current.hours && p.minutes === current.minutes;
-  };
-
-  return (
-    <div
-      data-slot="time-picker-grid"
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
-      role="group"
-      aria-label="Quick times"
-      className="flex flex-col gap-3 p-3"
-    >
-      {presets.length > 0 && (
-        <TimePickerContentView2
-          presets={presets}
-          chipAllowed={chipAllowed}
-          chipActive={chipActive}
-          disabled={disabled}
-          emit={emit}
-        />
-      )}
-
-      <div>
-        <GridLabel>Hour</GridLabel>
-        <div
-          className="grid grid-cols-6 gap-1"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Custom scrollable options use roving focus; a native select would change this widget interaction.
-          role="listbox"
-          aria-label="Hour"
-        >
-          <TimePickerHourOptions
-            hourCount={hourCount}
-            hourCycle={hourCycle}
-            current={current}
-            isAllowed={isAllowed}
-            disabled={disabled}
-            emit={emit}
-          />
-        </div>
-      </div>
-
-      <div>
-        <GridLabel>Minute</GridLabel>
-        <div
-          className="grid grid-cols-6 gap-1"
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Custom scrollable options use roving focus; a native select would change this widget interaction.
-          role="listbox"
-          aria-label="Minute"
-        >
-          {minutes.map((m) =>
-            timePickerMap(m, current, isAllowed, disabled, emit),
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-/*                                  Component                                 */
-
-const DEFAULT_PRESETS = ["09:00", "12:30", "17:00", "21:00"];
-
-function useTimePickerModel(props: TimePickerProps) {
-  const {
-    value,
-    onChange,
-    granularity,
-    disabled,
-    placeholder,
-    displayFormat,
-    popover,
-    id,
-    required,
-    invalid,
-    ariaLabel,
-    className,
-    triggerVariant,
-    size,
-  } = { ...props, ...getTimePickerDefaults(props) };
-
-  const resolvedSize = size ?? "default";
-  const reactId = React.useId();
-  const baseId = id ?? `time-picker-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-  const popoverId = `${baseId}-popover`;
-
-  const anchorRef = React.useRef<HTMLDivElement>(null);
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
-  const isOpen = popover && uncontrolledOpen && !disabled;
-
-  const { panelProps, hasValue } = useTimePickerPanel({
-    ...props,
-    ...getTimePickerDefaults(props),
-  });
-
-  const handleOpenChange = (opened: boolean) => {
-    if (!disabled) setUncontrolledOpen(opened);
-  };
-
-  const pattern =
-    displayFormat ?? (granularity === "second" ? "HH:mm:ss" : "HH:mm");
-
-  const label = value && hasValue ? format(value, pattern) : placeholder;
-
-  const panel = <TimePickerPanel {...panelProps} />;
-
-  return {
-    className,
-    triggerVariant,
-    size,
-    anchorRef,
-    disabled,
-    invalid,
-    triggerRef,
-    baseId,
-    popoverId,
-    isOpen,
-    handleOpenChange,
-    ariaLabel,
-    hasValue,
-    label,
-    required,
-    resolvedSize,
-    onChange,
-    panel,
-    popover,
-  };
-}
-
-function TimePicker(props: TimePickerProps) {
-  const {
-    className,
-    triggerVariant,
-    size,
-    anchorRef,
-    disabled,
-    invalid,
-    triggerRef,
-    baseId,
-    popoverId,
-    isOpen,
-    handleOpenChange,
-    ariaLabel,
-    hasValue,
-    label,
-    required,
-    resolvedSize,
-    onChange,
-    panel,
-    popover,
-  } = useTimePickerModel(props);
-
-  if (!popover) {
-    return (
-      <div
-        data-slot="time-picker"
-        data-slot-panel="inline"
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
-        role="group"
-        aria-label={ariaLabel ?? "Time"}
-        className={cn(
-          "rounded-xl border border-border bg-popover text-popover-foreground",
-          className,
-        )}
-      >
-        {panel}
-      </div>
-    );
-  }
-
-  return (
-    <TimePickerPopoverView
-      className={className}
-      triggerVariant={triggerVariant}
-      size={size}
-      anchorRef={anchorRef}
-      disabled={disabled}
-      invalid={invalid}
-      triggerRef={triggerRef}
-      baseId={baseId}
-      popoverId={popoverId}
-      isOpen={isOpen}
-      onOpenChange={handleOpenChange}
-      ariaLabel={ariaLabel}
-      hasValue={hasValue}
-      label={label}
-      required={required}
-      resolvedSize={resolvedSize}
-      onChange={onChange}
-      panel={panel}
-    />
-  );
-}
-
-export { TimePicker, timePickerTriggerVariants };
-
-export type { TimePickerProps, TimeGranularity, TimePickerVariant };
-
-function TimePickerContentView({
-  parts,
-  disabled,
-  emit,
-}: {
-  parts: TimeParts | null;
-  disabled: boolean | undefined;
-  emit: (patch: Partial<TimeParts>) => void;
-}) {
-  return (
-    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
-    <div
-      className="flex flex-col items-center gap-1.5"
-      style={{
-        // Offset past label(20) + gaps(6+6) + plus(56), then pull up by
-        // (pairHeight − valueCell) / 2 = (94 − 56) / 2 = 19px to center.
-        marginTop: "calc(88px - 19px)",
-      }}
-    >
-      {(["AM", "PM"] as const).map((period) =>
-        timePickerMap2(period, parts, disabled, emit),
-      )}
-    </div>
-  );
-}
-
-function TimePickerContentView2({
-  presets,
-  chipAllowed,
-  chipActive,
-  disabled,
-  emit,
-}: {
-  presets: string[];
-  chipAllowed: (text: string) => boolean;
-  chipActive: (text: string) => boolean;
-  disabled: boolean | undefined;
-  emit: (patch: Partial<TimeParts>) => void;
-}) {
-  return (
-    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
-    <div className="flex flex-wrap gap-1.5">
-      {presets.map((p) =>
-        timePickerMap3(p, chipAllowed, chipActive, disabled, emit),
-      )}
-    </div>
-  );
-}
-
-function useStepperFieldsModel({
-  value,
-  emit,
-  granularity,
-  hourStep,
-  minuteStep,
-  secondStep,
-  hourCycle,
-  isAllowed,
-  disabled,
-}: PanelProps) {
-  const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
-  const parts = value && isValid(value) ? timeParts(value) : null;
-
-  // While typing, show raw digits so "5" doesn't snap to "05" mid-entry.
-  const [drafts, setDrafts] = React.useState<
-    Partial<Record<StepperUnit, string>>
-  >({});
-
-  const steps: Record<StepperUnit, number> = {
-    hours: hourStep,
-    minutes: minuteStep,
-    seconds: granularity === "second" ? secondStep : 1,
-  };
-
-  const units: StepperUnit[] =
-    granularity === "second"
-      ? ["hours", "minutes", "seconds"]
-      : ["hours", "minutes"];
-
-  const bump = (unit: StepperUnit, delta: number) =>
-    timePickerBump(unit, delta, parts, steps, isAllowed, setDrafts, emit);
-
-  const commit = (unit: StepperUnit, raw: string) =>
-    timePickerCommit(
-      unit,
-      raw,
-      setDrafts,
-      Number,
-      parts,
-      steps,
-      isAllowed,
-      emit,
-    );
-
-  const draftValue = (unit: StepperUnit) =>
-    drafts[unit] ?? (parts ? pad2(parts[unit]) : "--");
-
-  // Column: label(20) + gap(6) + +(56) + gap(6) + value(56) + gap(6) + −(56).
-  // Colon and AM/PM offset 88px (label + gap + plus + gap) to sit beside the value cell.
-
-  return {
-    units,
-    reactId,
-    disabled,
-    bump,
-    draftValue,
-    drafts,
-    setDrafts,
-    commit,
-    hourCycle,
-    parts,
-    emit,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function StepperFieldsView({
-  units,
-  reactId,
-  disabled,
-  bump,
-  draftValue,
-  drafts,
-  setDrafts,
-  commit,
-  hourCycle,
-  parts,
-  emit,
-}: ReturnType<typeof useStepperFieldsModel>) {
-  return (
-    <div
-      data-slot="time-picker-stepper"
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
-      role="group"
-      aria-label="Time fields"
-      className="flex items-start justify-center gap-3 p-3"
-    >
-      {/* Square 56px cells (+ / value / −) stack per unit; colon centers to the middle cell. */}
-      {units.map((unit, i) => (
-        <React.Fragment key={unit}>
-          {i > 0 && (
-            <span
-              aria-hidden
-              className="flex h-14 items-center text-xl font-semibold text-muted-foreground select-none"
-              style={{ marginTop: "88px" }}
-            >
-              :
-            </span>
-          )}
-          {/* kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept */}
-          <div className="flex flex-col items-center gap-1.5">
-            {/* kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception */}
-            <label
-              htmlFor={`${reactId}-${unit}`}
-              className="flex h-5 items-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
-            >
-              {fieldLabels[unit]}
-            </label>
-            <button
-              type="button"
-              aria-label={`Increase ${fieldLabels[unit].toLowerCase()}`}
-              disabled={disabled}
-              onClick={() => bump(unit, 1)}
-              className={cn(
-                "flex size-14 items-center justify-center rounded-xl border border-border bg-muted/40",
-                "transition-colors hover:bg-muted active:scale-95",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                "disabled:pointer-events-none disabled:opacity-50",
-              )}
-            >
-              <IconPlus aria-hidden className="size-4" />
-            </button>
-            <input
-              id={`${reactId}-${unit}`}
-              type="text"
-              inputMode="numeric"
-              maxLength={2}
-              autoComplete="off"
-              disabled={disabled}
-              value={draftValue(unit)}
-              aria-invalid={
-                drafts[unit] !== undefined &&
-                !/^\d{1,2}$/.test(drafts[unit] ?? "")
-                  ? true
-                  : undefined
-              }
-              onChange={(e) =>
-                setDrafts((d) => ({ ...d, [unit]: e.target.value }))
-              }
-              onBlur={(e) => commit(unit, e.target.value)}
-              onKeyDown={(e) => timePickerCallback(e, commit, unit, bump)}
-              className={cn(
-                "size-14 rounded-xl border border-border bg-background text-center text-xl font-semibold tabular-nums",
-                "focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
-                "disabled:pointer-events-none disabled:opacity-50",
-              )}
-            />
-            <button
-              type="button"
-              aria-label={`Decrease ${fieldLabels[unit].toLowerCase()}`}
-              disabled={disabled}
-              onClick={() => bump(unit, -1)}
-              className={cn(
-                "flex size-14 items-center justify-center rounded-xl border border-border bg-muted/40",
-                "transition-colors hover:bg-muted active:scale-95",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                "disabled:pointer-events-none disabled:opacity-50",
-              )}
-            >
-              <IconMinus aria-hidden className="size-4" />
-            </button>
-          </div>
-        </React.Fragment>
-      ))}
-      {/* Meridiem pair at the far right, vertically centered on the value row. */}
-      {hourCycle === 12 && (
-        <TimePickerContentView parts={parts} disabled={disabled} emit={emit} />
-      )}
-    </div>
-  );
-}
-
-function timePickerHourValue(h: number, hourCycle: 12 | 24) {
-  const resolveHourValue1 = () => timePickerResolveHourValue1(hourCycle, h);
-
-  return resolveHourValue1();
-}
-
-function timePickerResolveH2(hourCycle: 12 | 24, i: number) {
-  if (hourCycle === 12) {
-    if (i === 0) {
-      return 0 as const;
-    }
-
-    return i;
-  }
-
-  return i;
-}
-
-function timePickerMap(
-  m: number,
-  current: TimeParts,
-  isAllowed: (p: TimeParts) => boolean,
-  disabled: boolean | undefined,
-  emit: (patch: Partial<TimeParts>) => void,
-) {
-  const candidate = { ...current, minutes: m };
-  const allowed = isAllowed(candidate);
-  const active = m === current.minutes;
-
-  return (
-    <button
-      key={m}
-      type="button"
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
-      role="option"
-      aria-selected={active}
-      disabled={disabled || !allowed}
-      onClick={() => emit({ minutes: m })}
-      className={cn(
-        "h-10 rounded-md border border-transparent text-xs font-medium tabular-nums transition-colors",
-        "hover:border-border hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "disabled:pointer-events-none disabled:opacity-40",
-        { "border-primary/40 bg-primary/10 text-primary": active },
-      )}
-    >
-      {pad2(m)}
-    </button>
-  );
-}
-
-function timePickerUseMemo(
-  disabledTimes: string[] | undefined,
-  granularity: TimeGranularity,
-) {
-  const set = new Set<number>();
-
-  for (const text of disabledTimes ?? []) {
-    const parsed = parseTimeText(text);
-
-    if (parsed) set.add(timeTotal(parsed, granularity));
-  }
-
-  return set;
-}
-
-function timePickerUseCallback(
-  candidate: TimeParts,
-  granularity: TimeGranularity,
-  disabledSet: Set<number>,
-  minTotal: number | null,
-  maxTotal: number | null,
-) {
-  const total = timeTotal(candidate, granularity);
-
-  if (disabledSet.has(total)) return false;
-
-  if (minTotal !== null && total < minTotal) return false;
-
-  if (maxTotal !== null && total > maxTotal) return false;
-
-  return true;
-}
-
-function timePickerEmit(
-  patch: Partial<TimeParts>,
-  disabled: boolean | undefined,
-  value: Date | undefined,
-  now: Date,
-  parts: TimeParts,
-  onChange: ((value: Date | undefined) => void) | undefined,
-) {
-  if (disabled) return;
-
-  const next = set(value && isValid(value) ? value : now, {
-    hours: patch.hours ?? parts.hours,
-    minutes: patch.minutes ?? parts.minutes,
-    seconds: patch.seconds ?? parts.seconds,
-    milliseconds: 0,
-  });
-
-  onChange?.(next);
-}
-
-function timePickerMap2(
-  period: "AM" | "PM",
-  parts: TimeParts | null,
-  disabled: boolean | undefined,
-  emit: (patch: Partial<TimeParts>) => void,
-) {
-  const isAm = (parts?.hours ?? 0) < 12;
-  const active = period === "AM" ? isAm : !isAm;
-
-  return (
-    <button
-      key={period}
-      type="button"
-      aria-pressed={active}
-      disabled={disabled}
-      onClick={() =>
-        emit({
-          hours: ((parts?.hours ?? 0) % 12) + (period === "AM" ? 0 : 12),
-        })
-      }
-      className={cn(
-        "size-11 rounded-xl border border-border text-xs font-semibold transition-colors",
-        "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "disabled:pointer-events-none disabled:opacity-50",
-        { "border-primary/40 bg-primary/10 text-primary": active },
-      )}
-    >
-      {period}
-    </button>
-  );
-}
-
-function timePickerMap3(
-  p: string,
-  chipAllowed: (text: string) => boolean,
-  chipActive: (text: string) => boolean,
-  disabled: boolean | undefined,
-  emit: (patch: Partial<TimeParts>) => void,
-) {
-  const allowed = chipAllowed(p);
-  const active = chipActive(p);
-
-  return (
-    <button
-      key={p}
-      type="button"
-      aria-pressed={active}
-      disabled={disabled || !allowed}
-      onClick={() => {
-        const parsed = parseTimeText(p);
-
-        if (parsed) emit(parsed);
-      }}
-      className={cn(
-        "rounded-full border border-border px-3 py-1 text-xs font-medium tabular-nums transition-colors",
-        "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        "disabled:pointer-events-none disabled:opacity-40",
-        { "border-primary/40 bg-primary/10 text-primary": active },
-      )}
-    >
-      {p}
-    </button>
-  );
-}
-
-function timePickerBump(
-  unit: "seconds" | "hours" | "minutes",
-  delta: number,
-  parts: TimeParts | null,
-  steps: Record<"seconds" | "hours" | "minutes", number>,
-  isAllowed: (p: TimeParts) => boolean,
-  setDrafts: React.Dispatch<
-    React.SetStateAction<
-      Partial<Record<"seconds" | "hours" | "minutes", string>>
-    >
-  >,
-  emit: (patch: Partial<TimeParts>) => void,
-) {
-  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
-  const max = unitMax[unit];
-  const step = steps[unit];
-  let n = current[unit];
-
-  // Walk by step within [min,max], skipping disallowed times.
-  for (let i = 0; i < Math.ceil((24 * 60) / step) + 2; i++) {
-    n += delta * step;
-
-    if (unit === "hours") {
-      // Hours wrap through the day; the candidate keeps other parts.
-      if (n < 0) n = 24 - step;
-
-      if (n > max) n = 0;
-    } else if (n < 0 || n > max) {
-      n = Math.min(Math.max(n, 0), max);
-      break;
-    }
-
-    const candidate = { ...current, [unit]: n };
-
-    if (isAllowed(candidate)) break;
-  }
-
-  setDrafts({});
-  emit({ [unit]: n });
-}
-
-function timePickerCommit(
-  unit: "seconds" | "hours" | "minutes",
-  raw: string,
-  setDrafts: React.Dispatch<
-    React.SetStateAction<
-      Partial<Record<"seconds" | "hours" | "minutes", string>>
-    >
-  >,
-  Number: NumberConstructor,
-  parts: TimeParts | null,
-  steps: Record<"seconds" | "hours" | "minutes", number>,
-  isAllowed: (p: TimeParts) => boolean,
-  emit: (patch: Partial<TimeParts>) => void,
-) {
-  const text = raw.trim();
-  setDrafts((d) => ({ ...d, [unit]: undefined }));
-
-  if (!/^\d{1,2}$/.test(text)) return;
-  const n = Number(text);
-  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
-
-  if (n > unitMax[unit] || n % steps[unit] !== 0) return;
-
-  if (!isAllowed({ ...current, [unit]: n })) return;
-  emit({ [unit]: n });
-}
-
-function timePickerCallback(
-  e: React.KeyboardEvent<HTMLInputElement>,
-  commit: (unit: StepperUnit, raw: string) => void,
-  unit: "seconds" | "hours" | "minutes",
-  bump: (unit: StepperUnit, delta: number) => void,
-) {
-  if (e.key === "Enter") {
-    e.preventDefault();
-    commit(unit, e.currentTarget.value);
-    e.currentTarget.blur();
-  } else if (e.key === "ArrowUp") {
-    e.preventDefault();
-    bump(unit, 1);
-  } else if (e.key === "ArrowDown") {
-    e.preventDefault();
-    bump(unit, -1);
-  }
-}
-
-function timePickerResolveHourValue1(hourCycle: 12 | 24, h: number) {
-  if (hourCycle === 12) {
-    if (h === 0) {
-      return 12 as const;
-    }
-
-    if (h % 12 === 0) {
-      return 12 as const;
-    }
-
-    return h % 12;
-  }
-
-  return h;
+function formatHourForCycle(h: number, hourCycle: 12 | 24) {
+  return hourCycle === 12 ? h % 12 || 12 : h;
 }
 
 function useTimeConstraints({
@@ -920,176 +160,572 @@ function useTimeConstraints({
     [maxTime],
   );
 
-  const disabledSet = React.useMemo(
-    () => timePickerUseMemo(disabledTimes, granularity),
-    [disabledTimes, granularity],
-  );
+  const disabledSet = React.useMemo(() => {
+    const set = new Set<number>();
+
+    for (const text of disabledTimes ?? []) {
+      const parsed = parseTimeText(text);
+
+      if (parsed) set.add(timeTotal(parsed, granularity));
+    }
+
+    return set;
+  }, [disabledTimes, granularity]);
 
   const minTotal = minParts ? timeTotal(minParts, granularity) : null;
   const maxTotal = maxParts ? timeTotal(maxParts, granularity) : null;
   const partsKey = `${parts.hours}:${parts.minutes}:${parts.seconds}`;
 
   const isAllowed = React.useCallback(
-    (candidate: TimeParts) =>
-      timePickerUseCallback(
-        candidate,
-        granularity,
-        disabledSet,
-        minTotal,
-        maxTotal,
-      ),
+    (candidate: TimeParts) => {
+      const total = timeTotal(candidate, granularity);
+
+      if (disabledSet.has(total)) return false;
+
+      if (minTotal !== null && total < minTotal) return false;
+
+      if (maxTotal !== null && total > maxTotal) return false;
+
+      return true;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps -- inputs pruned via partsKey/disabledSet/minTotal/maxTotal
     [partsKey, granularity, disabledSet, minTotal, maxTotal],
   );
 
-  return { isAllowed } satisfies { isAllowed: typeof isAllowed };
+  return isAllowed;
 }
 
-function getTimePickerDefaults(props: TimePickerProps) {
-  const {
-    granularity = "minute",
-    variant = "stepper",
-    hourStep = 1,
-    minuteStep = 1,
-    secondStep = 1,
-    hourCycle = 24,
-    placeholder = "Select time",
-    popover = true,
-  } = props;
+/*                                   Panel                                    */
 
-  return {
-    granularity,
-    variant,
-    hourStep,
-    minuteStep,
-    secondStep,
-    hourCycle,
-    placeholder,
-    popover,
-  } satisfies {
-    granularity: typeof granularity;
-    variant: typeof variant;
-    hourStep: typeof hourStep;
-    minuteStep: typeof minuteStep;
-    secondStep: typeof secondStep;
-    hourCycle: typeof hourCycle;
-    placeholder: typeof placeholder;
-    popover: typeof popover;
-  };
-}
+const fieldLabels = {
+  hours: "Hour",
+  minutes: "Minute",
+  seconds: "Second",
+} as const;
 
-type TimePickerPopoverViewProps = {
-  className: string | undefined;
-  triggerVariant: "default" | "outline" | "ghost" | null | undefined;
-  size: "default" | "sm" | "lg" | null | undefined;
-  anchorRef: React.RefObject<HTMLDivElement | null>;
-  disabled: boolean | undefined;
-  invalid: boolean | undefined;
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  baseId: string;
-  popoverId: string;
-  isOpen: boolean;
-  onOpenChange: (open: boolean) => void;
-  ariaLabel: string | undefined;
-  hasValue: boolean;
-  label: string;
-  required: boolean | undefined;
-  resolvedSize: "default" | "sm" | "lg";
-  onChange: ((value: Date | undefined) => void) | undefined;
-  panel: React.JSX.Element;
+type StepperUnit = keyof typeof fieldLabels;
+
+const unitMax: Record<StepperUnit, number> = {
+  hours: 23,
+  minutes: 59,
+  seconds: 59,
 };
 
-// oxlint-disable-next-line eslint/max-lines-per-function -- The pure popover renderer keeps its trigger, clear button, and labelled dialog contract together.
-function TimePickerPopoverView({
-  className,
-  triggerVariant,
-  size,
-  anchorRef,
-  disabled,
-  invalid,
-  triggerRef,
-  baseId,
-  popoverId,
-  isOpen,
-  onOpenChange,
-  ariaLabel,
-  hasValue,
-  label,
-  required,
-  resolvedSize,
-  onChange,
-  panel,
-}: TimePickerPopoverViewProps) {
-  return (
-    <div data-slot="time-picker" className={cn("relative w-full", className)}>
-      <Popover open={isOpen} onOpenChange={onOpenChange}>
-        <div
-          ref={anchorRef}
-          className={timePickerTriggerVariants({
-            variant: triggerVariant,
-            size,
-          })}
-          data-disabled={disabled || undefined}
-          data-invalid={invalid || undefined}
-        >
-          <PopoverTrigger
-            ref={triggerRef}
-            id={baseId}
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This button opens the custom time-selection popup; a native input would change the public interaction.
-            role="combobox"
-            aria-haspopup="dialog"
-            aria-expanded={isOpen}
-            aria-controls={popoverId}
-            aria-label={`${ariaLabel ?? "Time"}: ${hasValue ? label : "not selected"}`}
-            aria-required={required || undefined}
-            aria-invalid={invalid || undefined}
-            disabled={disabled}
-            className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
-          >
-            <IconClock
-              aria-hidden
-              className={cn(
-                iconSize[resolvedSize],
-                "shrink-0 text-muted-foreground",
-              )}
-            />
-            <span
-              className={cn("truncate", { "text-muted-foreground": !hasValue })}
-            >
-              {label}
-            </span>
-          </PopoverTrigger>
-          {hasValue && !disabled && (
-            <button
-              type="button"
-              onClick={() => {
-                onChange?.(undefined);
-                triggerRef.current?.focus();
-              }}
-              aria-label="Clear time"
-              className="rounded p-0.5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
-            >
-              <IconX aria-hidden className={iconSize[resolvedSize]} />
-            </button>
-          )}
-        </div>
+const stepperButtonClass = cn(
+  "flex size-14 items-center justify-center rounded-xl border border-border bg-muted/40",
+  "transition-colors hover:bg-muted active:scale-95",
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+  "disabled:pointer-events-none disabled:opacity-50",
+);
 
-        <PopoverContent
-          id={popoverId}
-          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Base UI Popover.Popup owns visibility and focus; ARIA dialog provides the time-picker popup semantics.
-          role="dialog"
-          aria-label="Choose time"
-          size="auto"
-          side="bottom"
-          align="start"
-          sideOffset={8}
-          collisionPadding={8}
-          positionerProps={{ anchor: anchorRef }}
-          className="max-h-[calc(100dvh-1rem)] overflow-auto rounded-xl p-0 shadow-xl"
-        >
-          {panel}
-        </PopoverContent>
-      </Popover>
+function gridOptionClass(active: boolean) {
+  return cn(
+    "h-10 rounded-md border border-transparent text-xs font-medium tabular-nums transition-colors",
+    "hover:border-border hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    "disabled:pointer-events-none disabled:opacity-40",
+    { "border-primary/40 bg-primary/10 text-primary": active },
+  );
+}
+
+interface PanelProps {
+  value: Date | undefined;
+  emit: (patch: Partial<TimeParts>) => void;
+  granularity: TimeGranularity;
+  variant: TimePickerVariant;
+  hourStep?: number;
+  minuteStep?: number;
+  secondStep?: number;
+  hourCycle?: 12 | 24;
+  presets?: string[];
+  isAllowed: (p: TimeParts) => boolean;
+  disabled?: boolean;
+}
+
+function bumpStepperValue(
+  unit: StepperUnit,
+  delta: number,
+  parts: TimeParts | null,
+  steps: Record<StepperUnit, number>,
+  isAllowed: (p: TimeParts) => boolean,
+) {
+  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
+  const max = unitMax[unit];
+  const step = steps[unit];
+  let n = current[unit];
+
+  // Walk by step within [min,max], skipping disallowed times.
+  for (let i = 0; i < Math.ceil((24 * 60) / step) + 2; i++) {
+    n += delta * step;
+
+    if (unit === "hours") {
+      // Hours wrap through the day; the candidate keeps other parts.
+      if (n < 0) n = 24 - step;
+
+      if (n > max) n = 0;
+    } else if (n < 0 || n > max) {
+      n = Math.min(Math.max(n, 0), max);
+      break;
+    }
+
+    if (isAllowed({ ...current, [unit]: n })) break;
+  }
+
+  return n;
+}
+
+function commitStepperValue(
+  unit: StepperUnit,
+  raw: string,
+  parts: TimeParts | null,
+  steps: Record<StepperUnit, number>,
+  isAllowed: (p: TimeParts) => boolean,
+): number | null {
+  const text = raw.trim();
+
+  if (!/^\d{1,2}$/.test(text)) return null;
+  const n = Number(text);
+  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
+
+  if (n > unitMax[unit] || n % steps[unit] !== 0) return null;
+
+  if (!isAllowed({ ...current, [unit]: n })) return null;
+
+  return n;
+}
+
+function handleStepperKeyDown(
+  e: React.KeyboardEvent<HTMLInputElement>,
+  unit: StepperUnit,
+  commit: (unit: StepperUnit, raw: string) => void,
+  bump: (unit: StepperUnit, delta: number) => void,
+) {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    commit(unit, e.currentTarget.value);
+    e.currentTarget.blur();
+  } else if (e.key === "ArrowUp") {
+    e.preventDefault();
+    bump(unit, 1);
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    bump(unit, -1);
+  }
+}
+
+function MeridiemToggle({
+  parts,
+  disabled,
+  emit,
+}: {
+  parts: TimeParts | null;
+  disabled: boolean | undefined;
+  emit: (patch: Partial<TimeParts>) => void;
+}) {
+  const isAm = (parts?.hours ?? 0) < 12;
+
+  return (
+    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
+    <div
+      className="flex flex-col items-center gap-1.5"
+      style={{
+        // Offset past label(20) + gaps(6+6) + plus(56), then pull up by
+        // (pairHeight − valueCell) / 2 = (94 − 56) / 2 = 19px to center.
+        marginTop: "calc(88px - 19px)",
+      }}
+    >
+      {(["AM", "PM"] as const).map((period) => {
+        const active = period === "AM" ? isAm : !isAm;
+
+        return (
+          <button
+            key={period}
+            type="button"
+            aria-pressed={active}
+            disabled={disabled}
+            onClick={() =>
+              emit({
+                hours: ((parts?.hours ?? 0) % 12) + (period === "AM" ? 0 : 12),
+              })
+            }
+            className={cn(
+              "size-11 rounded-xl border border-border text-xs font-semibold transition-colors",
+              "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "disabled:pointer-events-none disabled:opacity-50",
+              { "border-primary/40 bg-primary/10 text-primary": active },
+            )}
+          >
+            {period}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function StepperUnitColumn({
+  unit,
+  inputId,
+  value,
+  draft,
+  disabled,
+  onBump,
+  onDraftChange,
+  onCommit,
+}: {
+  unit: StepperUnit;
+  inputId: string;
+  value: string;
+  draft: string | undefined;
+  disabled: boolean | undefined;
+  onBump: (unit: StepperUnit, delta: number) => void;
+  onDraftChange: (unit: StepperUnit, raw: string) => void;
+  onCommit: (unit: StepperUnit, raw: string) => void;
+}) {
+  const label = fieldLabels[unit];
+
+  return (
+    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
+    <div className="flex flex-col items-center gap-1.5">
+      {/* kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception */}
+      <label
+        htmlFor={inputId}
+        className="flex h-5 items-center text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+      >
+        {label}
+      </label>
+      <button
+        type="button"
+        aria-label={`Increase ${label.toLowerCase()}`}
+        disabled={disabled}
+        onClick={() => onBump(unit, 1)}
+        className={stepperButtonClass}
+      >
+        <IconPlus aria-hidden className="size-4" />
+      </button>
+      <input
+        id={inputId}
+        type="text"
+        inputMode="numeric"
+        maxLength={2}
+        autoComplete="off"
+        disabled={disabled}
+        value={value}
+        aria-invalid={
+          draft !== undefined && !/^\d{1,2}$/.test(draft) ? true : undefined
+        }
+        onChange={(e) => onDraftChange(unit, e.target.value)}
+        onBlur={(e) => onCommit(unit, e.target.value)}
+        onKeyDown={(e) => handleStepperKeyDown(e, unit, onCommit, onBump)}
+        className={cn(
+          "size-14 rounded-xl border border-border bg-background text-center text-xl font-semibold tabular-nums",
+          "focus-visible:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40",
+          "disabled:pointer-events-none disabled:opacity-50",
+        )}
+      />
+      <button
+        type="button"
+        aria-label={`Decrease ${label.toLowerCase()}`}
+        disabled={disabled}
+        onClick={() => onBump(unit, -1)}
+        className={stepperButtonClass}
+      >
+        <IconMinus aria-hidden className="size-4" />
+      </button>
+    </div>
+  );
+}
+
+/** Typeable hour/minute(/second) fields with large +/- steppers. */
+function StepperFields({
+  value,
+  emit,
+  granularity,
+  hourStep = 1,
+  minuteStep = 1,
+  secondStep = 1,
+  hourCycle = 24,
+  isAllowed,
+  disabled,
+}: PanelProps) {
+  const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const parts = value && isValid(value) ? timeParts(value) : null;
+
+  // While typing, show raw digits so "5" doesn't snap to "05" mid-entry.
+  const [drafts, setDrafts] = React.useState<
+    Partial<Record<StepperUnit, string>>
+  >({});
+
+  const steps: Record<StepperUnit, number> = {
+    hours: hourStep,
+    minutes: minuteStep,
+    seconds: granularity === "second" ? secondStep : 1,
+  };
+
+  const units: StepperUnit[] =
+    granularity === "second"
+      ? ["hours", "minutes", "seconds"]
+      : ["hours", "minutes"];
+
+  const bump = (unit: StepperUnit, delta: number) => {
+    const n = bumpStepperValue(unit, delta, parts, steps, isAllowed);
+    setDrafts({});
+    emit({ [unit]: n });
+  };
+
+  const commit = (unit: StepperUnit, raw: string) => {
+    setDrafts((d) => ({ ...d, [unit]: undefined }));
+    const n = commitStepperValue(unit, raw, parts, steps, isAllowed);
+
+    if (n !== null) emit({ [unit]: n });
+  };
+
+  // Column: label(20) + gap(6) + +(56) + gap(6) + value(56) + gap(6) + −(56).
+  // Colon and AM/PM offset 88px (label + gap + plus + gap) to sit beside the value cell.
+
+  return (
+    <div
+      data-slot="time-picker-stepper"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
+      role="group"
+      aria-label="Time fields"
+      className="flex items-start justify-center gap-3 p-3"
+    >
+      {/* Square 56px cells (+ / value / −) stack per unit; colon centers to the middle cell. */}
+      {units.map((unit, i) => (
+        <React.Fragment key={unit}>
+          {i > 0 && (
+            <span
+              aria-hidden
+              className="flex h-14 items-center text-xl font-semibold text-muted-foreground select-none"
+              style={{ marginTop: "88px" }}
+            >
+              :
+            </span>
+          )}
+          <StepperUnitColumn
+            unit={unit}
+            inputId={`${reactId}-${unit}`}
+            value={drafts[unit] ?? (parts ? pad2(parts[unit]) : "--")}
+            draft={drafts[unit]}
+            disabled={disabled}
+            onBump={bump}
+            onDraftChange={(u, raw) => setDrafts((d) => ({ ...d, [u]: raw }))}
+            onCommit={commit}
+          />
+        </React.Fragment>
+      ))}
+      {/* Meridiem pair at the far right, vertically centered on the value row. */}
+      {hourCycle === 12 && (
+        <MeridiemToggle parts={parts} disabled={disabled} emit={emit} />
+      )}
+    </div>
+  );
+}
+
+function GridLabel({ children }: { children: string }) {
+  return (
+    // kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception
+    <p
+      data-slot="time-picker-grid-label"
+      aria-hidden
+      className="mb-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground"
+    >
+      {children}
+    </p>
+  );
+}
+
+function PresetChips({
+  presets,
+  current,
+  isAllowed,
+  disabled,
+  emit,
+}: {
+  presets: string[];
+  current: TimeParts;
+  isAllowed: (p: TimeParts) => boolean;
+  disabled: boolean | undefined;
+  emit: (patch: Partial<TimeParts>) => void;
+}) {
+  return (
+    // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
+    <div className="flex flex-wrap gap-1.5">
+      {presets.map((p) => {
+        const parsed = parseTimeText(p);
+        const allowed = !!parsed && isAllowed(parsed);
+
+        const active =
+          !!parsed &&
+          parsed.hours === current.hours &&
+          parsed.minutes === current.minutes;
+
+        return (
+          <button
+            key={p}
+            type="button"
+            aria-pressed={active}
+            disabled={disabled || !allowed}
+            onClick={() => {
+              if (parsed) emit(parsed);
+            }}
+            className={cn(
+              "rounded-full border border-border px-3 py-1 text-xs font-medium tabular-nums transition-colors",
+              "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              "disabled:pointer-events-none disabled:opacity-40",
+              { "border-primary/40 bg-primary/10 text-primary": active },
+            )}
+          >
+            {p}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function HourGrid({
+  hourCount,
+  hourCycle = 24,
+  current,
+  isAllowed,
+  disabled,
+  emit,
+}: Pick<PanelProps, "hourCycle" | "isAllowed" | "disabled" | "emit"> & {
+  hourCount: number;
+  current: TimeParts;
+}) {
+  return (
+    <div
+      className="grid grid-cols-6 gap-1"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Custom scrollable options use roving focus; a native select would change this widget interaction.
+      role="listbox"
+      aria-label="Hour"
+    >
+      {Array.from({ length: hourCount }, (_, h) => {
+        const allowed = isAllowed({ ...current, hours: h });
+        const active = h === current.hours;
+
+        return (
+          <button
+            key={h}
+            type="button"
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
+            role="option"
+            aria-selected={active}
+            disabled={disabled || !allowed}
+            onClick={() => emit({ hours: h })}
+            className={gridOptionClass(active)}
+          >
+            {pad2(formatHourForCycle(h, hourCycle))}
+            {hourCycle === 12 && (
+              <span className="sr-only">{h < 12 ? " AM" : " PM"}</span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+function MinuteGrid({
+  minuteStep = 1,
+  current,
+  isAllowed,
+  disabled,
+  emit,
+}: Pick<PanelProps, "minuteStep" | "isAllowed" | "disabled" | "emit"> & {
+  current: TimeParts;
+}) {
+  const minutes = Array.from(
+    { length: Math.ceil(60 / minuteStep) },
+    (_, i) => i * minuteStep,
+  );
+
+  return (
+    <div
+      className="grid grid-cols-6 gap-1"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Custom scrollable options use roving focus; a native select would change this widget interaction.
+      role="listbox"
+      aria-label="Minute"
+    >
+      {minutes.map((m) => {
+        const allowed = isAllowed({ ...current, minutes: m });
+        const active = m === current.minutes;
+
+        return (
+          <button
+            key={m}
+            type="button"
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
+            role="option"
+            aria-selected={active}
+            disabled={disabled || !allowed}
+            onClick={() => emit({ minutes: m })}
+            className={gridOptionClass(active)}
+          >
+            {pad2(m)}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** Quick-pick chips + tappable hour/minute cell grids. No typing needed. */
+function PresetGrid({
+  value,
+  emit,
+  minuteStep = 1,
+  hourCycle = 24,
+  presets = DEFAULT_PRESETS,
+  isAllowed,
+  disabled,
+}: PanelProps) {
+  const parts = value && isValid(value) ? timeParts(value) : null;
+  const current = parts ?? { hours: -1, minutes: -1, seconds: 0 };
+  const hourCount = hourCycle === 12 ? 12 : 24;
+
+  return (
+    <div
+      data-slot="time-picker-grid"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
+      role="group"
+      aria-label="Quick times"
+      className="flex flex-col gap-3 p-3"
+    >
+      {presets.length > 0 && (
+        <PresetChips
+          presets={presets}
+          current={current}
+          isAllowed={isAllowed}
+          disabled={disabled}
+          emit={emit}
+        />
+      )}
+
+      <div>
+        <GridLabel>Hour</GridLabel>
+        <HourGrid
+          hourCount={hourCount}
+          hourCycle={hourCycle}
+          current={current}
+          isAllowed={isAllowed}
+          disabled={disabled}
+          emit={emit}
+        />
+      </div>
+
+      <div>
+        <GridLabel>Minute</GridLabel>
+        <MinuteGrid
+          minuteStep={minuteStep}
+          current={current}
+          isAllowed={isAllowed}
+          disabled={disabled}
+          emit={emit}
+        />
+      </div>
     </div>
   );
 }
@@ -1115,21 +751,201 @@ function TimePickerPanel(panelProps: PanelProps) {
   );
 }
 
-function useTimePickerPanel({
-  value,
+/*                                  Component                                 */
+
+interface TimePickerTriggerProps {
+  anchorRef: React.RefObject<HTMLDivElement | null>;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  baseId: string;
+  popoverId: string;
+  isOpen: boolean;
+  triggerVariant: VariantProps<typeof timePickerTriggerVariants>["variant"];
+  size: VariantProps<typeof timePickerTriggerVariants>["size"];
+  disabled: boolean | undefined;
+  invalid: boolean | undefined;
+  ariaLabel: string | undefined;
+  hasValue: boolean;
+  label: string;
+  required: boolean | undefined;
+  onChange: ((value: Date | undefined) => void) | undefined;
+}
+
+function TimePickerTrigger({
+  anchorRef,
+  triggerRef,
+  baseId,
+  popoverId,
+  isOpen,
+  triggerVariant,
+  size,
   disabled,
+  invalid,
+  ariaLabel,
+  hasValue,
+  label,
+  required,
+  onChange,
+}: TimePickerTriggerProps) {
+  const resolvedSize = size ?? "default";
+
+  return (
+    <div
+      ref={anchorRef}
+      className={timePickerTriggerVariants({ variant: triggerVariant, size })}
+      data-disabled={disabled || undefined}
+      data-invalid={invalid || undefined}
+    >
+      <PopoverTrigger
+        ref={triggerRef}
+        id={baseId}
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This button opens the custom time-selection popup; a native input would change the public interaction.
+        role="combobox"
+        aria-haspopup="dialog"
+        aria-expanded={isOpen}
+        aria-controls={popoverId}
+        aria-label={`${ariaLabel ?? "Time"}: ${hasValue ? label : "not selected"}`}
+        aria-required={required || undefined}
+        aria-invalid={invalid || undefined}
+        disabled={disabled}
+        className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
+      >
+        <IconClock
+          aria-hidden
+          className={cn(
+            iconSize[resolvedSize],
+            "shrink-0 text-muted-foreground",
+          )}
+        />
+        <span
+          className={cn("truncate", { "text-muted-foreground": !hasValue })}
+        >
+          {label}
+        </span>
+      </PopoverTrigger>
+      {hasValue && !disabled && (
+        <button
+          type="button"
+          onClick={() => {
+            onChange?.(undefined);
+            triggerRef.current?.focus();
+          }}
+          aria-label="Clear time"
+          className="rounded p-0.5 text-muted-foreground outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <IconX aria-hidden className={iconSize[resolvedSize]} />
+        </button>
+      )}
+    </div>
+  );
+}
+
+interface TimePickerPopoverProps {
+  id: string | undefined;
+  value: Date | undefined;
+  granularity: TimeGranularity;
+  displayFormat: string | undefined;
+  placeholder: string;
+  className: string | undefined;
+  triggerVariant: VariantProps<typeof timePickerTriggerVariants>["variant"];
+  size: VariantProps<typeof timePickerTriggerVariants>["size"];
+  disabled: boolean | undefined;
+  invalid: boolean | undefined;
+  ariaLabel: string | undefined;
+  hasValue: boolean;
+  required: boolean | undefined;
+  onChange: ((value: Date | undefined) => void) | undefined;
+  panel: React.JSX.Element;
+}
+
+function TimePickerPopover({
+  id,
+  value,
+  granularity,
+  displayFormat,
+  placeholder,
+  className,
+  triggerVariant,
+  size,
+  disabled,
+  invalid,
+  ariaLabel,
+  hasValue,
+  required,
+  onChange,
+  panel,
+}: TimePickerPopoverProps) {
+  const reactId = React.useId();
+  const baseId = id ?? `time-picker-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
+  const popoverId = `${baseId}-popover`;
+  const anchorRef = React.useRef<HTMLDivElement>(null);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+  const isOpen = uncontrolledOpen && !disabled;
+
+  const pattern =
+    displayFormat ?? (granularity === "second" ? "HH:mm:ss" : "HH:mm");
+
+  const label = value && hasValue ? format(value, pattern) : placeholder;
+
+  return (
+    <div data-slot="time-picker" className={cn("relative w-full", className)}>
+      <Popover
+        open={isOpen}
+        onOpenChange={(opened) => {
+          if (!disabled) setUncontrolledOpen(opened);
+        }}
+      >
+        <TimePickerTrigger
+          anchorRef={anchorRef}
+          triggerRef={triggerRef}
+          baseId={baseId}
+          popoverId={popoverId}
+          isOpen={isOpen}
+          triggerVariant={triggerVariant}
+          size={size}
+          disabled={disabled}
+          invalid={invalid}
+          ariaLabel={ariaLabel}
+          hasValue={hasValue}
+          label={label}
+          required={required}
+          onChange={onChange}
+        />
+
+        <PopoverContent
+          id={popoverId}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Base UI Popover.Popup owns visibility and focus; ARIA dialog provides the time-picker popup semantics.
+          role="dialog"
+          aria-label="Choose time"
+          size="auto"
+          side="bottom"
+          align="start"
+          sideOffset={8}
+          collisionPadding={8}
+          positionerProps={{ anchor: anchorRef }}
+          className="max-h-[calc(100dvh-1rem)] overflow-auto rounded-xl p-0 shadow-xl"
+        >
+          {panel}
+        </PopoverContent>
+      </Popover>
+    </div>
+  );
+}
+
+function useTimePickerState({
+  value,
+  onChange,
+  granularity,
   minTime,
   maxTime,
+  disabled,
   disabledTimes,
-  granularity,
-  onChange,
-  variant,
-  hourStep,
-  minuteStep,
-  secondStep,
-  hourCycle,
-  presets,
-}: TimePickerProps & ReturnType<typeof getTimePickerDefaults>) {
+}: Pick<
+  TimePickerProps,
+  "value" | "onChange" | "minTime" | "maxTime" | "disabled" | "disabledTimes"
+> & {
+  granularity: TimeGranularity;
+}) {
   const [now] = React.useState(() => new Date());
   const hasValue = !!value && isValid(value);
 
@@ -1137,7 +953,7 @@ function useTimePickerPanel({
     ? timeParts(value)
     : { hours: 0, minutes: 0, seconds: 0 };
 
-  const { isAllowed } = useTimeConstraints({
+  const isAllowed = useTimeConstraints({
     minTime,
     maxTime,
     disabledTimes,
@@ -1145,79 +961,95 @@ function useTimePickerPanel({
     parts,
   });
 
-  const emit = (patch: Partial<TimeParts>) =>
-    timePickerEmit(patch, disabled, value, now, parts, onChange);
+  const emit = (patch: Partial<TimeParts>) => {
+    if (disabled) return;
 
-  const panelProps: PanelProps = {
-    value: hasValue ? value : undefined,
-    emit,
-    granularity,
-    variant,
-    hourStep,
-    minuteStep,
-    secondStep,
-    hourCycle,
-    presets: presets ?? DEFAULT_PRESETS,
-    isAllowed,
-    disabled,
+    const next = set(value && isValid(value) ? value : now, {
+      hours: patch.hours ?? parts.hours,
+      minutes: patch.minutes ?? parts.minutes,
+      seconds: patch.seconds ?? parts.seconds,
+      milliseconds: 0,
+    });
+
+    onChange?.(next);
   };
 
-  return { panelProps, hasValue };
+  return { hasValue, isAllowed, emit };
 }
 
-function TimePickerHourOptions({
-  hourCount,
-  hourCycle,
-  current,
-  isAllowed,
-  disabled,
-  emit,
-}: Pick<PanelProps, "hourCycle" | "isAllowed" | "disabled" | "emit"> & {
-  hourCount: number;
-  current: TimeParts;
-}) {
-  const hourValue = (h: number) => timePickerHourValue(h, hourCycle);
+function TimePicker({
+  granularity = "minute",
+  variant = "stepper",
+  popover = true,
+  ariaLabel,
+  className,
+  ...rest
+}: TimePickerProps) {
+  const { hasValue, isAllowed, emit } = useTimePickerState({
+    value: rest.value,
+    onChange: rest.onChange,
+    granularity,
+    minTime: rest.minTime,
+    maxTime: rest.maxTime,
+    disabled: rest.disabled,
+    disabledTimes: rest.disabledTimes,
+  });
+
+  const panel = (
+    <TimePickerPanel
+      value={hasValue ? rest.value : undefined}
+      emit={emit}
+      granularity={granularity}
+      variant={variant}
+      hourStep={rest.hourStep}
+      minuteStep={rest.minuteStep}
+      secondStep={rest.secondStep}
+      hourCycle={rest.hourCycle}
+      presets={rest.presets}
+      isAllowed={isAllowed}
+      disabled={rest.disabled}
+    />
+  );
+
+  if (!popover) {
+    return (
+      <div
+        data-slot="time-picker"
+        data-slot-panel="inline"
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
+        role="group"
+        aria-label={ariaLabel ?? "Time"}
+        className={cn(
+          "rounded-xl border border-border bg-popover text-popover-foreground",
+          className,
+        )}
+      >
+        {panel}
+      </div>
+    );
+  }
 
   return (
-    <>
-      {Array.from({ length: hourCount }, (_, i) => {
-        const resolveH2 = () => timePickerResolveH2(hourCycle, i);
-
-        const h = resolveH2();
-        const candidate = { ...current, hours: h };
-        const allowed = isAllowed(candidate);
-        const active = h === current.hours;
-
-        return (
-          <button
-            key={h}
-            type="button"
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
-            role="option"
-            aria-selected={active}
-            disabled={disabled || !allowed}
-            onClick={() => emit({ hours: h })}
-            className={cn(
-              "h-10 rounded-md border border-transparent text-xs font-medium tabular-nums transition-colors",
-              "hover:border-border hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "disabled:pointer-events-none disabled:opacity-40",
-              { "border-primary/40 bg-primary/10 text-primary": active },
-            )}
-          >
-            {pad2(hourValue(h))}
-            {hourCycle === 12 && (
-              <span className="sr-only">{h < 12 ? " AM" : " PM"}</span>
-            )}
-          </button>
-        );
-      })}
-    </>
+    <TimePickerPopover
+      id={rest.id}
+      value={rest.value}
+      granularity={granularity}
+      displayFormat={rest.displayFormat}
+      placeholder={rest.placeholder ?? "Select time"}
+      className={className}
+      triggerVariant={rest.triggerVariant}
+      size={rest.size}
+      disabled={rest.disabled}
+      invalid={rest.invalid}
+      ariaLabel={ariaLabel}
+      hasValue={hasValue}
+      required={rest.required}
+      onChange={rest.onChange}
+      panel={panel}
+    />
   );
 }
 
-function timeGridMinutes(minuteStep: number) {
-  return Array.from(
-    { length: Math.ceil(60 / minuteStep) },
-    (_, i) => i * minuteStep,
-  );
-}
+export { TimePicker, timePickerTriggerVariants };
+
+export type { TimePickerProps, TimeGranularity, TimePickerVariant };
