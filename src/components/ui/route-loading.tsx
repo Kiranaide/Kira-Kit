@@ -75,21 +75,13 @@ export interface RouteLoadingController {
   getElapsedMs: () => number;
 }
 
-const DEFAULT_DELAY_MS = 3000;
-const DEFAULT_MINIMUM_VISIBLE_MS = 250;
-const DEFAULT_PROGRESS_DELAY_MS = 120;
-const DEFAULT_PROGRESS_FINISH_MS = 320;
 const DEFAULT_LOADING_LABEL = "Loading page";
 const DEFAULT_SETTLING_LABEL = "Page ready";
 
-function normalizeDuration(
-  value: number | undefined,
-  fallback: number,
-): number {
-  if (value === undefined || !Number.isFinite(value)) return fallback;
-
-  return Math.max(0, value);
-}
+const normalizeDuration = (value: number | undefined, fallback: number) =>
+  value === undefined || !Number.isFinite(value)
+    ? fallback
+    : Math.max(0, value);
 
 interface RouteLoadingState {
   phase: RouteLoadingPhase;
@@ -150,21 +142,6 @@ function commit(
   }
 }
 
-function remainingVisibleMs(
-  revealedAt: number | null,
-  minimumVisibleMs: number,
-): number {
-  if (revealedAt === null) return 0;
-
-  return minimumVisibleMs - Math.max(0, performance.now() - revealedAt);
-}
-
-interface RouteLoadingControls {
-  start: () => RouteLoadingCycle;
-  finish: () => void;
-  cancel: () => void;
-}
-
 interface CycleTimings {
   delayMs: number;
   minimumVisibleMs: number;
@@ -197,13 +174,7 @@ function finishProgressHairline(
   token: number,
   finishMs: number,
 ): void {
-  if (state.progressPhase !== "loading") {
-    commit(state, "idle", state.announcement, "idle");
-
-    return;
-  }
-
-  if (finishMs === 0) {
+  if (state.progressPhase !== "loading" || finishMs === 0) {
     commit(state, "idle", state.announcement, "idle");
 
     return;
@@ -217,10 +188,7 @@ function finishProgressHairline(
   }, finishMs);
 }
 
-function createCycleControls(
-  state: RouteLoadingState,
-  timings: CycleTimings,
-): RouteLoadingControls {
+function createCycleControls(state: RouteLoadingState, timings: CycleTimings) {
   /** Epoch-guarded pair: a stale cycle can no longer end its successor. */
   const cycleHandle = (token: number): RouteLoadingCycle => ({
     finish: () => {
@@ -282,10 +250,11 @@ function createCycleControls(
       return;
     }
 
-    const remaining = remainingVisibleMs(
-      state.revealedAt,
-      timings.minimumVisibleMs,
-    );
+    const remaining =
+      state.revealedAt === null
+        ? 0
+        : timings.minimumVisibleMs -
+          Math.max(0, performance.now() - state.revealedAt);
 
     state.revealedAt = null;
 
@@ -320,19 +289,10 @@ function createRouteLoading(
   options?: RouteLoadingOptions,
 ): RouteLoadingController {
   const timings: CycleTimings = {
-    delayMs: normalizeDuration(options?.delayMs, DEFAULT_DELAY_MS),
-    minimumVisibleMs: normalizeDuration(
-      options?.minimumVisibleMs,
-      DEFAULT_MINIMUM_VISIBLE_MS,
-    ),
-    progressDelayMs: normalizeDuration(
-      options?.progressDelayMs,
-      DEFAULT_PROGRESS_DELAY_MS,
-    ),
-    progressFinishMs: normalizeDuration(
-      options?.progressFinishMs,
-      DEFAULT_PROGRESS_FINISH_MS,
-    ),
+    delayMs: normalizeDuration(options?.delayMs, 3000),
+    minimumVisibleMs: normalizeDuration(options?.minimumVisibleMs, 250),
+    progressDelayMs: normalizeDuration(options?.progressDelayMs, 120),
+    progressFinishMs: normalizeDuration(options?.progressFinishMs, 320),
   };
 
   const state: RouteLoadingState = {
@@ -350,37 +310,27 @@ function createRouteLoading(
 
   const { start, finish, cancel } = createCycleControls(state, timings);
 
-  const subscribe = (listener: () => void) => {
-    state.listeners.add(listener);
-
-    return () => {
-      state.listeners.delete(listener);
-    };
-  };
-
-  const getSnapshot = (): RouteLoadingPhase => state.phase;
-
-  const getProgressPhase = (): NavigationProgressPhase => state.progressPhase;
-
-  const getAnnouncement = (): RouteLoadingAnnouncement => state.announcement;
-
-  const getElapsedMs = (): number => {
-    // Idle is 0 even while a delay window is armed: the clock belongs to the
-    // surface, and no surface is on screen yet.
-    if (state.phase === "idle" || state.startedAt === null) return 0;
-
-    return Math.max(0, Math.round(performance.now() - state.startedAt));
-  };
-
   return {
     start,
     finish,
     cancel,
-    subscribe,
-    getSnapshot,
-    getProgressPhase,
-    getAnnouncement,
-    getElapsedMs,
+    subscribe: (listener) => {
+      state.listeners.add(listener);
+
+      return () => {
+        state.listeners.delete(listener);
+      };
+    },
+    getSnapshot: () => state.phase,
+    getProgressPhase: () => state.progressPhase,
+    getAnnouncement: () => state.announcement,
+    getElapsedMs: () => {
+      // Idle is 0 even while a delay window is armed: the clock belongs to the
+      // surface, and no surface is on screen yet.
+      if (state.phase === "idle" || state.startedAt === null) return 0;
+
+      return Math.max(0, Math.round(performance.now() - state.startedAt));
+    },
   };
 }
 
@@ -431,13 +381,8 @@ function bindNavigationLifecycle(
     ({ superseded, unhealthy }) => {
       if (superseded) return;
 
-      if (unhealthy) {
-        controller.cancel();
-
-        return;
-      }
-
-      controller.finish();
+      if (unhealthy) controller.cancel();
+      else controller.finish();
     },
   );
 
@@ -459,11 +404,12 @@ function shouldRunRouteViewTransition(
     reducedMotion?: boolean;
   },
 ): boolean {
-  if (controller.getSnapshot() !== "idle") return false;
-
-  if (!context.fromLocation || !context.pathChanged) return false;
-
-  return !context.reducedMotion;
+  return (
+    controller.getSnapshot() === "idle" &&
+    Boolean(context.fromLocation) &&
+    Boolean(context.pathChanged) &&
+    !context.reducedMotion
+  );
 }
 
 const routeLoadingStatusVariants = cva(
@@ -667,15 +613,6 @@ function StatusProgressTrack({
   );
 }
 
-/** Fallback for callers that only pass `phase`. */
-function phaseToAnnouncement(
-  phase: RouteLoadingPhase,
-): RouteLoadingAnnouncement {
-  if (phase === "idle") return null;
-
-  return phase === "settling" ? "ready" : "loading";
-}
-
 function resolveAnnouncement(
   phase: RouteLoadingPhase,
   announcement: RouteLoadingAnnouncement | undefined,
@@ -684,7 +621,11 @@ function resolveAnnouncement(
 ): string {
   // `getAnnouncement()` outlives the visual: a long load returns to `idle`
   // without a settling pass, and its completion still has to be spoken.
-  const state = announcement ?? phaseToAnnouncement(phase);
+  let state = announcement;
+
+  if (state == null && phase !== "idle") {
+    state = phase === "settling" ? "ready" : "loading";
+  }
 
   // The visual subtitle may be blanked by design; the live region still needs
   // something to say, or a screen-reader user hears nothing at all.
@@ -1084,9 +1025,10 @@ export interface RouteNavigationShellProps {
   progressClassName?: string;
 }
 
-function useLastFocusedWithin(
+function useRouteFocusRestore(
   contentRef: React.RefObject<HTMLElement | null>,
-): React.RefObject<HTMLElement | null> {
+  busy: boolean,
+): void {
   const lastFocusedRef = React.useRef<HTMLElement | null>(null);
 
   React.useEffect(() => {
@@ -1105,13 +1047,6 @@ function useLastFocusedWithin(
     return () => node.removeEventListener("focusin", record);
   }, [contentRef]);
 
-  return lastFocusedRef;
-}
-
-function useRestoreFocusWhenIdle(
-  busy: boolean,
-  lastFocusedRef: React.RefObject<HTMLElement | null>,
-): void {
   React.useEffect(() => {
     if (busy) return;
 
@@ -1125,28 +1060,11 @@ function useRestoreFocusWhenIdle(
     if (current !== null && current !== document.body) return;
 
     target.focus({ preventScroll: true });
-  }, [busy, lastFocusedRef]);
+  }, [busy]);
 }
 
-function getIdlePhase(): RouteLoadingPhase {
-  return "idle";
-}
-
-function getIdleProgress(): NavigationProgressPhase {
-  return "idle";
-}
-
-function getNullAnnouncement(): RouteLoadingAnnouncement {
-  return null;
-}
-
-function announcementCopy(
-  announcement: RouteLoadingAnnouncement,
-  loadingLabel: string,
-  settlingLabel: string,
-): string {
-  return resolveAnnouncement("idle", announcement, loadingLabel, settlingLabel);
-}
+const getIdle = (): "idle" => "idle";
+const getNull = (): null => null;
 
 function RouteNavigationOverlays({
   phase,
@@ -1212,26 +1130,25 @@ function RouteNavigationShell({
   const phase = React.useSyncExternalStore<RouteLoadingPhase>(
     controller.subscribe,
     controller.getSnapshot,
-    getIdlePhase,
+    getIdle,
   );
 
   const progressPhase = React.useSyncExternalStore<NavigationProgressPhase>(
     controller.subscribe,
     controller.getProgressPhase,
-    getIdleProgress,
+    getIdle,
   );
 
   const announcement = React.useSyncExternalStore<RouteLoadingAnnouncement>(
     controller.subscribe,
     controller.getAnnouncement,
-    getNullAnnouncement,
+    getNull,
   );
 
   const contentRef = React.useRef<HTMLDivElement>(null);
-  const lastFocusedRef = useLastFocusedWithin(contentRef);
   const busy = phase === "loading";
 
-  useRestoreFocusWhenIdle(busy, lastFocusedRef);
+  useRouteFocusRestore(contentRef, busy);
 
   return (
     <>
@@ -1250,7 +1167,7 @@ function RouteNavigationShell({
         />
       )}
       <output aria-live="polite" aria-atomic="true" className="sr-only">
-        {announcementCopy(announcement, loadingLabel, settlingLabel)}
+        {resolveAnnouncement("idle", announcement, loadingLabel, settlingLabel)}
       </output>
       <RouteNavigationOverlays
         phase={phase}
