@@ -258,11 +258,6 @@ type KiraSpacerProps<Tag extends SpacerElement = "div"> = (
   render?: useRender.RenderProp;
 } & SpacerNativeProps<Tag>;
 
-type FluidSpacerProps<Tag extends SpacerElement> = FluidSpacerOwnProps & {
-  as?: Tag;
-  render?: useRender.RenderProp;
-} & SpacerNativeProps<Tag>;
-
 function ReservedSpacer<Tag extends SpacerElement = "div">({
   as,
   render,
@@ -308,67 +303,45 @@ function ReservedSpacer<Tag extends SpacerElement = "div">({
 function KiraSpacer<Tag extends SpacerElement = "div">(
   props: KiraSpacerProps<Tag>,
 ) {
-  const buildReserve = () => {
-    if (props.mode !== "reserve") return null;
-    const { mode, ...reserveProps } = props;
-    void mode;
+  if (props.mode === "reserve") {
+    const { mode: _mode, ...reserveProps } = props;
 
     return <ReservedSpacer<Tag> {...reserveProps} />;
-  };
+  }
 
-  const buildFluid = (fluidProps: FluidSpacerProps<Tag>) => {
-    const {
-      mode,
-      min: inputMin,
-      max: inputMax,
-      preferred: inputPreferred,
-      safeArea: inputSafeArea,
-      style,
-      ...spacerProps
-    } = fluidProps;
+  const {
+    mode: _mode,
+    min = 4,
+    max = 24,
+    preferred = "5vw",
+    safeArea = "none",
+    style,
+    ...spacerProps
+  } = props;
 
-    const min = inputMin === undefined ? 4 : inputMin;
-    const max = inputMax === undefined ? 24 : inputMax;
-    const preferred = inputPreferred === undefined ? "5vw" : inputPreferred;
-    const safeArea = inputSafeArea === undefined ? "none" : inputSafeArea;
+  const upper = Math.max(min, max);
+  const length = `clamp(calc(var(--spacing, 0.25rem) * ${min}), ${preferred}, calc(var(--spacing, 0.25rem) * ${upper}))`;
 
-    void mode;
+  const reservedLength =
+    safeArea === "none"
+      ? length
+      : `calc(${length} + env(safe-area-inset-${safeArea}, 0px))`;
 
-    const upper = Math.max(min, max);
+  // SAFETY: fluid-only props and style are removed before forwarding the remaining native props.
+  const nativeSpacerProps = spacerProps as SpacerProps<Tag>;
 
-    const length =
-      "clamp(calc(var(--spacing, 0.25rem) * " +
-      min +
-      "), " +
-      preferred +
-      ", calc(var(--spacing, 0.25rem) * " +
-      upper +
-      "))";
-
-    const reservedLength =
-      safeArea === "none"
-        ? length
-        : "calc(" + length + " + env(safe-area-inset-" + safeArea + ", 0px))";
-
-    // SAFETY: fluid-only props were removed; this branch has no children or tab stop.
-    // SAFETY: fluid-only props and style are removed before forwarding the remaining native props.
-    const nativeSpacerProps = spacerProps as SpacerProps<Tag>;
-
-    return (
-      <Spacer<Tag>
-        {...nativeSpacerProps}
-        size={0}
-        data-slot="kira-spacer"
-        data-mode="fluid"
-        // SAFETY: the variable supplies the selected axis length; the edge is a closed union.
-        style={
-          { "--spacer-size": reservedLength, ...style } as React.CSSProperties
-        }
-      />
-    );
-  };
-
-  return props.mode === "reserve" ? buildReserve() : buildFluid(props);
+  return (
+    <Spacer<Tag>
+      {...nativeSpacerProps}
+      size={0}
+      data-slot="kira-spacer"
+      data-mode="fluid"
+      // SAFETY: the variable supplies the selected axis length; the edge is a closed union.
+      style={
+        { "--spacer-size": reservedLength, ...style } as React.CSSProperties
+      }
+    />
+  );
 }
 
 export { Spacer, KiraSpacer, spacerVariants, spacerReserveVariants };
