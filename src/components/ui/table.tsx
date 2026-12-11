@@ -14,6 +14,7 @@ import {
   isBigIntProp,
   isBooleanProp,
   isNumberProp,
+  isObjectProp,
   isStringProp,
   resolveComponentDefaults,
 } from "@/lib/component-utils";
@@ -112,6 +113,12 @@ interface TableProps
   containerStyle?: React.CSSProperties;
 }
 
+const STICKY_SCROLL_PADDING: Record<TableDensity, string> = {
+  comfortable: "scroll-pt-12",
+  compact: "scroll-pt-10",
+  dense: "scroll-pt-8",
+};
+
 function Table(input: TableProps) {
   const {
     className,
@@ -145,6 +152,7 @@ function Table(input: TableProps) {
       style={containerStyle}
       className={cn(
         "relative w-full overflow-auto",
+        stickyHeader && STICKY_SCROLL_PADDING[density],
         label &&
           "rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
         containerClassName,
@@ -223,12 +231,14 @@ function TableRow({
   className,
   isSelected,
   isGridRow = false,
+  stripe,
   ...props
 }: TableRowProps) {
   return (
     <tr
       data-slot="table-row"
       data-state={isSelected ? "selected" : undefined}
+      data-stripe={stripe}
       role={isGridRow ? "row" : undefined}
       // aria-selected is only valid on grid/treegrid rows.
       aria-selected={isGridRow ? isSelected : undefined}
@@ -442,6 +452,8 @@ interface TableSkeletonProps extends React.HTMLAttributes<HTMLTableSectionElemen
   columns: number;
 }
 
+const TABLE_SKELETON_WIDTHS = [65, 85, 50, 75, 90, 60] as const;
+
 function TableSkeleton({
   rows = 5,
   columns,
@@ -462,7 +474,12 @@ function TableSkeleton({
         <TableRow key={r}>
           {Array.from({ length: columns }, (__, c) => (
             <TableCell key={c}>
-              <div className="h-4 w-full rounded bg-muted animate-skeleton-wave motion-reduce:animate-none" />
+              <div
+                className="h-4 rounded bg-muted animate-skeleton-wave motion-reduce:animate-none"
+                style={{
+                  width: `${TABLE_SKELETON_WIDTHS[(r + c) % TABLE_SKELETON_WIDTHS.length]}%`,
+                }}
+              />
             </TableCell>
           ))}
         </TableRow>
@@ -485,12 +502,28 @@ function compareBigInts(left: bigint, right: bigint) {
   return 0;
 }
 
+function compareNumbers(left: number, right: number) {
+  const leftNaN = Number.isNaN(left);
+  const rightNaN = Number.isNaN(right);
+
+  if (leftNaN && rightNaN) return 0;
+
+  if (leftNaN) return 1;
+
+  if (rightNaN) return -1;
+
+  if (left === right) return 0;
+
+  return left < right ? -1 : 1;
+}
+
 function compareValues<Value>(a: Value, b: Value): number {
-  if (isNumberProp(a) && isNumberProp(b)) return a - b;
+  if (isNumberProp(a) && isNumberProp(b)) return compareNumbers(a, b);
 
   if (isBigIntProp(a) && isBigIntProp(b)) return compareBigInts(a, b);
 
-  if (a instanceof Date && b instanceof Date) return a.getTime() - b.getTime();
+  if (a instanceof Date && b instanceof Date)
+    return compareNumbers(a.getTime(), b.getTime());
 
   if (isBooleanProp(a) && isBooleanProp(b)) return Number(a) - Number(b);
 
@@ -653,6 +686,18 @@ function parseDensity(raw: string | null): TableDensity | undefined {
   }
 }
 
+function parseStoredRecord(raw: string | null) {
+  if (!raw) return {};
+
+  try {
+    const parsed: unknown = JSON.parse(raw);
+
+    return isObjectProp(parsed) && !Array.isArray(parsed) ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
 function useDensityPersistence(
   persistKey: string | undefined,
   density: TableDensity | undefined,
@@ -675,7 +720,7 @@ function useDensityPersistence(
     prevDensity.current = density;
 
     try {
-      const record = JSON.parse(localStorage.getItem(storageKey) ?? "{}") ?? {};
+      const record = parseStoredRecord(localStorage.getItem(storageKey));
       localStorage.setItem(
         storageKey,
         JSON.stringify({ ...record, version: 1, density }),
@@ -729,7 +774,7 @@ const SELECT_CELL_CLASS = "w-12 min-w-12 max-w-12 px-0 text-center";
 
 const ALIGN_CLASSES: Partial<Record<Align, string>> = {
   center: "text-center",
-  right: "text-right",
+  right: "text-right tabular-nums",
 };
 
 const alignClass = (a?: Align) =>
@@ -791,7 +836,12 @@ function useKiraTableState<T>({
   const effectiveDensity = storedDensity ?? density ?? "comfortable";
 
   const idOf = React.useCallback(
-    (row: T) => (getRowId ? getRowId(row) : String(row[columns[0].key])),
+    (row: T) => {
+      if (getRowId) return getRowId(row);
+      const firstColumn = columns[0];
+
+      return firstColumn ? String(row[firstColumn.key]) : "";
+    },
     [getRowId, columns],
   );
 
@@ -874,6 +924,7 @@ function useKiraTableState<T>({
 
 function KiraTableHeader<T>({
   selectable,
+  isEmpty,
   pin,
   selectAllChecked,
   toggleAll,
@@ -883,6 +934,7 @@ function KiraTableHeader<T>({
   onSort,
 }: {
   selectable: boolean;
+  isEmpty: boolean;
   pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
   selectAllChecked: boolean | "indeterminate";
   toggleAll: () => void;
@@ -903,6 +955,7 @@ function KiraTableHeader<T>({
             <Checkbox
               aria-label="Select all rows"
               checked={selectAllChecked}
+              disabled={isEmpty}
               onCheckedChange={() => toggleAll()}
             />
           </TableHead>
@@ -939,6 +992,20 @@ function KiraTableHeader<T>({
   );
 }
 
+function KiraTableRefetchBar({ visible }: { visible: boolean }) {
+  if (!visible) return null;
+
+  return (
+    <div
+      aria-hidden="true"
+      data-slot="table-refetch-bar"
+      className="pointer-events-none absolute inset-x-0 top-0 z-30 h-1 overflow-hidden bg-primary/20"
+    >
+      <div className="h-full w-1/2 bg-primary animate-shimmer motion-reduce:animate-none" />
+    </div>
+  );
+}
+
 function KiraTableBody<T>({
   sorted,
   totalCols,
@@ -946,6 +1013,8 @@ function KiraTableBody<T>({
   idOf,
   selected,
   selectable,
+  isRefetching,
+  animateReveal,
   pin,
   toggleRow,
   columns,
@@ -956,12 +1025,19 @@ function KiraTableBody<T>({
   idOf: (row: T) => string;
   selected: Set<string>;
   selectable: boolean;
+  isRefetching: boolean;
+  animateReveal: boolean;
   pin: { select: boolean; byKey: Map<keyof T, StickyCellProps> };
   toggleRow: (id: string) => void;
   columns: KiraTableColumn<T>[];
 }) {
   return (
-    <TableBody>
+    <TableBody
+      className={cn(
+        isRefetching && "opacity-60 motion-safe:transition-opacity",
+        animateReveal && "motion-safe:animate-table-reveal",
+      )}
+    >
       {sorted.length === 0 ? (
         <TableEmpty colSpan={totalCols} message={empty} />
       ) : (
@@ -1029,11 +1105,22 @@ function KiraTable<T>(inputProps: KiraTableProps<T>) {
     totalCols,
   } = useKiraTableState(props);
 
+  const showInitialSkeleton = props.loading && sorted.length === 0;
+  const isRefetching = props.loading && sorted.length > 0;
+  const [wasSkeleton, setWasSkeleton] = React.useState(showInitialSkeleton);
+  const [animateReveal, setAnimateReveal] = React.useState(false);
+
+  if (showInitialSkeleton !== wasSkeleton) {
+    setWasSkeleton(showInitialSkeleton);
+    setAnimateReveal(wasSkeleton && !showInitialSkeleton);
+  }
+
   return (
-    <>
+    <div className="relative min-w-0">
       <output className="sr-only" aria-live="polite">
         {announce}
       </output>
+      <KiraTableRefetchBar visible={isRefetching} />
       <Table
         density={effectiveDensity}
         striped={props.striped}
@@ -1047,6 +1134,7 @@ function KiraTable<T>(inputProps: KiraTableProps<T>) {
         {props.caption && <TableCaption>{props.caption}</TableCaption>}
         <KiraTableHeader
           selectable={props.selectable}
+          isEmpty={sorted.length === 0}
           pin={pin}
           selectAllChecked={selectAllChecked}
           toggleAll={toggleAll}
@@ -1055,7 +1143,7 @@ function KiraTable<T>(inputProps: KiraTableProps<T>) {
           sortDir={sortDir}
           onSort={onSort}
         />
-        {props.loading ? (
+        {showInitialSkeleton ? (
           <TableSkeleton rows={props.loadingRows} columns={totalCols} />
         ) : (
           <KiraTableBody
@@ -1065,13 +1153,15 @@ function KiraTable<T>(inputProps: KiraTableProps<T>) {
             idOf={idOf}
             selected={selected}
             selectable={props.selectable}
+            isRefetching={isRefetching}
+            animateReveal={animateReveal}
             pin={pin}
             toggleRow={toggleRow}
             columns={props.columns}
           />
         )}
       </Table>
-    </>
+    </div>
   );
 }
 

@@ -103,11 +103,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import {
-  Collapsible,
-  CollapsibleContent,
-  CollapsibleTrigger,
-} from "@/components/ui/collapsible";
 import { Kbd } from "@/components/ui/kbd";
 import { Spinner } from "@/components/ui/spinner";
 import { Badge } from "@/components/ui/badge";
@@ -961,6 +956,7 @@ interface DataTableRowProps<TData extends RowData> {
   rowRef?: React.Ref<HTMLTableRowElement>;
   rowStyle?: React.CSSProperties;
   isDragging?: boolean;
+  dragDisabled?: boolean;
   dragHandleProps?: React.HTMLAttributes<HTMLElement>;
   isResizable?: boolean;
   stickyHeader?: boolean;
@@ -1015,6 +1011,7 @@ function DataTableRow<TData extends RowData>({
   rowRef,
   rowStyle,
   isDragging = false,
+  dragDisabled,
   dragHandleProps,
   isResizable = false,
   stickyHeader = false,
@@ -1062,6 +1059,7 @@ function DataTableRow<TData extends RowData>({
             isGrid,
             isResizable,
             onCellFocus,
+            dragDisabled,
             dragHandleProps,
           }),
         )}
@@ -1118,7 +1116,7 @@ function resolveDataTableEmptyNode<TData extends RowData>(
       <KiraEmpty
         size="sm"
         state="error"
-        description={isStringProp(ctx.error) ? ctx.error : undefined}
+        description={ctx.error}
         primaryAction={
           ctx.onRetry ? { label: "Retry", onClick: ctx.onRetry } : undefined
         }
@@ -1238,8 +1236,10 @@ interface DataTableRowsProps<TData extends RowData> {
   renderSubComponent?: (props: { row: DTRow<TData> }) => React.ReactNode;
   emptyState?: DataTableContentProps<TData>["emptyState"];
   isResizable?: boolean;
+  isResizing?: boolean;
   stickyHeader?: boolean;
   isRefetching?: boolean;
+  animateReveal?: boolean;
   pendingRowIds?: ReadonlySet<string>;
   onRowClick?: (row: DTRow<TData>) => void;
 }
@@ -1249,6 +1249,8 @@ function DataTableRows<TData extends RowData>({
   colCount,
   emptyState,
   isRefetching = false,
+  animateReveal = false,
+  isResizing: _isResizing,
   pendingRowIds,
   ...rowProps
 }: DataTableRowsProps<TData>) {
@@ -1256,6 +1258,7 @@ function DataTableRows<TData extends RowData>({
     <TableBody
       className={cn(
         isRefetching && "opacity-60 motion-safe:transition-opacity",
+        animateReveal && "motion-safe:animate-table-reveal",
       )}
     >
       {rows.length ? (
@@ -1275,11 +1278,31 @@ function DataTableRows<TData extends RowData>({
   );
 }
 
-// Only used *while resizing* (TanStack's recommended pattern): selection and
-// expansion don't change row-model identity, so an always-on memo would paint
-// stale checkboxes. SAFETY: React.memo returns Exactly<T> at runtime; the cast
-// hides only the wrapper's call signature, keeping JSX usage unchanged.
-const DataTableRowsMemo = React.memo(DataTableRows) as typeof DataTableRows;
+const ROW_MEMO_COMPARE_KEYS = [
+  "rows",
+  "colCount",
+  "isGrid",
+  "activeRow",
+  "activeCol",
+  "expandOnRowClick",
+  "isResizable",
+  "stickyHeader",
+  "isRefetching",
+  "animateReveal",
+  "pendingRowIds",
+  "onRowClick",
+] as const;
+
+// Memoized only *while resizing* (TanStack's recommended pattern) via a single
+// stable component type so starting/ending a drag never unmounts <tbody>.
+// SAFETY: React.memo returns Exactly<T> at runtime; the cast preserves the
+// generic call signature for JSX usage.
+const DataTableRowsMemo = React.memo(
+  DataTableRows,
+  (prev, next) =>
+    Boolean(next.isResizing) &&
+    ROW_MEMO_COMPARE_KEYS.every((key) => prev[key] === next[key]),
+) as typeof DataTableRows;
 
 function DataTableContent<TData extends RowData>(
   props: DataTableContentProps<TData>,
@@ -1311,6 +1334,18 @@ function resolveStaticLoadFlags(
     isBusy: isRefetching || showInitialSkeleton,
     skeletonCount: skeletonRows ?? Math.max(1, Math.min(pageSize, 12)),
   };
+}
+
+function useRevealFromSkeleton(showInitialSkeleton: boolean): boolean {
+  const [wasSkeleton, setWasSkeleton] = React.useState(showInitialSkeleton);
+  const [animateReveal, setAnimateReveal] = React.useState(false);
+
+  if (showInitialSkeleton !== wasSkeleton) {
+    setWasSkeleton(showInitialSkeleton);
+    setAnimateReveal(wasSkeleton && !showInitialSkeleton);
+  }
+
+  return animateReveal;
 }
 
 function DataTableRefetchBar({ visible }: { visible: boolean }) {
@@ -1361,8 +1396,6 @@ function DataTableStaticContent<TData extends RowData>(
     .getVisibleLeafColumns()
     .some((c) => c.getIsResizing());
 
-  const Rows = isResizing ? DataTableRowsMemo : DataTableRows;
-
   const load = resolveStaticLoadFlags(
     isLoading,
     isFetching,
@@ -1370,6 +1403,8 @@ function DataTableStaticContent<TData extends RowData>(
     state.pagination.pageSize,
     props.skeletonRows,
   );
+
+  const animateReveal = useRevealFromSkeleton(load.showInitialSkeleton);
 
   return (
     <div data-slot="data-table-content" className="relative min-w-0">
@@ -1391,7 +1426,7 @@ function DataTableStaticContent<TData extends RowData>(
             colCount={colCount}
           />
         ) : (
-          <Rows
+          <DataTableRowsMemo
             rows={rows}
             colCount={colCount}
             isGrid={enableKeyboardNavigation}
@@ -1402,8 +1437,10 @@ function DataTableStaticContent<TData extends RowData>(
             renderSubComponent={props.renderSubComponent}
             emptyState={props.emptyState}
             isResizable={isResizable}
+            isResizing={isResizing}
             stickyHeader={Boolean(props.stickyHeader)}
             isRefetching={load.isRefetching}
+            animateReveal={animateReveal}
             pendingRowIds={pendingRowIds}
             onRowClick={onRowClick}
           />
@@ -1474,13 +1511,7 @@ function DataTableVirtualContent<TData extends RowData>(
 
   const ctx = useDataTable<TData>();
 
-  const {
-    table,
-    containerHeight,
-    isLoading,
-    hasNextPage,
-    enableKeyboardNavigation,
-  } = ctx;
+  const { table, isLoading, hasNextPage, enableKeyboardNavigation } = ctx;
 
   useTableState(table);
 
@@ -1547,18 +1578,15 @@ function DataTableVirtualContent<TData extends RowData>(
 
   return renderDataTableVirtualContent({
     props,
-    enableKeyboardNavigation,
+    ctx,
     rows,
     tableRef,
     nav,
     scrollRef,
-    containerHeight,
     paddingTop,
     items,
     virtualizer,
-    table,
     paddingBottom,
-    isLoading,
     colCount,
   });
 }
@@ -1623,12 +1651,90 @@ function useReorderableRowOrder<TData extends RowData>(
   return { order, orderedRows, sensors, handleDragEnd };
 }
 
+function DataTableReorderableBody<TData extends RowData>({
+  load,
+  animateReveal,
+  colCount,
+  order,
+  orderedRows,
+  dragDisabled,
+  isGrid,
+  nav,
+  props,
+  isResizable,
+  pendingRowIds,
+  onRowClick,
+}: {
+  load: ReturnType<typeof resolveStaticLoadFlags>;
+  animateReveal: boolean;
+  colCount: number;
+  order: string[];
+  orderedRows: DTRow<TData>[];
+  dragDisabled: boolean;
+  isGrid: boolean;
+  nav: ReturnType<typeof useGridNavigation>;
+  props: DataTableContentProps<TData>;
+  isResizable: boolean;
+  pendingRowIds?: ReadonlySet<string>;
+  onRowClick?: (row: DTRow<TData>) => void;
+}) {
+  if (load.showInitialSkeleton) {
+    return (
+      <DataTableSkeletonBody rows={load.skeletonCount} colCount={colCount} />
+    );
+  }
+
+  return (
+    <TableBody
+      className={cn(
+        load.isRefetching && "opacity-60 motion-safe:transition-opacity",
+        animateReveal && "motion-safe:animate-table-reveal",
+      )}
+    >
+      <SortableContext items={order} strategy={verticalListSortingStrategy}>
+        {orderedRows.length ? (
+          orderedRows.map((row, i) => (
+            <DataTableSortableRow
+              key={row.id}
+              row={row}
+              rowIndex={i}
+              disabled={dragDisabled}
+              isGrid={isGrid}
+              activeRow={nav.activeRow}
+              activeCol={nav.activeCol}
+              onCellFocus={nav.setActive}
+              expandOnRowClick={!!props.expandOnRowClick}
+              renderSubComponent={props.renderSubComponent}
+              isResizable={isResizable}
+              stickyHeader={Boolean(props.stickyHeader)}
+              isPending={Boolean(pendingRowIds?.has(row.id))}
+              onRowClick={onRowClick}
+            />
+          ))
+        ) : (
+          <DataTableEmptyRow colSpan={colCount} emptyState={props.emptyState} />
+        )}
+      </SortableContext>
+    </TableBody>
+  );
+}
+
 function DataTableReorderableContent<TData extends RowData>(
   props: DataTableContentProps<TData>,
 ) {
   "use no memo";
 
-  const { table, enableKeyboardNavigation } = useDataTable<TData>();
+  const {
+    table,
+    enableKeyboardNavigation,
+    isLoading,
+    isFetching,
+    error,
+    onRetry,
+    onRowClick,
+    pendingRowIds,
+  } = useDataTable<TData>();
+
   const state = useTableState(table);
   const rows = table.getRowModel().rows;
   const colCount = table.getVisibleLeafColumns().length;
@@ -1641,6 +1747,17 @@ function DataTableReorderableContent<TData extends RowData>(
 
   // Manual order is meaningless while a column sort is applied.
   const dragDisabled = state.sorting.length > 0;
+  const isResizable = Boolean(table.options.enableColumnResizing);
+
+  const load = resolveStaticLoadFlags(
+    isLoading,
+    isFetching,
+    orderedRows.length,
+    state.pagination.pageSize,
+    props.skeletonRows,
+  );
+
+  const animateReveal = useRevealFromSkeleton(load.showInitialSkeleton);
 
   const nav = useGridNavigation({
     enabled: enableKeyboardNavigation,
@@ -1650,46 +1767,42 @@ function DataTableReorderableContent<TData extends RowData>(
   });
 
   return (
-    // DndContext renders live-region <div>s — it must sit outside <table>.
-    <DndContext
-      sensors={sensors}
-      collisionDetection={closestCenter}
-      onDragEnd={handleDragEnd}
-    >
-      <DataTableFrame
-        content={props}
-        isGrid={enableKeyboardNavigation}
-        rowCount={orderedRows.length}
-        tableRef={tableRef}
-        onKeyDown={nav.onKeyDown}
+    <div data-slot="data-table-content" className="relative min-w-0">
+      {error && orderedRows.length > 0 && (
+        <DataTableInlineErrorBanner error={error} onRetry={onRetry} />
+      )}
+      <DataTableRefetchBar visible={load.isRefetching} />
+      {/* DndContext renders live-region <div>s — it must sit outside <table>. */}
+      <DndContext
+        sensors={sensors}
+        collisionDetection={closestCenter}
+        onDragEnd={handleDragEnd}
       >
-        <TableBody>
-          <SortableContext items={order} strategy={verticalListSortingStrategy}>
-            {orderedRows.length ? (
-              orderedRows.map((row, i) => (
-                <DataTableSortableRow
-                  key={row.id}
-                  row={row}
-                  rowIndex={i}
-                  disabled={dragDisabled}
-                  isGrid={enableKeyboardNavigation}
-                  activeRow={nav.activeRow}
-                  activeCol={nav.activeCol}
-                  onCellFocus={nav.setActive}
-                  expandOnRowClick={!!props.expandOnRowClick}
-                  renderSubComponent={props.renderSubComponent}
-                />
-              ))
-            ) : (
-              <DataTableEmptyRow
-                colSpan={colCount}
-                emptyState={props.emptyState}
-              />
-            )}
-          </SortableContext>
-        </TableBody>
-      </DataTableFrame>
-    </DndContext>
+        <DataTableFrame
+          content={props}
+          isGrid={enableKeyboardNavigation}
+          rowCount={orderedRows.length}
+          tableRef={tableRef}
+          onKeyDown={nav.onKeyDown}
+          isFetching={load.isBusy}
+        >
+          <DataTableReorderableBody
+            load={load}
+            animateReveal={animateReveal}
+            colCount={colCount}
+            order={order}
+            orderedRows={orderedRows}
+            dragDisabled={dragDisabled}
+            isGrid={enableKeyboardNavigation}
+            nav={nav}
+            props={props}
+            isResizable={isResizable}
+            pendingRowIds={pendingRowIds}
+            onRowClick={onRowClick}
+          />
+        </DataTableFrame>
+      </DndContext>
+    </div>
   );
 }
 
@@ -1723,6 +1836,7 @@ function DataTableSortableRow<TData extends RowData>({
       // Translate (not Transform): scaling distorts table rows of uneven height.
       rowStyle={{ transform: CSS.Translate.toString(transform), transition }}
       isDragging={isDragging}
+      dragDisabled={disabled}
       dragHandleProps={{
         ...attributes,
         ...listeners,
@@ -2717,7 +2831,7 @@ function DataTableEditableCell({
     setIsEditing(true);
   };
 
-  const finish = (commit: boolean) => {
+  const finish = (commit: boolean, restoreFocus = false) => {
     if (doneRef.current) return;
     doneRef.current = true;
 
@@ -2733,7 +2847,10 @@ function DataTableEditableCell({
     }
 
     setIsEditing(false);
-    requestAnimationFrame(() => displayRef.current?.focus());
+
+    if (restoreFocus) {
+      requestAnimationFrame(() => displayRef.current?.focus());
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) =>
@@ -2797,7 +2914,7 @@ function EditableCellEditor({
   options?: { value: string; label: string }[];
   draft: string;
   setDraft: React.Dispatch<React.SetStateAction<string>>;
-  finish: (commit: boolean) => void;
+  finish: (commit: boolean, restoreFocus?: boolean) => void;
   handleKeyDown: (e: React.KeyboardEvent) => void;
   className?: string;
 }) {
@@ -2846,15 +2963,15 @@ function EditableCellEditor({
 
 function handleEditableCellKeyDown(
   event: React.KeyboardEvent,
-  finish: (commit: boolean) => void,
+  finish: (commit: boolean, restoreFocus?: boolean) => void,
 ) {
   if (event.key === "Enter") {
     event.preventDefault();
-    finish(true);
+    finish(true, true);
   } else if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
-    finish(false);
+    finish(false, true);
   }
 }
 
@@ -3667,6 +3784,35 @@ function resolveGridCellTabIndex(
   return isActive ? 0 : -1;
 }
 
+function resolveDragCellConfig(
+  isDragHandle: boolean,
+  isGrid: boolean,
+  isActive: boolean,
+  dragDisabled: boolean,
+  dragHandleProps?: React.HTMLAttributes<HTMLElement>,
+) {
+  const {
+    role: dragRole,
+    tabIndex: dragTabIndex,
+    ...restDragProps
+  } = isDragHandle && dragHandleProps ? dragHandleProps : {};
+
+  let dragClassName: string | undefined;
+
+  if (isDragHandle) {
+    dragClassName = dragDisabled
+      ? "cursor-not-allowed opacity-50"
+      : "cursor-grab touch-none active:cursor-grabbing";
+  }
+
+  return {
+    role: isGrid ? "gridcell" : dragRole,
+    tabIndex: isGrid ? resolveGridCellTabIndex(isGrid, isActive) : dragTabIndex,
+    dragClassName,
+    restDragProps,
+  };
+}
+
 function renderDataTableRowCell<TData extends RowData>({
   cell,
   colIndex,
@@ -3676,6 +3822,7 @@ function renderDataTableRowCell<TData extends RowData>({
   isGrid,
   isResizable,
   onCellFocus,
+  dragDisabled = false,
   dragHandleProps,
 }: {
   cell: ReturnType<DTRow<TData>["getVisibleCells"]>[number];
@@ -3686,29 +3833,40 @@ function renderDataTableRowCell<TData extends RowData>({
   isGrid: boolean;
   isResizable: boolean;
   onCellFocus: DataTableRowProps<TData>["onCellFocus"];
+  dragDisabled?: boolean;
   dragHandleProps: DataTableRowProps<TData>["dragHandleProps"];
 }) {
   const isDragHandle = cell.column.id === "drag";
   const isActive = rowIndex === activeRow && colIndex === activeCol;
 
+  const { role, tabIndex, dragClassName, restDragProps } =
+    resolveDragCellConfig(
+      isDragHandle,
+      isGrid,
+      isActive,
+      dragDisabled,
+      dragHandleProps,
+    );
+
   return (
     <TableCell
       key={cell.id}
       isGridCell={isGrid}
+      role={role}
       data-grid-cell={isGrid ? `${rowIndex}:${colIndex}` : undefined}
-      tabIndex={resolveGridCellTabIndex(isGrid, isActive)}
+      tabIndex={tabIndex}
       onFocus={isGrid ? () => onCellFocus?.({ rowIndex, colIndex }) : undefined}
       {...pinProps(cell.column)}
       className={cn(
         isResizable && "overflow-hidden text-ellipsis",
         isGrid &&
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
-        isDragHandle && "cursor-grab touch-none active:cursor-grabbing",
+        dragClassName,
       )}
       style={{
         width: `calc(var(--col-${cssId(cell.column.id)}-size) * 1px)`,
       }}
-      {...(isDragHandle ? dragHandleProps : undefined)}
+      {...restDragProps}
     >
       <FlexRender cell={cell} />
     </TableCell>
@@ -3717,97 +3875,125 @@ function renderDataTableRowCell<TData extends RowData>({
 
 interface DataTableVirtualContentViewProps<TData extends RowData> {
   props: DataTableContentProps<TData>;
-  enableKeyboardNavigation: boolean;
+  ctx: DataTableContextValue<TData>;
   rows: ReturnType<DTTable<TData>["getRowModel"]>["rows"];
   tableRef: React.RefObject<HTMLTableElement | null>;
   nav: ReturnType<typeof useGridNavigation>;
   scrollRef: React.RefObject<HTMLDivElement | null>;
-  containerHeight: number;
   paddingTop: number;
   items: ReturnType<ReturnType<typeof useVirtualizer>["getVirtualItems"]>;
   virtualizer: DataTableVirtualizer;
-  table: DTTable<TData>;
   paddingBottom: number;
-  isLoading: boolean;
   colCount: number;
+}
+
+function DataTableVirtualFooterBody<TData extends RowData>({
+  isLoading,
+  hasRows,
+  colCount,
+  emptyState,
+}: {
+  isLoading: boolean;
+  hasRows: boolean;
+  colCount: number;
+  emptyState?: DataTableContentProps<TData>["emptyState"];
+}) {
+  if (!isLoading && hasRows) return null;
+
+  return (
+    <TableBody>
+      {isLoading ? (
+        <tr>
+          <TableCell
+            colSpan={colCount}
+            className="text-center text-muted-foreground"
+          >
+            Loading…
+          </TableCell>
+        </tr>
+      ) : (
+        <DataTableEmptyRow colSpan={colCount} emptyState={emptyState} />
+      )}
+    </TableBody>
+  );
 }
 
 function renderDataTableVirtualContent<TData extends RowData>({
   props,
-  enableKeyboardNavigation,
+  ctx,
   rows,
   tableRef,
   nav,
   scrollRef,
-  containerHeight,
   paddingTop,
   items,
   virtualizer,
-  table,
   paddingBottom,
-  isLoading,
   colCount,
 }: DataTableVirtualContentViewProps<TData>) {
-  return (
-    <DataTableFrame
-      content={props}
-      isGrid={enableKeyboardNavigation}
-      rowCount={rows.length}
-      tableRef={tableRef}
-      onKeyDown={nav.onKeyDown}
-      containerRef={scrollRef}
-      containerStyle={{ height: containerHeight }}
-      forceStickyHeader
-    >
-      {paddingTop > 0 && renderDataTableVirtualSpacer(paddingTop, colCount)}
-      {items.map((item) => {
-        const row = rows[item.index];
+  const isResizable = Boolean(ctx.table.options.enableColumnResizing);
+  const isBusy = ctx.isLoading || ctx.isFetching;
+  const isRefetching = isBusy && rows.length > 0;
+  const headerGroupCount = ctx.table.getHeaderGroups().length;
 
-        // One <tbody> per virtual item (valid HTML) so a row *and* its
-        // expanded sub-component are measured together.
-        return (
-          <TableBody
-            key={item.key}
-            data-index={item.index}
-            ref={virtualizer.measureElement}
-            className="[&>tr:last-child>*]:border-b"
-          >
-            <DataTableRow
-              row={row}
-              rowIndex={item.index}
-              ariaRowIndex={item.index + 1 + table.getHeaderGroups().length}
-              isGrid={enableKeyboardNavigation}
-              activeRow={nav.activeRow}
-              activeCol={nav.activeCol}
-              onCellFocus={nav.setActive}
-              expandOnRowClick={!!props.expandOnRowClick}
-              renderSubComponent={props.renderSubComponent}
-            />
-          </TableBody>
-        );
-      })}
-      {paddingBottom > 0 &&
-        renderDataTableVirtualSpacer(paddingBottom, colCount)}
-      {(isLoading || rows.length === 0) && (
-        <TableBody>
-          {isLoading ? (
-            <tr>
-              <TableCell
-                colSpan={colCount}
-                className="text-center text-muted-foreground"
-              >
-                Loading…
-              </TableCell>
-            </tr>
-          ) : (
-            <DataTableEmptyRow
-              colSpan={colCount}
-              emptyState={props.emptyState}
-            />
-          )}
-        </TableBody>
+  return (
+    <div data-slot="data-table-content" className="relative min-w-0">
+      {ctx.error && rows.length > 0 && (
+        <DataTableInlineErrorBanner error={ctx.error} onRetry={ctx.onRetry} />
       )}
-    </DataTableFrame>
+      <DataTableRefetchBar visible={isRefetching} />
+      <DataTableFrame
+        content={props}
+        isGrid={ctx.enableKeyboardNavigation}
+        rowCount={rows.length}
+        tableRef={tableRef}
+        onKeyDown={nav.onKeyDown}
+        containerRef={scrollRef}
+        containerStyle={{ height: ctx.containerHeight }}
+        forceStickyHeader
+        isFetching={isBusy}
+      >
+        {paddingTop > 0 && renderDataTableVirtualSpacer(paddingTop, colCount)}
+        {items.map((item) => {
+          const row = rows[item.index];
+
+          // One <tbody> per virtual item (valid HTML) so a row *and* its
+          // expanded sub-component are measured together.
+          return (
+            <TableBody
+              key={item.key}
+              data-index={item.index}
+              ref={virtualizer.measureElement}
+              className="[&>tr:last-child>*]:border-b"
+            >
+              <DataTableRow
+                row={row}
+                rowIndex={item.index}
+                ariaRowIndex={item.index + 1 + headerGroupCount}
+                isGrid={ctx.enableKeyboardNavigation}
+                activeRow={nav.activeRow}
+                activeCol={nav.activeCol}
+                onCellFocus={nav.setActive}
+                expandOnRowClick={!!props.expandOnRowClick}
+                renderSubComponent={props.renderSubComponent}
+                isResizable={isResizable}
+                stickyHeader
+                isPending={Boolean(ctx.pendingRowIds?.has(row.id))}
+                onRowClick={ctx.onRowClick}
+              />
+            </TableBody>
+          );
+        })}
+        {paddingBottom > 0 &&
+          renderDataTableVirtualSpacer(paddingBottom, colCount)}
+        <DataTableVirtualFooterBody
+          isLoading={ctx.isLoading}
+          hasRows={rows.length > 0}
+          colCount={colCount}
+          emptyState={props.emptyState}
+        />
+      </DataTableFrame>
+    </div>
   );
 }
 
@@ -3924,11 +4110,14 @@ function buildDataTableOptions<TData extends RowData, TValue>(
     resolvedProps.initialColumnPinning,
   );
 
-  const sortingHandler = onSortingChange
-    ? (updater: Updater<SortingState>) => {
-        onSortingChange(functionalUpdate(updater, sorting ?? EMPTY_SORTING));
-      }
-    : undefined;
+  // Only override TanStack's sorting updater when sorting is controlled;
+  // uncontrolled tables with onSortingChange subscribe to the store instead.
+  const sortingHandler =
+    sorting !== undefined && onSortingChange
+      ? (updater: Updater<SortingState>) => {
+          onSortingChange(functionalUpdate(updater, sorting));
+        }
+      : undefined;
 
   return {
     features: dataTableFeatures,
@@ -3986,6 +4175,8 @@ function useDataTableState<TData extends RowData, TValue>(
   table: DTTable<TData>,
   {
     density,
+    sorting,
+    onSortingChange,
     onRowSelectionChange,
     persistStateKey,
     persistStateVersion,
@@ -4025,17 +4216,35 @@ function useDataTableState<TData extends RowData, TValue>(
     onRowSelectionChange?.(selection),
   );
 
+  // Uncontrolled sorting callback: emit store updates without replacing internal sorting.
+  const emitSorting = React.useEffectEvent((nextSorting: SortingState) =>
+    onSortingChange?.(nextSorting),
+  );
+
+  const isSortingControlled = sorting !== undefined;
+
   React.useEffect(() => {
-    let prev = table.store.state.rowSelection;
+    let prevSelection = table.store.state.rowSelection;
+    let prevSorting = table.store.state.sorting;
 
     return subscribeTable(table, () => {
-      const next = table.store.state.rowSelection;
+      const nextSelection = table.store.state.rowSelection;
 
-      if (next === prev) return;
-      prev = next;
-      emitSelection(next);
+      if (nextSelection !== prevSelection) {
+        prevSelection = nextSelection;
+        emitSelection(nextSelection);
+      }
+
+      if (!isSortingControlled) {
+        const nextSorting = table.store.state.sorting;
+
+        if (nextSorting !== prevSorting) {
+          prevSorting = nextSorting;
+          emitSorting(nextSorting);
+        }
+      }
     });
-  }, [table]);
+  }, [table, isSortingControlled]);
 
   // Live announcements for sort / filter / page changes.
   const [announcement, setAnnouncement] = React.useState("");
@@ -4251,7 +4460,7 @@ function areFilterRecordsEqual<TFilters extends Record<string, string>>(
   a: TFilters,
   b: TFilters,
 ): boolean {
-  const keys = Object.keys(a);
+  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
 
   for (const key of keys) {
     if ((a[key] ?? "") !== (b[key] ?? "")) return false;
@@ -4325,6 +4534,25 @@ function useFilterCommitter<TFilters extends Record<string, string>>(
   return { timerRef, commit };
 }
 
+function useSyncedFilterDraft<TFilters extends Record<string, string>>(
+  applied: TFilters,
+) {
+  const [draft, setDraft] = React.useState<TFilters>(() => applied);
+  const [prevApplied, setPrevApplied] = React.useState<TFilters>(applied);
+  const draftRef = React.useRef<TFilters>(draft);
+
+  if (!areFilterRecordsEqual(applied, prevApplied)) {
+    setPrevApplied(applied);
+    setDraft(applied);
+  }
+
+  React.useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  return { draft, setDraft, draftRef, setPrevApplied };
+}
+
 function useDataTableFilters<TFilters extends Record<string, string>>({
   defaultValues,
   applied: controlledApplied,
@@ -4339,13 +4567,9 @@ function useDataTableFilters<TFilters extends Record<string, string>>({
   );
 
   const applied = controlledApplied ?? internalApplied;
-  const [draft, setDraft] = React.useState<TFilters>(() => applied);
-  const [prevApplied, setPrevApplied] = React.useState<TFilters>(applied);
 
-  if (!areFilterRecordsEqual(applied, prevApplied)) {
-    setPrevApplied(applied);
-    setDraft(applied);
-  }
+  const { draft, setDraft, draftRef, setPrevApplied } =
+    useSyncedFilterDraft(applied);
 
   const { timerRef, commit } = useFilterCommitter(
     controlledApplied,
@@ -4355,18 +4579,16 @@ function useDataTableFilters<TFilters extends Record<string, string>>({
 
   const setField = React.useCallback(
     (key: keyof TFilters & string, value: string) => {
-      setDraft((prev) => {
-        const next = { ...prev, [key]: value };
+      const next = { ...draftRef.current, [key]: value };
+      draftRef.current = next;
+      setDraft(next);
 
-        if (mode === "live") {
-          clearTimeout(timerRef.current);
-          timerRef.current = setTimeout(() => commit(next, "live"), debounceMs);
-        }
-
-        return next;
-      });
+      if (mode === "live") {
+        clearTimeout(timerRef.current);
+        timerRef.current = setTimeout(() => commit(next, "live"), debounceMs);
+      }
     },
-    [mode, debounceMs, commit, timerRef],
+    [mode, debounceMs, commit, timerRef, draftRef, setDraft],
   );
 
   const apply = React.useCallback(
@@ -4376,27 +4598,28 @@ function useDataTableFilters<TFilters extends Record<string, string>>({
 
   const reset = React.useCallback(() => {
     clearTimeout(timerRef.current);
+    draftRef.current = defaultValues;
     setDraft(defaultValues);
 
     if (controlledApplied === undefined) setInternalApplied(defaultValues);
 
     onReset?.();
-  }, [controlledApplied, defaultValues, onReset, timerRef]);
+  }, [controlledApplied, defaultValues, onReset, timerRef, draftRef, setDraft]);
 
   const clearField = React.useCallback(
     (key: keyof TFilters & string) => {
       const nextValue = defaultValues[key] ?? "";
-      setDraft({ ...draft, [key]: nextValue });
-      commit({ ...applied, [key]: nextValue }, "clear");
-    },
-    [applied, commit, defaultValues, draft],
-  );
+      const nextDraft = { ...draftRef.current, [key]: nextValue };
+      draftRef.current = nextDraft;
+      setDraft(nextDraft);
 
-  const flags = deriveFilterFlags(
-    draft,
-    applied,
-    defaultValues,
-    isSortModified,
+      if ((applied[key] ?? "") !== nextValue) {
+        const nextApplied = { ...applied, [key]: nextValue };
+        setPrevApplied(nextApplied);
+        commit(nextApplied, "clear");
+      }
+    },
+    [applied, commit, defaultValues, draftRef, setDraft, setPrevApplied],
   );
 
   return {
@@ -4404,7 +4627,7 @@ function useDataTableFilters<TFilters extends Record<string, string>>({
     applied,
     defaultValues,
     mode,
-    ...flags,
+    ...deriveFilterFlags(draft, applied, defaultValues, isSortModified),
     setField,
     apply,
     reset,
@@ -4898,30 +5121,48 @@ function DataTableMobileFilterCollapse({
   children: React.ReactNode;
 }) {
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const panelId = React.useId();
 
   return (
     <div data-slot="data-table-filter-sidebar" className="min-w-0">
       <div className="min-[820px]:hidden">
-        <Collapsible open={mobileOpen} onOpenChange={setMobileOpen}>
-          <CollapsibleTrigger
-            variant="outline"
-            size="sm"
-            className="justify-between pointer-coarse:min-h-11"
-          >
-            <span className="inline-flex items-center gap-2">
-              <IconFilter className="size-4" aria-hidden="true" />
-              Filters
-              {activeCount > 0 && (
-                <Badge variant="secondary" className="tabular-nums">
-                  {activeCount}
-                </Badge>
-              )}
-            </span>
-          </CollapsibleTrigger>
-          <CollapsibleContent className="pt-3">{children}</CollapsibleContent>
-        </Collapsible>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          aria-expanded={mobileOpen}
+          aria-controls={panelId}
+          onClick={() => setMobileOpen((open) => !open)}
+          className="w-full justify-between pointer-coarse:min-h-11"
+        >
+          <span className="inline-flex items-center gap-2">
+            <IconFilter className="size-4" aria-hidden="true" />
+            Filters
+            {activeCount > 0 && (
+              <Badge variant="secondary" className="tabular-nums">
+                {activeCount}
+              </Badge>
+            )}
+          </span>
+          <IconChevronDown
+            aria-hidden="true"
+            className={cn(
+              "size-4 text-muted-foreground motion-safe:transition-transform",
+              mobileOpen && "rotate-180",
+            )}
+          />
+        </Button>
       </div>
-      <div className="hidden min-[820px]:block">{children}</div>
+      <div
+        id={panelId}
+        className={cn(
+          mobileOpen
+            ? "block pt-3 min-[820px]:pt-0"
+            : "hidden min-[820px]:block",
+        )}
+      >
+        {children}
+      </div>
     </div>
   );
 }
@@ -5171,7 +5412,14 @@ function DataTableCardSortBar<TData extends RowData>({
             return;
           }
 
-          const [id, dir] = next.split(":");
+          const sortValue: string = next;
+          const separatorIndex = sortValue.lastIndexOf(":");
+
+          const id =
+            separatorIndex > 0 ? sortValue.slice(0, separatorIndex) : "";
+
+          const dir =
+            separatorIndex > 0 ? sortValue.slice(separatorIndex + 1) : "";
 
           if (id) table.setSorting([{ id, desc: dir === "desc" }]);
         }}
@@ -5291,6 +5539,7 @@ function DataTableCardList<TData extends RowData>({
     skeletonRows,
   );
 
+  const animateReveal = useRevealFromSkeleton(load.showInitialSkeleton);
   const showSort = showCardSort && Boolean(table.options.enableSorting);
   const showErrorBanner = Boolean(error) && rows.length > 0;
 
@@ -5298,8 +5547,9 @@ function DataTableCardList<TData extends RowData>({
     <div
       data-slot="data-table-card-list"
       aria-busy={load.isBusy || undefined}
-      className={cn("min-w-0", className)}
+      className={cn("relative min-w-0", className)}
     >
+      <DataTableRefetchBar visible={load.isRefetching} />
       {showSort && (
         <DataTableCardSortBar table={table} columnLabels={columnLabels} />
       )}
@@ -5314,6 +5564,7 @@ function DataTableCardList<TData extends RowData>({
           emptyState={emptyState}
           ctx={ctx}
           isRefetching={load.isRefetching}
+          animateReveal={animateReveal}
           pendingRowIds={pendingRowIds}
           reducedMotion={reducedMotion}
           onRowClick={onRowClick}
@@ -5382,6 +5633,7 @@ function DataTableCardItems<TData extends RowData>({
   emptyState,
   ctx,
   isRefetching,
+  animateReveal,
   pendingRowIds,
   reducedMotion,
   onRowClick,
@@ -5392,6 +5644,7 @@ function DataTableCardItems<TData extends RowData>({
   emptyState: DataTableContentProps<TData>["emptyState"];
   ctx: DataTableContextValue<TData>;
   isRefetching: boolean;
+  animateReveal: boolean;
   pendingRowIds?: ReadonlySet<string>;
   reducedMotion: boolean;
   onRowClick?: (row: DTRow<TData>) => void;
@@ -5400,7 +5653,12 @@ function DataTableCardItems<TData extends RowData>({
 }) {
   if (rows.length === 0) {
     return (
-      <div className="rounded-xl border border-border bg-card">
+      <div
+        className={cn(
+          "rounded-xl border border-border bg-card",
+          animateReveal && "motion-safe:animate-table-reveal",
+        )}
+      >
         {resolveDataTableEmptyNode(emptyState, ctx)}
       </div>
     );
@@ -5411,6 +5669,7 @@ function DataTableCardItems<TData extends RowData>({
       className={cn(
         "m-0 grid list-none grid-cols-1 gap-3 p-0",
         isRefetching && "opacity-60 motion-safe:transition-opacity",
+        animateReveal && "motion-safe:animate-table-reveal",
       )}
     >
       {rows.map((row, index) => (
@@ -5609,12 +5868,16 @@ function KiraDataTableLayout<TFilters extends Record<string, string>>(
         {hasHeader && (
           <CardHeader className="border-b border-border">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <CardTitle>
-                {title}{" "}
-                <span className="font-normal tabular-nums text-muted-foreground">
-                  ({resolvedCount})
-                </span>
-              </CardTitle>
+              {title ? (
+                <CardTitle>
+                  {title}{" "}
+                  <span className="font-normal tabular-nums text-muted-foreground">
+                    ({resolvedCount})
+                  </span>
+                </CardTitle>
+              ) : (
+                <div />
+              )}
               <div className="flex flex-wrap items-center gap-2">
                 {hint && <CardDescription>{hint}</CardDescription>}
                 {frame.headerActions}
