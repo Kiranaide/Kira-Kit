@@ -268,6 +268,7 @@ interface AspectRatioImageProps extends React.ComponentProps<"img"> {
 function useAspectRatioImage({
   src,
   srcSet,
+  hasSources = false,
   alt = "",
   onStatusChange,
   onLoad,
@@ -278,9 +279,11 @@ function useAspectRatioImage({
   loading = "lazy",
   decoding = "async",
   ...props
-}: Omit<AspectRatioImageProps, "placeholderSrc" | "fallback" | "sources">) {
+}: Omit<AspectRatioImageProps, "placeholderSrc" | "fallback" | "sources"> & {
+  hasSources?: boolean;
+}) {
   const [status, setStatus] = React.useState<AspectRatioMediaStatus>(
-    src || srcSet ? "loading" : "error",
+    src || srcSet || hasSources ? "loading" : "error",
   );
 
   const reducedMotion = useReducedMotion();
@@ -337,6 +340,29 @@ function useAspectRatioImage({
   return { status, image };
 }
 
+function AspectRatioImagePicture({
+  sources,
+  image,
+}: {
+  sources: AspectRatioSource[] | undefined;
+  image: React.ReactNode;
+}) {
+  if (!sources?.length) return image;
+
+  return (
+    <picture data-slot="aspect-ratio-picture" className="block h-full w-full">
+      {withOccurrenceKeys(
+        sources,
+        (source) =>
+          `${source.media}:${source.type}:${source.srcSet}:${source.sizes}`,
+      ).map(({ item: source, key }) => (
+        <source data-slot="aspect-ratio-source" key={key} {...source} />
+      ))}
+      {image}
+    </picture>
+  );
+}
+
 function AspectRatioImageResource({
   placeholderSrc,
   fallback,
@@ -344,7 +370,11 @@ function AspectRatioImageResource({
   alt = "",
   ...props
 }: AspectRatioImageProps) {
-  const { status, image } = useAspectRatioImage({ alt, ...props });
+  const { status, image } = useAspectRatioImage({
+    alt,
+    hasSources: Boolean(sources?.length),
+    ...props,
+  });
 
   return (
     <span
@@ -369,23 +399,7 @@ function AspectRatioImageResource({
             className="absolute inset-0 h-full w-full rounded-none"
           />
         ))}
-      {sources?.length ? (
-        <picture
-          data-slot="aspect-ratio-picture"
-          className="block h-full w-full"
-        >
-          {withOccurrenceKeys(
-            sources,
-            (source) =>
-              `${source.media}:${source.type}:${source.srcSet}:${source.sizes}`,
-          ).map(({ item: source, key }) => (
-            <source data-slot="aspect-ratio-source" key={key} {...source} />
-          ))}
-          {image}
-        </picture>
-      ) : (
-        image
-      )}
+      <AspectRatioImagePicture sources={sources} image={image} />
       {status === "error" && (
         <span
           data-slot="aspect-ratio-image-error"
@@ -436,13 +450,14 @@ function AspectRatioVideo({
       className={cn("h-full w-full", className)}
       {...props}
     >
-      {captions?.map((caption) => (
-        <track
-          key={`${caption.src}:${caption.srcLang}:${caption.label}`}
-          kind="captions"
-          {...caption}
-        />
-      ))}
+      {captions
+        ? withOccurrenceKeys(
+            captions,
+            (caption) => `${caption.src}:${caption.srcLang}:${caption.label}`,
+          ).map(({ item: caption, key }) => (
+            <track key={key} kind="captions" {...caption} />
+          ))
+        : null}
       {children}
     </video>
   );
@@ -579,6 +594,7 @@ function useAspectRatioResource(
     setActivated(false);
     setRetrying(false);
     setRetryError("");
+    setLoadedEmbed(null);
   }
 
   React.useEffect(() => {
@@ -639,6 +655,32 @@ function useAspectRatioResource(
   };
 }
 
+function getAspectRatioSrc(
+  input: KiraAspectRatioProps,
+  type: "image" | "video" | "embed",
+) {
+  if (input.src) return input.src;
+
+  if (type === "video") return input.videoProps?.src;
+
+  if (type === "embed") return input.embedProps?.src;
+
+  return input.imageProps?.src;
+}
+
+function hasAspectRatioSource(
+  input: KiraAspectRatioProps,
+  type: "image" | "video" | "embed",
+) {
+  if (getAspectRatioSrc(input, type)) return true;
+
+  if (type === "embed") return Boolean(input.embedProps?.srcDoc);
+
+  if (type === "video") return Boolean(input.videoProps?.children);
+
+  return Boolean(input.imageProps?.srcSet || input.sources?.length);
+}
+
 function getAspectRatioAvailability(
   input: KiraAspectRatioProps,
   type: "image" | "video" | "embed",
@@ -646,14 +688,7 @@ function getAspectRatioAvailability(
   activated: boolean,
 ) {
   const custom = input.children !== undefined;
-
-  const sources = {
-    image: input.src,
-    embed: input.src || input.embedProps?.srcDoc,
-    video: input.src || input.videoProps?.children,
-  };
-
-  const available = Boolean(sources[type]);
+  const available = hasAspectRatioSource(input, type);
 
   const deferred =
     type === "embed" && deferEmbed && !activated && available && !custom;
@@ -705,7 +740,9 @@ function aspectRatioResourceIdentity(
   const sourceSets =
     input.sources?.map((source) => source.srcSet).join("|") ?? "";
 
-  return `${type}|${input.src ?? ""}|${input.imageProps?.srcSet ?? ""}|${input.embedProps?.srcDoc ?? ""}|${sourceSets}`;
+  const src = getAspectRatioSrc(input, type) ?? "";
+
+  return `${type}|${src}|${input.imageProps?.srcSet ?? ""}|${input.embedProps?.srcDoc ?? ""}|${sourceSets}`;
 }
 
 function KiraAspectRatio(input: KiraAspectRatioProps) {
@@ -848,7 +885,7 @@ function KiraAspectRatioMedia({
     <AspectRatioImage
       key={resourceKey}
       {...input.imageProps}
-      src={input.src}
+      src={input.src ?? input.imageProps?.src}
       alt={alt}
       placeholderSrc={input.placeholderSrc}
       sources={input.sources}
@@ -873,7 +910,7 @@ function KiraAspectRatioVideoMedia({
     <AspectRatioVideo
       key={resourceKey}
       {...videoProps}
-      src={src}
+      src={src ?? videoProps?.src}
       controls={videoProps?.controls ?? true}
       preload={videoProps?.preload ?? "metadata"}
       onLoadedMetadata={(event) => {
@@ -907,7 +944,7 @@ function KiraAspectRatioEmbedMedia({
     <AspectRatioEmbed
       key={resourceKey}
       {...embedProps}
-      src={src}
+      src={src ?? embedProps?.src}
       title={embedProps?.title || alt || "Embedded content"}
       onLoad={(event) => {
         updateStatus("loaded");

@@ -611,7 +611,7 @@ export default function AspectRatioPage() {
       <PageHeader
         title="Aspect Ratio"
         description="Stable media frames with responsive art direction and recoverable loading."
-        version="v3.0.1"
+        version="v3.0.2"
       />
 
       <FeatureGrid
@@ -1067,6 +1067,18 @@ const aspectRatioPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const aspectRatioPageChangelogEntries = [
+  {
+    version: "3.0.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Picture sources and nested media src handling",
+        description:
+          "Treated sources-only AspectRatioImage and nested imageProps/videoProps/embedProps sources as valid media without clobbering src with undefined, cleared retained iframe refs on source change, and deduplicated caption track keys.",
+      },
+    ],
+  },
   {
     version: "3.0.1",
     date: "15 November 2026",
