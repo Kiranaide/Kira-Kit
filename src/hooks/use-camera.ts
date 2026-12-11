@@ -5,6 +5,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type {
   CameraConstraints,
@@ -1125,16 +1126,17 @@ function configureCameraRecognition(
 }
 
 function listenForCameraCommands(
-  context: VoiceContext,
+  getContext: () => VoiceContext,
   requestedLanguage?: string,
   overrideCommand?: UseCameraOptions["onVoiceCommand"],
 ): void {
   const Constructor = speechConstructor();
-  const { refs, setters } = context;
+  const initial = getContext();
+  const { refs, setters } = initial;
 
   if (
     !Constructor ||
-    (!context.enableVoiceControl && requestedLanguage === undefined) ||
+    (!initial.enableVoiceControl && requestedLanguage === undefined) ||
     refs.recognitionRef.current ||
     !refs.streamRef.current?.active
   )
@@ -1144,11 +1146,11 @@ function listenForCameraCommands(
   refs.recognitionRef.current = recognition;
   configureCameraRecognition(
     recognition,
-    context.voiceOptions,
+    initial.voiceOptions,
     requestedLanguage,
   );
   recognition.onresult = (event) =>
-    acceptCameraSpeech(context, recognition, event, overrideCommand);
+    acceptCameraSpeech(getContext(), recognition, event, overrideCommand);
 
   recognition.onend = () => {
     if (refs.recognitionRef.current !== recognition) return;
@@ -1159,10 +1161,11 @@ function listenForCameraCommands(
 
   recognition.onerror = (event) => {
     if (refs.recognitionRef.current !== recognition) return;
-    context.stopVoiceListening();
+    const latest = getContext();
+    latest.stopVoiceListening();
 
     if (event.error !== "aborted")
-      context.createError(
+      latest.createError(
         "UNKNOWN_ERROR",
         "Voice control could not start.",
         "Allow microphone access or use the camera buttons.",
@@ -1173,8 +1176,8 @@ function listenForCameraCommands(
     recognition.start();
     setters.setIsVoiceListening(true);
   } catch {
-    context.stopVoiceListening();
-    context.createError(
+    initial.stopVoiceListening();
+    initial.createError(
       "UNKNOWN_ERROR",
       "Voice control is unavailable. Use the camera buttons.",
     );
@@ -1630,6 +1633,7 @@ function observeCameraAutoStart(
     ) {
       startVisible();
       observer?.disconnect();
+      document.removeEventListener("visibilitychange", tryStart);
     }
   };
 
@@ -1777,6 +1781,10 @@ async function toggleCameraFlash(
     setIsFlashOn(!isFlashOn);
 }
 
+const noopVoiceSubscribe = () => () => {};
+const getVoiceSupportedClient = () => !!speechConstructor();
+const getVoiceSupportedServer = () => false;
+
 function useCameraFeatureState() {
   const [focusPoint, setFocusPoint] = useState<Point | null>(null);
   const [isFocusing, setIsFocusing] = useState(false);
@@ -1785,7 +1793,12 @@ function useCameraFeatureState() {
   const [timerRemaining, setTimerRemaining] = useState(0);
   const [isTimerActive, setIsTimerActive] = useState(false);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
-  const [isVoiceSupported] = useState(() => !!speechConstructor());
+
+  const isVoiceSupported = useSyncExternalStore(
+    noopVoiceSubscribe,
+    getVoiceSupportedClient,
+    getVoiceSupportedServer,
+  );
 
   const [lastVoiceCommand, setLastVoiceCommand] =
     useState<CameraVoiceCommand | null>(null);
@@ -2189,36 +2202,28 @@ function useCameraVoiceActions({
 }: VoiceActionsInput) {
   const { stopVoiceListening, stopRecording, createError } = core;
 
-  const startVoiceListening = useCallback(
-    (
-      requestedLanguage?: string,
-      overrideCommand?: UseCameraOptions["onVoiceCommand"],
-    ) =>
-      listenForCameraCommands(
-        {
-          refs,
-          setters,
-          voiceOptions: {
-            language: config.voiceOptions?.language,
-            continuous: config.voiceOptions?.continuous,
-            confidenceThreshold: config.voiceOptions?.confidenceThreshold,
-          },
-          enableVoiceControl: config.enableVoiceControl,
-          onVoiceCommand: config.onVoiceCommand,
-          capture: media.capture,
-          startRecording: media.startRecording,
-          stopRecording,
-          switchCamera: media.switchCamera,
-          zoomIn: media.zoomIn,
-          zoomOut: media.zoomOut,
-          toggleFlash: media.toggleFlash,
-          startTimer: media.startTimer,
-          stopVoiceListening,
-          createError,
-        },
-        requestedLanguage,
-        overrideCommand,
-      ),
+  const voiceContext: VoiceContext = useMemo(
+    () => ({
+      refs,
+      setters,
+      voiceOptions: {
+        language: config.voiceOptions?.language,
+        continuous: config.voiceOptions?.continuous,
+        confidenceThreshold: config.voiceOptions?.confidenceThreshold,
+      },
+      enableVoiceControl: config.enableVoiceControl,
+      onVoiceCommand: config.onVoiceCommand,
+      capture: media.capture,
+      startRecording: media.startRecording,
+      stopRecording,
+      switchCamera: media.switchCamera,
+      zoomIn: media.zoomIn,
+      zoomOut: media.zoomOut,
+      toggleFlash: media.toggleFlash,
+      startTimer: media.startTimer,
+      stopVoiceListening,
+      createError,
+    }),
     [
       config.enableVoiceControl,
       config.onVoiceCommand,
@@ -2238,6 +2243,25 @@ function useCameraVoiceActions({
       stopRecording,
       stopVoiceListening,
     ],
+  );
+
+  const voiceContextRef = useRef(voiceContext);
+
+  useEffect(() => {
+    voiceContextRef.current = voiceContext;
+  }, [voiceContext]);
+
+  const startVoiceListening = useCallback(
+    (
+      requestedLanguage?: string,
+      overrideCommand?: UseCameraOptions["onVoiceCommand"],
+    ) =>
+      listenForCameraCommands(
+        () => voiceContextRef.current,
+        requestedLanguage,
+        overrideCommand,
+      ),
+    [],
   );
 
   const toggleVoiceListening = useCallback(() => {
@@ -2291,6 +2315,11 @@ function useCameraInputEffects({ config, refs, core, media }: EffectsInput) {
     (type: CameraGestureState["gestureType"]) => config.onGestureEnd?.(type),
   );
 
+  const handleSetZoom = useEffectEvent((level: number) => media.setZoom(level));
+  const handleSwitchCamera = useEffectEvent(() => media.switchCamera());
+  const handleStartTimer = useEffectEvent(() => media.startTimer());
+  const handleFocusAt = useEffectEvent((point: Point) => media.focusAt(point));
+
   useEffect(
     () =>
       bindCameraGestures({
@@ -2306,10 +2335,10 @@ function useCameraInputEffects({ config, refs, core, media }: EffectsInput) {
         },
         gestureStarted,
         gestureEnded,
-        setZoom: media.setZoom,
-        switchCamera: media.switchCamera,
-        startTimer: media.startTimer,
-        focusAt: media.focusAt,
+        setZoom: handleSetZoom,
+        switchCamera: handleSwitchCamera,
+        startTimer: handleStartTimer,
+        focusAt: handleFocusAt,
       }),
     [
       config.enableGestures,
@@ -2318,10 +2347,6 @@ function useCameraInputEffects({ config, refs, core, media }: EffectsInput) {
       config.gestureOptions?.enableSwipeToSwitch,
       config.gestureOptions?.enableTapToFocus,
       config.gestureOptions?.zoomSensitivity,
-      media.focusAt,
-      media.setZoom,
-      media.startTimer,
-      media.switchCamera,
       refs,
     ],
   );

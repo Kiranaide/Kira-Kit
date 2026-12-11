@@ -63,6 +63,9 @@ export interface UseOptimisticCommitReturn<T> {
   runCommit: (next: T) => Promise<boolean>;
 }
 
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 export function useOptimisticCommit<T>({
   value,
   onCommit,
@@ -77,7 +80,7 @@ export function useOptimisticCommit<T>({
   const inFlightCountRef = React.useRef(0);
   const latestValueRef = React.useRef(value);
 
-  React.useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     latestValueRef.current = value;
   }, [value]);
 
@@ -135,8 +138,8 @@ export function useOptimisticCommit<T>({
 
   const commit = React.useCallback(
     (next: T) => {
-      React.startTransition(() => {
-        void runCommit(next);
+      React.startTransition(async () => {
+        await runCommit(next);
       });
     },
     [runCommit],

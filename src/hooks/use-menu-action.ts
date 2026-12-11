@@ -112,6 +112,9 @@ export interface UseMenuActionResult {
  * per-invocation AbortController aborted on close/switch/session change, and a
  * generation guard preventing late results from updating a newer session.
  */
+const useIsomorphicLayoutEffect =
+  typeof window === "undefined" ? React.useEffect : React.useLayoutEffect;
+
 export function useMenuAction({
   sessionKey,
   onSuccess,
@@ -154,7 +157,7 @@ export function useMenuAction({
     setMessage("");
   }, []);
 
-  React.useLayoutEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const request = operation.current;
 
     return () => {
