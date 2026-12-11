@@ -20,14 +20,21 @@ const dialogContentVariants = cva(
   },
 );
 
-const DialogModalContext = React.createContext(true);
+type DialogModalMode = NonNullable<DialogPrimitive.Root.Props["modal"]>;
+
+const DialogModalContext = React.createContext<DialogModalMode>(true);
+
+function hasSlotContent(node: React.ReactNode): boolean {
+  return node != null && node !== false && node !== true && node !== "";
+}
 
 function Dialog<Payload = unknown>({
   modal = true,
+  disablePointerDismissal,
   ...props
 }: DialogPrimitive.Root.Props<Payload>) {
   return (
-    <DialogModalContext.Provider value={modal === true}>
+    <DialogModalContext.Provider value={modal}>
       <DialogPrimitive.Root
         data-slot="dialog"
         modal={modal}
@@ -36,9 +43,9 @@ function Dialog<Payload = unknown>({
         // non-modal dialogs actually stay open while the page is used; Esc,
         // Dialog.Close and forms still close it. An explicit consumer prop wins.
         disablePointerDismissal={
-          modal === false && props.disablePointerDismissal === undefined
+          disablePointerDismissal === undefined && modal === false
             ? true
-            : props.disablePointerDismissal
+            : disablePointerDismissal
         }
         {...props}
       />
@@ -97,20 +104,22 @@ function DialogContent({
   ...props
 }: DialogContentProps) {
   const modal = React.useContext(DialogModalContext);
+  const showOverlay = modal === true;
+  const nonModal = modal === false;
 
   return (
     <DialogPortal {...portalProps}>
-      {modal && <DialogOverlay />}
-      <div
+      {showOverlay && <DialogOverlay />}
+      <DialogPrimitive.Viewport
         data-slot="dialog-viewport"
         className={cn(
           "pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4",
-          { "justify-end items-start": !modal },
+          { "justify-end items-start": nonModal },
         )}
       >
         <DialogPrimitive.Popup
           data-slot="dialog-content"
-          data-non-modal={modal ? undefined : ""}
+          data-non-modal={nonModal ? "" : undefined}
           className={cn(
             dialogContentVariants({ size }),
             { "overflow-hidden": scrollable },
@@ -128,7 +137,7 @@ function DialogContent({
             </DialogClose>
           )}
         </DialogPrimitive.Popup>
-      </div>
+      </DialogPrimitive.Viewport>
     </DialogPortal>
   );
 }
@@ -232,12 +241,12 @@ function KiraDialog({
       <DialogContent {...contentProps}>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
-          {description != null && (
+          {hasSlotContent(description) && (
             <DialogDescription>{description}</DialogDescription>
           )}
         </DialogHeader>
         <DialogBody>{children}</DialogBody>
-        {footer != null && <DialogFooter>{footer}</DialogFooter>}
+        {hasSlotContent(footer) && <DialogFooter>{footer}</DialogFooter>}
       </DialogContent>
     </Dialog>
   );
