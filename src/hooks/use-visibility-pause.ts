@@ -46,8 +46,10 @@ export function useVisibilityPause(
       return;
     }
 
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry) setInView(entry.isIntersecting);
+    const observer = new IntersectionObserver((entries) => {
+      const latest = entries.at(-1);
+
+      if (latest) setInView(latest.isIntersecting);
     });
 
     observer.observe(node);
