@@ -856,7 +856,7 @@ function spotlightSections<T>({
     label: string,
     candidates: SpotlightItemType<T>[],
   ) => {
-    const sectionItems = candidates.filter(
+    const sectionItems = uniqueItems(candidates).filter(
       (item) => contains(item.id) && !usedIds.includes(item.id),
     );
 
@@ -1243,6 +1243,8 @@ function SpotlightRemoteEmpty<T>({
 }: {
   model: ReturnType<typeof useKiraSpotlightModel<T>>;
 }) {
+  const effectiveMin = Math.max(1, model.minQueryLength);
+
   return model.activeSearch &&
     model.snapshot.key === model.key &&
     model.snapshot.error ? (
@@ -1260,9 +1262,8 @@ function SpotlightRemoteEmpty<T>({
       <EmptySearch
         size="sm"
         description={
-          model.hasSearch &&
-          model.query.trim().length < Math.max(1, model.minQueryLength)
-            ? `Type at least ${Math.max(1, model.minQueryLength)} character${model.minQueryLength === 1 ? "" : "s"} to search.`
+          model.hasSearch && model.query.trim().length < effectiveMin
+            ? `Type at least ${effectiveMin} character${effectiveMin === 1 ? "" : "s"} to search.`
             : "Try another phrase, change the scope, or clear your search."
         }
       />
