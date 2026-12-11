@@ -1004,7 +1004,7 @@ export default function ButtonPage() {
       <PageHeader
         title="Button"
         description="A versatile Base UI button family with semantic variants, five height tiers, hold-to-confirm, loading spinners, and optimistic toggles."
-        version="v3.0.0"
+        version="v3.0.1"
       />
 
       <FeatureGrid
@@ -1448,6 +1448,19 @@ const buttonPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const buttonPageChangelogEntries = [
+  {
+    version: "3.0.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Hold-to-confirm cancellation, ExpandableIconButton direction, and loading a11y",
+        description:
+          "Cancelled hold timers on pointercancel, blur, or disabled transitions and restricted triggers to primary pointer presses; fixed expandDirection='left' on ExpandableIconButton; added data-disabled styling for focusableWhenDisabled; prevented duplicate sr-only loading text; and preserved leftIcon plus single-flight commits in KiraButton toggle mode.",
+      },
+    ],
+  },
   {
     version: "3.0.0",
     date: "26 November 2026",
