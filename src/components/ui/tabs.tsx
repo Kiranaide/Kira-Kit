@@ -405,8 +405,40 @@ function TabsScrollButton({
   );
 }
 
+function assignDivRef(
+  ref: React.Ref<HTMLDivElement> | undefined,
+  node: HTMLDivElement | null,
+) {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React.Ref is a callback-or-RefObject union; distinguishing callback refs is required by React.
+  if (typeof ref === "function") {
+    ref(node);
+  } else if (ref) {
+    ref.current = node;
+  }
+}
+
+function scrollTabsListByStep(
+  listEl: HTMLDivElement | null,
+  orientation: "horizontal" | "vertical",
+  direction: 1 | -1,
+  reducedMotion: boolean,
+) {
+  if (!listEl) return;
+
+  const vertical = orientation === "vertical";
+  const amount = (vertical ? listEl.clientHeight : listEl.clientWidth) * 0.8;
+  const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
+
+  listEl.scrollBy(
+    vertical
+      ? { top: direction * amount, behavior }
+      : { left: direction * amount, behavior },
+  );
+}
+
 // oxlint-disable-next-line complexity -- orthogonal display concern flags over one element.
 function TabsList({
+  ref,
   className,
   variant,
   showIndicator: showIndicatorProp,
@@ -416,6 +448,14 @@ function TabsList({
 }: TabsListProps) {
   const ctx = useTabsContext();
   const [listEl, setListEl] = React.useState<HTMLDivElement | null>(null);
+
+  const mergedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      setListEl(node);
+      assignDivRef(ref, node);
+    },
+    [ref],
+  );
 
   const { canStart, canEnd, hasOverflow } = useTabsOverflow(
     listEl,
@@ -427,19 +467,8 @@ function TabsList({
   const finalVariant = variant ?? ctx.variant;
   const shouldShowIndicator = showIndicatorProp ?? ctx.showIndicator;
 
-  const handleScrollStep = (direction: 1 | -1) => {
-    if (!listEl) return;
-
-    const vertical = ctx.orientation === "vertical";
-    const amount = (vertical ? listEl.clientHeight : listEl.clientWidth) * 0.8;
-    const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
-
-    listEl.scrollBy(
-      vertical
-        ? { top: direction * amount, behavior }
-        : { left: direction * amount, behavior },
-    );
-  };
+  const handleScrollStep = (direction: 1 | -1) =>
+    scrollTabsListByStep(listEl, ctx.orientation, direction, reducedMotion);
 
   const scrollableList = (
     <TabsPrimitive.List
@@ -460,7 +489,7 @@ function TabsList({
         className,
       )}
       {...props}
-      ref={setListEl}
+      ref={mergedRef}
     >
       {children}
       {shouldShowIndicator && <TabsIndicatorInternal />}
@@ -806,7 +835,7 @@ function TabCloseAffordance({
           "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
           dirty &&
             !closePending &&
-            "opacity-0 group-hover:opacity-100 group-data-active:opacity-100",
+            "opacity-0 group-hover/tab-item:opacity-100 group-has-data-active/tab-item:opacity-100",
           closePending && "motion-safe:animate-pulse",
         )}
       />
@@ -815,7 +844,7 @@ function TabCloseAffordance({
         <span
           data-slot="tabs-dirty-dot"
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning group-hover:opacity-0 group-data-active:opacity-0"
+          className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning group-hover/tab-item:opacity-0 group-has-data-active/tab-item:opacity-0"
         />
       )}
     </button>
@@ -835,24 +864,27 @@ function resolveCloseLabel(children: React.ReactNode): string {
   return "Close tab";
 }
 
+function resolveReorderLabel(children: React.ReactNode): string {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- label is app-authored ReactNode; string vs node is the domain distinction for aria-label.
+  if (isStringProp(children)) {
+    return `Reorder ${children}`;
+  }
+
+  return "Reorder tab";
+}
+
 interface TabTriggerTrailingProps {
-  children: React.ReactNode;
   badge: React.ReactNode;
   badgeColor: NonNullable<TabsTriggerProps["badgeColor"]>;
   dirty: boolean;
   closable: boolean;
-  closePending: boolean;
-  onClose: (e: React.MouseEvent) => void;
 }
 
 function TabTriggerTrailing({
-  children,
   badge,
   badgeColor,
   dirty,
   closable,
-  closePending,
-  onClose,
 }: TabTriggerTrailingProps) {
   return (
     <>
@@ -876,6 +908,36 @@ function TabTriggerTrailing({
           className="absolute top-1.5 inset-e-1.5 size-1.5 rounded-full bg-warning group-data-active:hidden"
         />
       )}
+    </>
+  );
+}
+
+function TabsTriggerShell({
+  dragHandle,
+  closable,
+  dirty,
+  closePending,
+  children,
+  onClose,
+  tab,
+}: {
+  dragHandle: React.ReactNode;
+  closable: boolean;
+  dirty: boolean;
+  closePending: boolean;
+  children: React.ReactNode;
+  onClose: (e: React.MouseEvent) => void;
+  tab: React.ReactNode;
+}) {
+  if (!closable && !dragHandle) return tab;
+
+  return (
+    <span
+      data-slot="tabs-trigger-wrapper"
+      className="group/tab-item relative inline-flex items-center group-data-scrollable/list:shrink-0"
+    >
+      {dragHandle}
+      {tab}
       {closable && (
         <TabCloseAffordance
           closeLabel={resolveCloseLabel(children)}
@@ -884,7 +946,7 @@ function TabTriggerTrailing({
           onClose={onClose}
         />
       )}
-    </>
+    </span>
   );
 }
 
@@ -919,19 +981,16 @@ function TabsTrigger({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (
-      !closePending &&
-      closable &&
-      (e.key === "Delete" || e.key === "Backspace")
-    ) {
-      e.preventDefault();
+    if (closePending || !closable) return;
 
+    if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
       // SAFETY: same string-value invariant as handleClose above.
       onClose?.(value as string);
     }
   };
 
-  return (
+  const tab = (
     <TabsPrimitive.Tab
       data-slot="tabs-trigger"
       data-close-pending={closePending || undefined}
@@ -949,7 +1008,6 @@ function TabsTrigger({
       )}
       {...props}
     >
-      {dragHandle}
       {icon && (
         <span
           data-slot="tabs-icon"
@@ -965,12 +1023,21 @@ function TabsTrigger({
         badgeColor={badgeColor}
         dirty={dirty}
         closable={closable}
-        closePending={closePending}
-        onClose={handleClose}
-      >
-        {children}
-      </TabTriggerTrailing>
+      />
     </TabsPrimitive.Tab>
+  );
+
+  return (
+    <TabsTriggerShell
+      dragHandle={dragHandle}
+      closable={closable}
+      dirty={dirty}
+      closePending={closePending}
+      onClose={handleClose}
+      tab={tab}
+    >
+      {children}
+    </TabsTriggerShell>
   );
 }
 
@@ -1119,24 +1186,27 @@ function useSortableTab(item: TabItem) {
     style.zIndex = 20;
   }
 
+  const { role: _dragRole, ...dragButtonAttributes } = attributes;
+
   const dragHandle = (
-    <span
-      {...attributes}
+    <button
+      type="button"
+      {...dragButtonAttributes}
       {...listeners}
       data-slot="tabs-drag-handle"
-      aria-hidden="true"
+      aria-label={resolveReorderLabel(item.label)}
       // Merge, don't replace: overriding listeners.onPointerDown would stop
       // dnd-kit's PointerSensor from ever seeing pointerdown, killing drags.
-      // stopPropagation only keeps the parent Tab from treating it as a press.
+      // stopPropagation keeps surrounding listeners from treating it as a press.
       onPointerDown={(event) => {
         listeners?.onPointerDown?.(event);
         event.stopPropagation();
       }}
-      className="-ms-1 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing touch-none"
+      className="inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing touch-none"
     >
       {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-      <IconGripVertical className="size-3.5" />
-    </span>
+      <IconGripVertical aria-hidden="true" className="size-3.5" />
+    </button>
   );
 
   return { setNodeRef, style, dragHandle };
@@ -1145,8 +1215,8 @@ function useSortableTab(item: TabItem) {
 /**
  * TabsTrigger wrapped for dnd-kit when `reorderable` is on. The sortable node
  * ref/style go on a wrapper span so the Base UI Tab DOM registration (roving
- * tabindex composites) stays untouched; the drag handle renders INSIDE the
- * trigger as the leading slot.
+ * tabindex composites) stays untouched; the drag handle renders as a sibling
+ * of the trigger button to avoid nesting interactive elements.
  */
 function SortableTab({
   item,
@@ -1172,7 +1242,6 @@ function SortableTab({
       onClose={onClose}
       dirty={item.dirty}
       closePending={closePending}
-      dragHandle={reorderable ? dragHandle : undefined}
     >
       {item.label}
     </TabsTrigger>
@@ -1186,8 +1255,9 @@ function SortableTab({
     <span
       ref={setNodeRef}
       style={style}
-      className="inline-flex group-data-scrollable/list:shrink-0"
+      className="inline-flex items-center group-data-scrollable/list:shrink-0"
     >
+      {dragHandle}
       {trigger}
     </span>
   );
@@ -1257,19 +1327,35 @@ function useCloseGuard(
     Record<string, boolean>
   >({});
 
+  const itemsRef = React.useRef(items);
+  const activeValueRef = React.useRef(activeValue);
+  const selectValueRef = React.useRef(selectValue);
+  const onCloseRef = React.useRef(onClose);
+
+  React.useEffect(() => {
+    itemsRef.current = items;
+    activeValueRef.current = activeValue;
+    selectValueRef.current = selectValue;
+    onCloseRef.current = onClose;
+  });
+
   const runClose = (closedValue: string) => {
-    const idx = items.findIndex((i) => i.value === closedValue);
-    const next = items.filter((i) => i.value !== closedValue);
+    const currentItems = itemsRef.current;
+    const idx = currentItems.findIndex((i) => i.value === closedValue);
+
+    if (idx === -1) return;
+
+    const next = currentItems.filter((i) => i.value !== closedValue);
 
     // If the active tab was closed, move to the FOLLOWING tab in reading
     // order, wrapping to first (WAI-ARIA APG tabs pattern).
-    if (activeValue === closedValue && next.length > 0) {
+    if (activeValueRef.current === closedValue && next.length > 0) {
       const neighbour = next[idx] ?? next[0];
-      selectValue(neighbour.value);
+      selectValueRef.current(neighbour.value);
     }
 
-    setItems(next);
-    onClose?.(closedValue);
+    setItems((prev) => prev.filter((i) => i.value !== closedValue));
+    onCloseRef.current?.(closedValue);
   };
 
   const handleClose = (closedValue: string) => {

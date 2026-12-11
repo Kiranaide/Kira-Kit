@@ -349,6 +349,23 @@ function usePopoverDraftGuard<Payload>({
     if (activeConfirmation) keepRef.current?.focus();
   }, [activeConfirmation]);
 
+  const requestConfirmation = (
+    switching: boolean,
+    triggerId: string | undefined,
+  ) => {
+    if (confirmation === null) {
+      lastFocused.current =
+        document.activeElement instanceof HTMLElement
+          ? document.activeElement
+          : null;
+    }
+
+    setConfirmation({
+      switchTrigger: switching,
+      triggerId,
+    });
+  };
+
   const change: NonNullable<PopoverProps<Payload>["onOpenChange"]> = (
     next,
     details,
@@ -364,14 +381,7 @@ function usePopoverDraftGuard<Payload>({
       details.cancel();
 
       if (!preventClose) {
-        lastFocused.current =
-          document.activeElement instanceof HTMLElement
-            ? document.activeElement
-            : null;
-        setConfirmation({
-          switchTrigger: switching,
-          triggerId: details.trigger?.id,
-        });
+        requestConfirmation(switching, details.trigger?.id);
       }
     }
 

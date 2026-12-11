@@ -1444,7 +1444,9 @@ function AnnouncementBarMessageView({
           data-slot="announcement-bar-marquee"
           className={cn({ "animate-marquee whitespace-nowrap": moving })}
           style={moving ? { animationIterationCount: 3 } : undefined}
-          onAnimationEnd={() => setPaused(true)}
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setPaused(true);
+          }}
         >
           {children}
         </div>

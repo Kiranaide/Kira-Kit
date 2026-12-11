@@ -503,18 +503,33 @@ interface UndoStripProps {
 }
 
 function UndoStrip({ onPause, onResume, onUndo }: UndoStripProps) {
+  const hoveredRef = React.useRef(false);
+  const focusedRef = React.useRef(false);
+
   return (
     <div
       data-slot="alert-undo"
       className="flex items-center justify-between gap-2 rounded-lg border border-border bg-muted/40 px-3 py-1.5 text-xs text-muted-foreground"
-      onMouseEnter={onPause}
-      onMouseLeave={onResume}
-      onFocusCapture={onPause}
+      onMouseEnter={() => {
+        hoveredRef.current = true;
+        onPause();
+      }}
+      onMouseLeave={() => {
+        hoveredRef.current = false;
+
+        if (!focusedRef.current) onResume();
+      }}
+      onFocusCapture={() => {
+        focusedRef.current = true;
+        onPause();
+      }}
       onBlurCapture={(e) => {
         // SAFETY: relatedTarget is null (focus left the window) or a Node
         // in the same document; contains() only needs null vs Node.
         if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-          onResume();
+          focusedRef.current = false;
+
+          if (!hoveredRef.current) onResume();
         }
       }}
     >
@@ -614,7 +629,9 @@ function KiraMeta({ relative, copyable, copied, onCopy }: KiraMetaProps) {
   return (
     <div data-slot="alert-meta" className="flex items-center gap-2">
       {relative && (
-        <span className="text-xs opacity-70 whitespace-nowrap">{relative}</span>
+        <span className="text-xs tabular-nums opacity-70 whitespace-nowrap">
+          {relative}
+        </span>
       )}
       {copyable && (
         <button

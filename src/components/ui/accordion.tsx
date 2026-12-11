@@ -933,8 +933,21 @@ function AccordionContentBody({
   );
 }
 
+function mergeElementRefs<T>(...refs: Array<React.Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (isFunctionProp(ref)) {
+        ref(node);
+      } else if (ref && "current" in ref) {
+        ref.current = node;
+      }
+    }
+  };
+}
+
 function AccordionContent(input: AccordionContentProps) {
   const {
+    ref,
     className,
     children,
     size,
@@ -955,7 +968,7 @@ function AccordionContent(input: AccordionContentProps) {
 
   return (
     <AccordionPrimitive.Panel
-      ref={panelRef}
+      ref={mergeElementRefs(panelRef, ref)}
       data-slot="accordion-panel"
       keepMounted
       className={cn(
@@ -1211,33 +1224,49 @@ function normalizeStringValues(
   return values.filter(isStringProp);
 }
 
+function readPersistedOpenValues(
+  persistKey: string | undefined,
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"],
+): string[] {
+  const fallback = normalizeStringValues(defaultValue);
+
+  if (!persistKey || typeof window === "undefined") return fallback;
+
+  try {
+    const stored = localStorage.getItem(`accordion-open-${persistKey}`);
+
+    if (!stored) return fallback;
+
+    const parsed: unknown = JSON.parse(stored);
+
+    if (!Array.isArray(parsed)) return fallback;
+
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored JSON is untrusted I/O; keep only string item values.
+    return parsed.filter(isStringProp);
+  } catch {
+    return fallback;
+  }
+}
+
 /** Restore and persist the open-value set under a localStorage key. */
 function usePersistedOpenValues(
   persistKey?: string,
   defaultValue?: AccordionPrimitive.Root.Props["defaultValue"],
 ) {
-  const [openValues, setOpenValues] = React.useState<string[]>(() => {
-    const fallback = normalizeStringValues(defaultValue);
+  const [openValues, setOpenValues] = React.useState<string[]>(() =>
+    readPersistedOpenValues(persistKey, defaultValue),
+  );
 
-    if (!persistKey || typeof window === "undefined") return fallback;
-
-    try {
-      const stored = localStorage.getItem(`accordion-open-${persistKey}`);
-
-      if (!stored) return fallback;
-
-      const parsed: unknown = JSON.parse(stored);
-
-      if (!Array.isArray(parsed)) return fallback;
-
-      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored JSON is untrusted I/O; keep only string item values.
-      return parsed.filter(isStringProp);
-    } catch {
-      return fallback;
-    }
-  });
+  const hydratedKeyRef = React.useRef<string | undefined>(persistKey);
 
   React.useEffect(() => {
+    if (hydratedKeyRef.current !== persistKey) {
+      hydratedKeyRef.current = persistKey;
+      setOpenValues(readPersistedOpenValues(persistKey, defaultValue));
+
+      return;
+    }
+
     if (!persistKey || typeof window === "undefined") return;
 
     try {
@@ -1248,7 +1277,7 @@ function usePersistedOpenValues(
     } catch {
       // ignore storage failures (private mode / quota)
     }
-  }, [persistKey, openValues]);
+  }, [persistKey, openValues, defaultValue]);
 
   return { openValues, setOpenValues };
 }
@@ -1258,9 +1287,16 @@ function useHashDeepLink(
   deepLink: boolean,
   initialItems: AccordionItemData[],
   reducedMotion: boolean,
-  setOpenValues: React.Dispatch<React.SetStateAction<string[]>>,
+  openValues: string[],
+  onOpenValuesChange: (next: string[]) => void,
 ) {
   const initialItemsRef = React.useRef(initialItems);
+
+  const openHashTarget = React.useEffectEvent((target: string) => {
+    if (!openValues.includes(target)) {
+      onOpenValuesChange([...openValues, target]);
+    }
+  });
 
   React.useEffect(() => {
     if (!deepLink || typeof window === "undefined") return;
@@ -1281,14 +1317,9 @@ function useHashDeepLink(
 
     if (!exists) return;
 
-    setOpenValues((prev) => {
-      if (prev.includes(target)) return prev;
-
-      return [...prev, target];
-    });
-
+    openHashTarget(target);
     scrollTriggerIntoView(target, reducedMotion);
-  }, [deepLink, reducedMotion, setOpenValues]);
+  }, [deepLink, reducedMotion]);
 }
 
 /** dnd-kit wiring for the draggable accordion mode. */
@@ -1374,7 +1405,7 @@ function AccordionSearchHeader({
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={searchPlaceholder}
           aria-label="Search accordion items"
-          className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-base md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
         />
       </div>
       {visibleCount === 0 && (
@@ -1713,19 +1744,16 @@ function useAccordionSearch(
 /** Expand/collapse-all handlers over the flattened item list. */
 function useExpandCollapseAll(
   items: AccordionItemData[],
-  deepLink: boolean,
-  setOpenValues: React.Dispatch<React.SetStateAction<string[]>>,
+  onOpenValuesChange: (next: string[]) => void,
 ) {
   const handleExpandAll = React.useCallback(() => {
     const allValues = flattenItems(items).map((item) => item.value);
-    setOpenValues(allValues);
-    syncHashToOpenValue(deepLink, allValues);
-  }, [items, deepLink, setOpenValues]);
+    onOpenValuesChange(allValues);
+  }, [items, onOpenValuesChange]);
 
   const handleCollapseAll = React.useCallback(() => {
-    setOpenValues([]);
-    syncHashToOpenValue(deepLink, []);
-  }, [deepLink, setOpenValues]);
+    onOpenValuesChange([]);
+  }, [onOpenValuesChange]);
 
   return { handleExpandAll, handleCollapseAll };
 }
@@ -1786,13 +1814,33 @@ function KiraAccordionChrome({
 /** Manage open-set state and sync the URL hash on each change. */
 function useOpenValues(
   persistKey: string | undefined,
+  valueProp: AccordionPrimitive.Root.Props["value"],
   defaultValue: AccordionPrimitive.Root.Props["defaultValue"],
   deepLink: boolean,
   onValueChange?: AccordionPrimitive.Root.Props["onValueChange"],
 ) {
-  const { openValues, setOpenValues } = usePersistedOpenValues(
-    persistKey,
-    defaultValue,
+  const {
+    openValues: internalOpenValues,
+    setOpenValues: setInternalOpenValues,
+  } = usePersistedOpenValues(persistKey, defaultValue);
+
+  const isControlled = valueProp !== undefined;
+
+  const openValues = React.useMemo(
+    () =>
+      isControlled ? normalizeStringValues(valueProp) : internalOpenValues,
+    [isControlled, valueProp, internalOpenValues],
+  );
+
+  const updateOpenValues = React.useCallback(
+    (next: string[]) => {
+      if (!isControlled) setInternalOpenValues(next);
+
+      // SAFETY: programmatic updates (Expand/Collapse All, hash deep-link) have no Base UI DOM eventDetails.
+      (onValueChange as ((value: unknown[]) => void) | undefined)?.(next);
+      syncHashToOpenValue(deepLink, next);
+    },
+    [isControlled, setInternalOpenValues, onValueChange, deepLink],
   );
 
   const handleValueChange: AccordionPrimitive.Root.Props["onValueChange"] = (
@@ -1800,13 +1848,15 @@ function useOpenValues(
     ...args
   ) => {
     const normalized = normalizeStringValues(value);
-    setOpenValues(normalized);
+
+    if (!isControlled) setInternalOpenValues(normalized);
+
     onValueChange?.(value, ...args);
 
     syncHashToOpenValue(deepLink, normalized);
   };
 
-  return { openValues, setOpenValues, handleValueChange };
+  return { openValues, updateOpenValues, handleValueChange };
 }
 
 /** Shared expand/collapse button styling; motion transitions gated by reduced motion. */
@@ -1822,6 +1872,7 @@ interface UseKiraAccordionStateOptions {
   initialItems: AccordionItemData[];
   onReorder?: (items: AccordionItemData[]) => void;
   persistKey?: string;
+  value?: AccordionPrimitive.Root.Props["value"];
   defaultValue?: AccordionPrimitive.Root.Props["defaultValue"];
   deepLink: boolean;
   onValueChange?: AccordionPrimitive.Root.Props["onValueChange"];
@@ -1833,6 +1884,7 @@ function useKiraAccordionState({
   initialItems,
   onReorder,
   persistKey,
+  value,
   defaultValue,
   deepLink,
   onValueChange,
@@ -1842,14 +1894,21 @@ function useKiraAccordionState({
   const { items, setItems } = useAccordionItems(initialItems, onReorder);
   const [query, setQuery] = React.useState("");
 
-  const { openValues, setOpenValues, handleValueChange } = useOpenValues(
+  const { openValues, updateOpenValues, handleValueChange } = useOpenValues(
     persistKey,
+    value,
     defaultValue,
     deepLink,
     onValueChange,
   );
 
-  useHashDeepLink(deepLink, initialItems, reducedMotion, setOpenValues);
+  useHashDeepLink(
+    deepLink,
+    initialItems,
+    reducedMotion,
+    openValues,
+    updateOpenValues,
+  );
 
   const { visibleItems, highlightQuery } = useAccordionSearch(
     searchable,
@@ -1861,8 +1920,7 @@ function useKiraAccordionState({
 
   const { handleExpandAll, handleCollapseAll } = useExpandCollapseAll(
     items,
-    deepLink,
-    setOpenValues,
+    updateOpenValues,
   );
 
   return {
@@ -1900,12 +1958,10 @@ function KiraAccordion(input: KiraAccordionProps) {
     searchPlaceholder,
     hiddenUntilFound,
     deepLink,
+    value,
     defaultValue,
     ...accordionProps
-  } = resolveComponentDefaults(input, {
-    ...KIRA_ACCORDION_CORE_DEFAULTS,
-    ...KIRA_ACCORDION_DEFAULTS,
-  });
+  } = resolveComponentDefaults(input, KIRA_ACCORDION_ALL_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
 
@@ -1913,6 +1969,7 @@ function KiraAccordion(input: KiraAccordionProps) {
     initialItems,
     onReorder,
     persistKey,
+    value,
     defaultValue,
     deepLink,
     onValueChange,
@@ -2004,6 +2061,11 @@ const KIRA_ACCORDION_CORE_DEFAULTS = {
   dragHandlePosition: "start",
   searchPlaceholder: "Search…",
   hiddenUntilFound: false,
+} as const;
+
+const KIRA_ACCORDION_ALL_DEFAULTS = {
+  ...KIRA_ACCORDION_CORE_DEFAULTS,
+  ...KIRA_ACCORDION_DEFAULTS,
 } as const;
 
 export {

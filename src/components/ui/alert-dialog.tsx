@@ -734,8 +734,15 @@ function useKiraAlertDialogEffects({
     if (!isOpen || safeDelay <= 0) return;
 
     const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible")
-        setRemaining((value) => Math.max(0, value - 1));
+      if (document.visibilityState === "visible") {
+        setRemaining((value) => {
+          const next = Math.max(0, value - 1);
+
+          if (next <= 0) window.clearInterval(timer);
+
+          return next;
+        });
+      }
     }, 1000);
 
     return () => window.clearInterval(timer);

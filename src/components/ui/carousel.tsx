@@ -961,7 +961,7 @@ function useLightboxSlideshow({
 
       gsap.killTweensOf(bar);
 
-      if (!open || !isPlaying || imagesLength <= 1) {
+      if (!open || !isPlaying || imagesLength <= 1 || prefersReducedMotion) {
         gsap.set(bar, { scaleX: 0 });
 
         return;
@@ -972,7 +972,7 @@ function useLightboxSlideshow({
         { scaleX: 0 },
         {
           scaleX: 1,
-          duration: prefersReducedMotion ? 0 : LIGHTBOX_SLIDESHOW_MS / 1000,
+          duration: LIGHTBOX_SLIDESHOW_MS / 1000,
           ease: "none",
           repeat: -1,
         },
@@ -1235,11 +1235,14 @@ const CarouselLightbox = React.forwardRef<
             onKeyDown={state.actions.handleKeyDown}
             {...props}
           >
+            <DialogPrimitive.Title className="sr-only">
+              {activeTitle || "Image lightbox"}
+            </DialogPrimitive.Title>
             <div className="pointer-events-none absolute inset-0">
               <div className="pointer-events-auto relative flex h-full w-full items-center justify-center">
                 <div
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-x-0 top-0 z-60 h-0.5 bg-white/10"
+                  className="pointer-events-none absolute inset-x-0 top-0 z-60 h-1 bg-white/10"
                 >
                   <div
                     ref={progressRef}
@@ -1387,7 +1390,7 @@ const CarouselCounter = React.forwardRef<HTMLDivElement, CarouselCounterProps>(
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This existing live region preserves its block layout and div ref contract; output introduces form-associated semantics.
         role="status"
         aria-live="polite"
-        className={cn("text-sm text-muted-foreground", className)}
+        className={cn("text-sm tabular-nums text-muted-foreground", className)}
         {...props}
       >
         {slideCount > 0 ? selectedIndex + 1 : 0} / {slideCount}
@@ -1572,7 +1575,7 @@ function LightboxZoomControls({ zoomPan }: { zoomPan: LightboxZoomPan }) {
         onClick={zoomPan.resetTransform}
         disabled={!isTransformed}
         aria-label="Reset zoom and rotation"
-        className="min-w-12 rounded-full px-1.5 py-1 text-center text-xs font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 disabled:pointer-events-none disabled:opacity-80"
+        className="min-w-12 rounded-full px-2 py-1 text-center text-xs font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 disabled:pointer-events-none disabled:opacity-80"
       >
         {Math.round(zoomPan.zoom * 100)}%
       </button>
@@ -1598,7 +1601,7 @@ function LightboxToolbar({ state }: { state: LightboxState }) {
   const { zoomPan, actions } = state;
 
   return (
-    <div className="flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900/75 px-1.5 py-1 shadow-2xl backdrop-blur-xl">
+    <div className="flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900/75 px-2 py-1 shadow-2xl backdrop-blur-xl">
       <LightboxZoomControls zoomPan={zoomPan} />
       <div className="mx-1 h-4 w-px bg-white/20" aria-hidden="true" />
       <LightboxIconButton
@@ -1672,11 +1675,13 @@ type LightboxZoomPan = ReturnType<typeof useLightboxZoomAndPan>;
 function LightboxSideArrows({
   imagesLength,
   currentIndex,
+  chromeHidden,
   chromeFadeClass,
   goToImage,
 }: {
   imagesLength: number;
   currentIndex: number;
+  chromeHidden: boolean;
   chromeFadeClass: string;
   goToImage: (index: number) => void;
 }) {
@@ -1694,6 +1699,8 @@ function LightboxSideArrows({
         className={cn(arrowClass, "left-4")}
         onClick={() => goToImage(currentIndex - 1)}
         aria-label="Previous image"
+        aria-hidden={chromeHidden || undefined}
+        inert={chromeHidden || undefined}
       >
         <IconChevronLeft className="h-6 w-6" aria-hidden="true" />
       </button>
@@ -1702,6 +1709,8 @@ function LightboxSideArrows({
         className={cn(arrowClass, "right-4")}
         onClick={() => goToImage(currentIndex + 1)}
         aria-label="Next image"
+        aria-hidden={chromeHidden || undefined}
+        inert={chromeHidden || undefined}
       >
         <IconChevronRight className="h-6 w-6" aria-hidden="true" />
       </button>
@@ -1739,6 +1748,8 @@ function LightboxChrome({
           "pointer-events-none absolute inset-x-0 top-0 z-50 flex items-center justify-between gap-4 px-4 pt-4",
           chromeFadeClass,
         )}
+        aria-hidden={state.chromeHidden || undefined}
+        inert={state.chromeHidden || undefined}
       >
         <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-white/15 bg-zinc-900/75 px-3 py-1.5 text-xs font-medium tabular-nums text-white/90 shadow-lg backdrop-blur-xl">
           <span>
@@ -1767,7 +1778,7 @@ function LightboxChrome({
           type="button"
           onClick={state.toggleChrome}
           aria-label="Show lightbox controls"
-          className="absolute top-4 right-4 z-50 inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/60 px-3 text-xs font-medium text-white/80 backdrop-blur-md transition-opacity hover:bg-zinc-900/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          className="absolute top-4 right-4 z-50 inline-flex h-9 items-center gap-2 rounded-full border border-white/15 bg-zinc-900/60 px-3 text-xs font-medium text-white/80 backdrop-blur-md transition-opacity hover:bg-zinc-900/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
         >
           <IconEye className="h-4 w-4" aria-hidden="true" />
           <span>Controls</span>
@@ -1776,6 +1787,7 @@ function LightboxChrome({
       <LightboxSideArrows
         imagesLength={imagesLength}
         currentIndex={state.currentIndex}
+        chromeHidden={state.chromeHidden}
         chromeFadeClass={chromeFadeClass}
         goToImage={state.goToImage}
       />
@@ -1886,6 +1898,7 @@ function handleLightboxThumbKeyDown(
 ) {
   if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
   e.preventDefault();
+  e.stopPropagation();
 
   const delta = e.key === "ArrowLeft" ? -1 : 1;
 
@@ -1990,9 +2003,11 @@ function LightboxBottomDock({
           "absolute bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 flex-col items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none",
           chromeHidden && "pointer-events-none opacity-0",
         )}
+        aria-hidden={chromeHidden || undefined}
+        inert={chromeHidden || undefined}
       >
         {activeTitle && (
-          <p className="max-w-md truncate rounded-full border border-white/10 bg-zinc-900/75 px-3.5 py-1 text-xs font-medium text-white/95 shadow-lg backdrop-blur-xl">
+          <p className="max-w-md truncate rounded-full border border-white/10 bg-zinc-900/75 px-4 py-1 text-xs font-medium text-white/95 shadow-lg backdrop-blur-xl">
             {activeTitle}
           </p>
         )}
@@ -2034,10 +2049,10 @@ function LightboxKeyboardHelp({ onClose }: { onClose: () => void }) {
           {LIGHTBOX_SHORTCUTS.map(([keyLabel, description]) => (
             <div
               key={keyLabel}
-              className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1.5"
+              className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-3 py-1.5"
             >
               <span className="text-xs text-white/75">{description}</span>
-              <kbd className="shrink-0 rounded border border-white/15 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-white">
+              <kbd className="shrink-0 rounded border border-white/15 bg-zinc-800 px-2 py-0.5 font-mono text-xs text-white">
                 {keyLabel}
               </kbd>
             </div>
@@ -3041,6 +3056,14 @@ function handleLightboxShortcutKey(
     e.stopPropagation();
     chrome.setShowKeyboardHelp(false);
 
+    return;
+  }
+
+  if (
+    key.length === 1 &&
+    e.target instanceof Element &&
+    e.target.closest("button, a, input, textarea, select, [role='button']")
+  ) {
     return;
   }
 

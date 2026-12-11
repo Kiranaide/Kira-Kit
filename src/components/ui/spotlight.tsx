@@ -1012,7 +1012,11 @@ function SpotlightResultFooter<T>({
       data-slot="spotlight-footer"
       className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground"
     >
-      <output aria-live="polite" data-slot="spotlight-status">
+      <output
+        aria-live="polite"
+        data-slot="spotlight-status"
+        className="tabular-nums"
+      >
         {spotlightResultStatus(
           model.loading,
           Boolean(model.children),
@@ -1289,14 +1293,15 @@ function spotlightShortcutTarget(
 ) {
   if (!(target instanceof HTMLElement)) return true;
 
+  const dialog = target.closest('[role="dialog"]');
+
+  if (dialog) return Boolean(dialog.querySelector('[data-slot="spotlight"]'));
+
   const editable =
     target.isContentEditable ||
     Boolean(target.closest("input, textarea, select"));
 
-  if (editable && !shortcutInEditable) return false;
-  const dialog = target.closest('[role="dialog"]');
-
-  return !dialog || Boolean(dialog.querySelector('[data-slot="spotlight"]'));
+  return !editable || shortcutInEditable;
 }
 
 function spotlightScopedItems<T>(

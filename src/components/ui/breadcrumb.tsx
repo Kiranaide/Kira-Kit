@@ -119,6 +119,7 @@ interface BreadcrumbHomeProps extends React.ComponentPropsWithoutRef<"a"> {
 
 interface BreadcrumbJsonLdProps {
   items: { name: string; href: string }[];
+  origin?: string;
 }
 
 interface KiraBreadcrumbItem {
@@ -390,7 +391,7 @@ const BreadcrumbEllipsis = React.forwardRef<
             <Menu.Positioner align="start" sideOffset={4}>
               <Menu.Popup
                 data-slot="breadcrumb-ellipsis-menu"
-                className="z-50 min-w-32 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-h-(--available-height) overflow-y-auto origin-(--transform-original) outline-none data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95"
+                className="z-50 min-w-32 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-h-(--available-height) overflow-y-auto origin-(--transform-original) outline-none data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95 motion-reduce:animate-none"
               >
                 {items.map((item) => (
                   <Menu.LinkItem
@@ -511,9 +512,11 @@ const BreadcrumbHome = React.forwardRef<HTMLAnchorElement, BreadcrumbHomeProps>(
 
 BreadcrumbHome.displayName = "BreadcrumbHome";
 
-function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
-  const jsonLd = React.useMemo(
-    () => ({
+function BreadcrumbJsonLd({ items, origin }: BreadcrumbJsonLdProps) {
+  const jsonLd = React.useMemo(() => {
+    const baseOrigin = origin ? origin.replace(/\/$/, "") : "";
+
+    return {
       "@context": "https://schema.org",
       "@type": "BreadcrumbList",
       itemListElement: items.map((item, index) => ({
@@ -521,13 +524,12 @@ function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
         position: index + 1,
         name: item.name,
         item:
-          item.href.startsWith("http") || typeof window === "undefined"
+          item.href.startsWith("http") || !baseOrigin
             ? item.href
-            : `${window.location.origin}${item.href.startsWith("/") ? item.href : `/${item.href}`}`,
+            : `${baseOrigin}${item.href.startsWith("/") ? item.href : `/${item.href}`}`,
       })),
-    }),
-    [items],
-  );
+    };
+  }, [items, origin]);
 
   return (
     <script
@@ -792,7 +794,7 @@ function BreadcrumbMobileMenu({ items, className }: BreadcrumbMobileMenuProps) {
           <Menu.Positioner align="start" sideOffset={4}>
             <Menu.Popup
               data-slot="breadcrumb-mobile-menu"
-              className="z-50 min-w-32 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-h-(--available-height) overflow-y-auto origin-(--transform-original) outline-none data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95"
+              className="z-50 min-w-32 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-h-(--available-height) overflow-y-auto origin-(--transform-original) outline-none data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95 motion-reduce:animate-none"
             >
               {ancestors.length === 0 ? (
                 <Menu.Item
@@ -808,7 +810,7 @@ function BreadcrumbMobileMenu({ items, className }: BreadcrumbMobileMenuProps) {
                     href={item.href}
                     closeOnClick
                     data-slot="breadcrumb-mobile-menu-item"
-                    className="flex items-center gap-1.5 rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
+                    className="flex items-center gap-2 rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                   >
                     {item.icon}
                     {item.label}
