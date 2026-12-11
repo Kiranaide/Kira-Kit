@@ -6,6 +6,23 @@ components are source files you own, so entries describe the registry surface
 you install, not a published package's dependency tree. The CLI is versioned
 with Changesets; per-component history lives on each component's docs page.
 
+## 0.10.0 — December 11, 2026
+
+### Added
+
+- **Clearable Select, locked ColorPicker formats, Avatar typing badges, and expanded Carousel lightbox.** `KiraSelect` adds a `clearable` prop across single and multi-select modes, `ColorPicker` supports locked color formats, `Avatar` adds typing indicator badges and refined group controls, and `CarouselLightbox` expands fullscreen, slideshow, and thumbnail navigation controls.
+- **CLI `motion-library` check and demo contract enforcement.** `kira-kit check` flags `framer-motion` and `motion` imports in favor of `tw-animate-css` or GSAP, and CI enforces component demo page contracts.
+
+### Changed
+
+- **Repository-wide UI component and hook simplification sweep.** Collapsed redundant render wrappers and option layers across the UI component registry and hooks (`use-pagination`, `use-platform`, `use-camera`, `use-optimistic-commit`, `use-menu-action`, `use-announce`, `use-visibility-pause`, `use-press-bounce`, `use-color-picker`) while preserving public APIs.
+
+### Fixed
+
+- **CLI cross-platform paths, config BOMs, prompts, and dark-mode CSS sync.** Preserved Windows item paths, recognized nested dotted scan roots, handled UTF-8 BOMs and skipped redundant `kira-kit.json` writes, normalized `CI=false`/`CI=0` case-insensitively for interactive prompts, scoped `@media (prefers-color-scheme: dark)` token merging to blocks with `:root` so `.dark`-based themes stay intact, mapped the carousel exit-fullscreen Lucide icon, and bundled `table-reveal` CSS tokens on `@kira-kit/table`.
+- **Hook lifecycle, concurrency, and SSR stability.** Fixed `useOptimisticCommit` async transition retention and overlapping rollback tracking, `useMenuAction` failure/success separation, `useCamera` gesture session retention, `autoStart` `visibilitychange` cleanup, continuous voice closures, and `isVoiceSupported` hydration parity, plus `useAnnounce`, `useVisibilityPause`, and `usePressBounce` fixes.
+- **Component accessibility, keyboard navigation, and edge cases.** Resolved nested interactive controls and async close-guard races in `Tabs`; `hourCycle={12}` display/input, time-bounds deadlocks, and roving listbox navigation in `TimePicker`; async option retention, creatable matching, and 24×24 chip-remove hit targets in `Select`; lightbox keyboard shortcuts, accessible dialog naming, inert hidden chrome, and reduced-motion progress guards in `Carousel`; `Cmd/Ctrl+K` close toggle in `Spotlight`; controlled expand/collapse, `persistKey` changes, and `ref` forwarding in `Accordion`; controlled confirm-mode sync in `DatePicker`; discard-guard focus restoration in `Popover`; and mobile `16px` input font floors and reduced-motion/`tabular-nums` polish across `Alert`, `AlertDialog`, `AnnouncementBar`, `Avatar`, `Badge`, `Breadcrumb`, `ButtonGroup`, `Calendar`, `Checkbox`, `ColorPicker`, `DataTable`, `DropdownMenu`, `Input`, `OTPInput`, and `Rating`.
+
 ## 0.9.0 — December 4, 2026
 
 ### Added
