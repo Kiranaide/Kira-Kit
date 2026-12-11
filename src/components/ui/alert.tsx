@@ -101,7 +101,7 @@ function resolveAlertTone(variant: AlertVariant | null | undefined): AlertTone {
 
 const alertToneIcons: Record<
   AlertTone,
-  React.ComponentType<{ className?: string }> | null
+  React.ComponentType<{ className?: string; "aria-hidden"?: boolean }> | null
 > = {
   default: null,
   info: IconInfoCircle,
@@ -113,7 +113,7 @@ const alertToneIcons: Record<
 // Tone icons pick up the semantic colour, since the variant body no
 // longer carries it. `default` and `outline-default` fall back to the
 // inherited foreground.
-const iconTone: Partial<Record<AlertVariant, string>> = {
+const iconTone: Partial<Record<AlertTone, string>> = {
   info: "text-info",
   success: "text-success",
   warning: "text-warning",
@@ -193,7 +193,10 @@ function resolveIcon(
     return null;
   }
 
-  return React.createElement(IconComponent, { className: "h-full w-full" });
+  return React.createElement(IconComponent, {
+    className: "h-full w-full",
+    "aria-hidden": true,
+  });
 }
 
 function resolveActionVariant(
@@ -218,7 +221,7 @@ function resolveIconClassName(
   return cn(
     "relative z-10 shrink-0",
     alertIconSize[resolvedSize],
-    iconTone[variant || "default"],
+    iconTone[resolveAlertTone(variant)],
   );
 }
 
@@ -294,7 +297,7 @@ function AlertHeaderRow({
               className="rounded-md p-1 opacity-70 hover:opacity-100 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
               aria-label="Close alert"
             >
-              <IconX className="h-4 w-4" />
+              <IconX aria-hidden="true" className="h-4 w-4" />
             </button>
           )}
         </div>
@@ -450,7 +453,13 @@ function AlertActions({ actions, className, ...props }: AlertActionsProps) {
 }
 
 function formatRelativeTime(date: Date, now: number = Date.now()): string {
-  const diff = now - date.getTime();
+  const time = date.getTime();
+
+  if (!Number.isFinite(time) || !Number.isFinite(now)) {
+    return "";
+  }
+
+  const diff = now - time;
   const s = Math.floor(diff / 1000);
 
   if (s < 60) return "just now";
@@ -467,18 +476,16 @@ function formatRelativeTime(date: Date, now: number = Date.now()): string {
 
 function useRelativeTime(date?: Date): string | null {
   // `now` is captured once per mount via a lazy initializer (pure render —
-  // no Date.now() during render); the tick state re-renders every 30s and
-  // recomputes the label with the stored value.
-  const [now] = React.useState(() => Date.now());
-  const [, setTick] = React.useState(0);
+  // no Date.now() during render); the interval updates `now` every 30s.
+  const [now, setNow] = React.useState(() => Date.now());
   React.useEffect(() => {
-    if (!date) return;
-    const interval = setInterval(() => setTick((t) => t + 1), 30_000);
+    if (!date || !Number.isFinite(date.getTime())) return;
+    const interval = setInterval(() => setNow(Date.now()), 30_000);
 
     return () => clearInterval(interval);
   }, [date]);
 
-  if (!date) {
+  if (!date || !Number.isFinite(date.getTime())) {
     return null;
   }
 
@@ -526,10 +533,13 @@ function UndoStrip({ onPause, onResume, onUndo }: UndoStripProps) {
 // Undo-dismiss state machine: pause/extend timer per §9 SC 2.2.2. The
 // callbacks are stable; `expired` flips false→true when the window elapses
 // without interaction. Callers render the strip while `dismissed` is true.
+type UndoDismissStatus = "visible" | "dismissed" | "expired";
+
 function useUndoDismiss(duration: number) {
-  const [dismissed, setDismissed] = React.useState(false);
+  const safeDuration = Number.isFinite(duration) ? Math.max(0, duration) : 0;
+  const [status, setStatus] = React.useState<UndoDismissStatus>("visible");
   const timerRef = React.useRef<number | null>(null);
-  const remainingRef = React.useRef(duration);
+  const remainingRef = React.useRef(safeDuration);
   const startedAtRef = React.useRef(0);
 
   const clearTimer = React.useCallback(() => {
@@ -543,7 +553,10 @@ function useUndoDismiss(duration: number) {
     if (timerRef.current === null) return;
 
     clearTimer();
-    remainingRef.current -= Date.now() - startedAtRef.current;
+    remainingRef.current = Math.max(
+      0,
+      remainingRef.current - (Date.now() - startedAtRef.current),
+    );
   }, [clearTimer]);
 
   const resume = React.useCallback(() => {
@@ -552,42 +565,50 @@ function useUndoDismiss(duration: number) {
     startedAtRef.current = Date.now();
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null;
-      setDismissed(false);
+      setStatus("expired");
     }, remainingRef.current);
   }, []);
 
   const dismiss = React.useCallback(() => {
     clearTimer();
-    remainingRef.current = duration;
-    setDismissed(true);
+    remainingRef.current = safeDuration;
+    setStatus("dismissed");
     resume();
-  }, [clearTimer, duration, resume]);
+  }, [clearTimer, safeDuration, resume]);
 
   const undo = React.useCallback(() => {
     clearTimer();
-    setDismissed(false);
+    setStatus("visible");
   }, [clearTimer]);
 
   React.useEffect(() => clearTimer, [clearTimer]);
 
-  return { dismissed, dismiss, undo, pause, resume };
+  return {
+    dismissed: status === "dismissed",
+    expired: status === "expired",
+    dismiss,
+    undo,
+    pause,
+    resume,
+  };
 }
 
 // Meta cluster (timestamp + copy), rendered into Alert's header row via the
 // `meta` prop — never self-positioned, never stacked above the title.
 interface KiraMetaProps {
   relative: string | null;
+  copyable: boolean;
   copied: boolean;
   onCopy: () => void;
 }
 
-function KiraMeta({ relative, copied, onCopy }: KiraMetaProps) {
+function KiraMeta({ relative, copyable, copied, onCopy }: KiraMetaProps) {
   // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-  let CopyGlyph = <IconCopy className="h-3.5 w-3.5" />;
+  let CopyGlyph = <IconCopy aria-hidden="true" className="h-3.5 w-3.5" />;
 
   if (copied) {
     // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    CopyGlyph = <IconCheck className="h-3.5 w-3.5" />;
+    CopyGlyph = <IconCheck aria-hidden="true" className="h-3.5 w-3.5" />;
   }
 
   return (
@@ -595,17 +616,19 @@ function KiraMeta({ relative, copied, onCopy }: KiraMetaProps) {
       {relative && (
         <span className="text-xs opacity-70 whitespace-nowrap">{relative}</span>
       )}
-      <button
-        type="button"
-        onClick={onCopy}
-        className="rounded-md p-1.5 opacity-70 hover:opacity-100 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-        aria-label="Copy alert text"
-      >
-        {CopyGlyph}
-        <span aria-live="polite" className="sr-only">
-          {copied && "Copied"}
-        </span>
-      </button>
+      {copyable && (
+        <button
+          type="button"
+          onClick={onCopy}
+          className="rounded-md p-1.5 opacity-70 hover:opacity-100 transition-opacity focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          aria-label="Copy alert text"
+        >
+          {CopyGlyph}
+          <span aria-live="polite" className="sr-only">
+            {copied && "Copied"}
+          </span>
+        </button>
+      )}
     </div>
   );
 }
@@ -650,6 +673,7 @@ function KiraExpandable({
         {toggleLabel}
         {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
         <IconChevronDown
+          aria-hidden="true"
           className={cn(
             "h-3.5 w-3.5 transition-transform",
             { "transition-none": reducedMotion },
@@ -790,6 +814,8 @@ function KiraAlert({
   undoDuration = 5000,
   variant = "default",
   showIcon = true,
+  meta: callerMeta,
+  onClose: callerOnClose,
   children,
   ...alertProps
 }: KiraAlertProps) {
@@ -800,12 +826,16 @@ function KiraAlert({
       copyText,
       title,
       description,
-      callerMeta: alertProps.meta,
-      callerOnClose: alertProps.onClose,
+      callerMeta,
+      callerOnClose,
       copyable,
       dismissible,
       undoDismiss,
     });
+
+  if (undo.expired) {
+    return null;
+  }
 
   if (undo.dismissed) {
     return (
@@ -823,8 +853,8 @@ function KiraAlert({
       showIcon={showIcon}
       icon={icon}
       closable={dismissible}
-      meta={meta}
       {...alertProps}
+      meta={meta}
       onClose={closeHandler}
     >
       <KiraAlertBody
@@ -892,6 +922,15 @@ function useKiraAlertActions({
   const undo = useUndoDismiss(undoDuration);
   const copyTextSource = copySourceText(copyText, title, description);
   const [copied, setCopied] = React.useState(false);
+  const copyTimerRef = React.useRef<number | null>(null);
+
+  React.useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
 
   const onCopy = React.useCallback(() => {
     if (!copyTextSource) return;
@@ -900,7 +939,15 @@ function useKiraAlertActions({
       ?.writeText(copyTextSource)
       .then(() => {
         setCopied(true);
-        setTimeout(() => setCopied(false), 1500);
+
+        if (copyTimerRef.current !== null) {
+          window.clearTimeout(copyTimerRef.current);
+        }
+
+        copyTimerRef.current = window.setTimeout(() => {
+          copyTimerRef.current = null;
+          setCopied(false);
+        }, 1500);
       })
       .catch(() => {
         // Copy is optional when clipboard access is unavailable.
@@ -908,7 +955,12 @@ function useKiraAlertActions({
   }, [copyTextSource]);
 
   const metaNode = (
-    <KiraMeta relative={relative} copied={copied} onCopy={onCopy} />
+    <KiraMeta
+      relative={relative}
+      copyable={copyable}
+      copied={copied}
+      onCopy={onCopy}
+    />
   );
 
   const meta = resolveKiraMeta(callerMeta, copyable, relative, metaNode);

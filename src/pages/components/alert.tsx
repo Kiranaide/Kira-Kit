@@ -647,7 +647,7 @@ export default function AlertPage() {
     <ComponentPage>
       <PageHeader
         title="Alert"
-        version="v2.2.0"
+        version="v2.2.1"
         description="Displays a callout for user attention with semantic variants, soft/banner styles, and a prop-driven KiraAlert. For transient notifications, use the toast() API."
       />
 
@@ -1214,6 +1214,19 @@ const alertPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const alertPageChangelogEntries = [
+  {
+    version: "2.2.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Undo expiry, live relative timestamps, copy button gating, and tone icon colors",
+        description:
+          "Expired undo-dismiss strips now unmount cleanly instead of remounting the dismissed alert; relative timestamps advance on each 30s tick and ignore invalid Dates; KiraMeta only renders the copy button when copyable is true and cleans up its feedback timer; soft and outline tone variants now receive semantic icon colors; and decorative icons carry aria-hidden.",
+      },
+    ],
+  },
   {
     version: "2.2.0",
     date: "16 October 2026",
