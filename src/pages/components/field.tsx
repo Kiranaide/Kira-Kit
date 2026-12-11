@@ -1003,7 +1003,7 @@ export default function FieldPage() {
       <PageHeader
         title="Field"
         description="Visible labels, useful feedback, and form layouts that stay readable while people edit. Built on Base UI Field and Fieldset."
-        version="v3.2.3"
+        version="v3.2.4"
       />
       <FeatureGrid
         features={fieldPageFeatureGridFeatures}
@@ -1723,6 +1723,19 @@ const fieldPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const fieldPageChangelogEntries = [
+  {
+    version: "3.2.4",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Character count forwarding, summary ref merging, and debounce guard",
+        description:
+          "Preserved inputProps.showCharacterCount in KiraField when top-level maxLength is omitted, merged caller refs in FieldErrorSummary, and guarded non-finite debounce values in createZodValidator.",
+      },
+    ],
+  },
   {
     version: "3.2.3",
     date: "26 November 2026",

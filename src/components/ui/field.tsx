@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  isFunctionProp,
   isNumberProp,
   isStringProp,
   withOccurrenceKeys,
@@ -760,7 +761,9 @@ function createZodValidator<T>(
   if (options.onChange === true) validators.onChange = validate;
 
   if (isNumberProp(options.onChange)) {
-    validators.onChangeAsyncDebounceMs = Math.max(0, options.onChange);
+    validators.onChangeAsyncDebounceMs = Number.isFinite(options.onChange)
+      ? Math.max(0, options.onChange)
+      : 0;
     validators.onChangeAsync = async ({ value, signal }) => {
       if (signal.aborted) return undefined;
       const parsed = await schema.safeParseAsync(value);
@@ -1316,6 +1319,21 @@ function resolveKiraFieldRender(
   );
 }
 
+function resolveKiraFieldCount(
+  maxLength: number | undefined,
+  showCharacterCount: boolean | undefined,
+  inputProps: KiraFieldInputProps["inputProps"],
+) {
+  const resolvedMaxLength = maxLength ?? inputProps?.maxLength;
+
+  const resolvedShowCharacterCount =
+    showCharacterCount ??
+    inputProps?.showCharacterCount ??
+    resolvedMaxLength !== undefined;
+
+  return { resolvedMaxLength, resolvedShowCharacterCount };
+}
+
 function KiraFieldControl({
   inputId,
   fieldName,
@@ -1337,7 +1355,7 @@ function KiraFieldControl({
     defaultValue,
     onValueChange,
     maxLength,
-    showCharacterCount = maxLength !== undefined,
+    showCharacterCount,
     multiline = false,
     rows = 3,
   } = fieldProps;
@@ -1359,6 +1377,9 @@ function KiraFieldControl({
     );
   }
 
+  const { resolvedMaxLength, resolvedShowCharacterCount } =
+    resolveKiraFieldCount(maxLength, showCharacterCount, inputProps);
+
   return (
     <FieldInput
       {...inputProps}
@@ -1368,8 +1389,8 @@ function KiraFieldControl({
       defaultValue={defaultValue}
       onValueChange={onValueChange}
       description={description}
-      maxLength={maxLength ?? inputProps?.maxLength}
-      showCharacterCount={showCharacterCount}
+      maxLength={resolvedMaxLength}
+      showCharacterCount={resolvedShowCharacterCount}
       render={resolveKiraFieldRender(inputProps, multiline, rows)}
       className={cn(multiline && "resize-y", inputProps?.className)}
     />
@@ -1520,6 +1541,7 @@ function FieldErrorSummary({
   focusOnError = false,
   focusKey,
   className,
+  ref,
   ...props
 }: FieldErrorSummaryProps) {
   const summaryRef = React.useRef<HTMLDivElement>(null);
@@ -1529,12 +1551,20 @@ function FieldErrorSummary({
     if (focusOnError && hasErrors) summaryRef.current?.focus();
   }, [focusOnError, hasErrors, focusKey]);
 
+  const attachSummary = (element: HTMLDivElement | null) => {
+    summaryRef.current = element;
+
+    if (isFunctionProp(ref)) return ref(element);
+
+    if (ref) ref.current = element;
+  };
+
   if (!hasErrors) return null;
 
   return (
     <div
       {...props}
-      ref={summaryRef}
+      ref={attachSummary}
       data-slot="field-error-summary"
       tabIndex={-1}
       aria-labelledby={titleId}
