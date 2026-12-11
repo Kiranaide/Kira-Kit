@@ -193,13 +193,18 @@ const textSize = {
 } as const;
 
 function useMediaQuery(query: string, serverFallback = false) {
-  return React.useSyncExternalStore(
-    (onChange) => {
+  const subscribe = React.useCallback(
+    (onChange: () => void) => {
       const mql = window.matchMedia(query);
       mql.addEventListener("change", onChange);
 
       return () => mql.removeEventListener("change", onChange);
     },
+    [query],
+  );
+
+  return React.useSyncExternalStore(
+    subscribe,
     () => window.matchMedia(query).matches,
     () => serverFallback,
   );
@@ -227,17 +232,37 @@ function parseDateInput(
     locale,
     formats,
     timeZone,
-  }: { locale?: Locale; formats: string[]; timeZone?: string },
+    preserveTime = false,
+  }: {
+    locale?: Locale;
+    formats: string[];
+    timeZone?: string;
+    preserveTime?: boolean;
+  },
 ): Date | null | undefined {
   const trimmed = text.trim();
 
   if (!trimmed) return undefined;
-  const reference = new Date();
+  const reference = startOfDay(new Date());
 
   for (const pattern of formats) {
     const parsed = parse(trimmed, pattern, reference, { locale });
 
     if (isValid(parsed)) {
+      if (preserveTime) {
+        return timeZone
+          ? new TZDate(
+              parsed.getFullYear(),
+              parsed.getMonth(),
+              parsed.getDate(),
+              parsed.getHours(),
+              parsed.getMinutes(),
+              parsed.getSeconds(),
+              timeZone,
+            )
+          : setFields(parsed, { milliseconds: 0 });
+      }
+
       return timeZone
         ? new TZDate(
             parsed.getFullYear(),
@@ -589,13 +614,27 @@ function commitTypedDate({
 
   setInputError(null);
 
-  if (value instanceof Date && isSameDay(value, parsed)) {
+  const unchanged =
+    value instanceof Date &&
+    (isDatetime
+      ? value.getTime() === merged.getTime()
+      : isSameDay(value, merged));
+
+  if (unchanged) {
+    const formattedDate = formatDateValue(merged, {
+      locale,
+      timeZone,
+      pattern: inputPattern,
+    });
+
     setInputText(
-      formatDateValue(merged, { locale, timeZone, pattern: inputPattern }),
+      isDatetime
+        ? `${formattedDate} ${format(merged, timePattern ?? "HH:mm")}`
+        : formattedDate,
     );
   } else {
     emitChange(merged);
-    setMonth(startOfMonth(parsed));
+    setMonth(startOfMonth(merged));
   }
 }
 
@@ -623,21 +662,42 @@ function useDatePickerTypedInput(options: UseDatePickerTypedInputOptions) {
 
   React.useEffect(() => {
     if (!editable) return;
-    setInputText(
-      value instanceof Date
-        ? formatDateValue(value, { locale, timeZone, pattern: inputPattern })
-        : "",
-    );
+
+    if (value instanceof Date && isValid(value)) {
+      const formattedDate = formatDateValue(value, {
+        locale,
+        timeZone,
+        pattern: inputPattern,
+      });
+
+      setInputText(
+        isDatetime
+          ? `${formattedDate} ${format(value, timePattern ?? "HH:mm")}`
+          : formattedDate,
+      );
+    } else {
+      setInputText("");
+    }
+
     setInputError(null);
     // valueKey stands in for `value` so a new Date with the same time doesn't reset typing.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editable, valueKey, locale, timeZone, inputPattern]);
+  }, [
+    editable,
+    valueKey,
+    locale,
+    timeZone,
+    inputPattern,
+    isDatetime,
+    timePattern,
+  ]);
 
   const commitInput = () => {
     const parsed = parseDateInput(inputText, {
       locale,
       timeZone,
       formats: inputPatterns,
+      preserveTime: isDatetime,
     });
 
     commitTypedDate({
@@ -925,7 +985,12 @@ function renderDatePicker({
 
   let hiddenSingleValue = "";
 
-  if (value instanceof Date && isValid(value)) {
+  if (
+    props.mode !== "range" &&
+    props.name &&
+    value instanceof Date &&
+    isValid(value)
+  ) {
     hiddenSingleValue = isDatetime ? toISODateTime(value) : toISODate(value);
   }
 
