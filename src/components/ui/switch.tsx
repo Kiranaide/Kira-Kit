@@ -98,15 +98,19 @@ interface SwitchProps extends Omit<
   disabledReason?: React.ReactNode;
 }
 
-function useSwitchCommit(props: SwitchProps) {
-  const { optimistic, onCommit, onCheckedChange, commitErrorTitle } = props;
-
+function useSwitchCommit({
+  checked,
+  optimistic,
+  onCommit,
+  onCheckedChange,
+  commitErrorTitle,
+}: SwitchProps) {
   const {
     optimisticValue,
     pending,
     commit: runOptimistic,
   } = useOptimisticCommit({
-    value: Boolean(props.checked),
+    value: Boolean(checked),
     onCommit,
     onCommitted: (next) => onCheckedChange?.(next),
     errorTitle: commitErrorTitle ?? "Couldn't save that",
@@ -114,18 +118,18 @@ function useSwitchCommit(props: SwitchProps) {
     singleFlight: true,
   });
 
-  const commit = (checked: boolean) => {
-    if (!optimistic || !onCommit || props.checked === undefined) {
-      onCheckedChange?.(checked);
+  const commit = (next: boolean) => {
+    if (!optimistic || !onCommit || checked === undefined) {
+      onCheckedChange?.(next);
 
       return;
     }
 
-    runOptimistic(checked);
+    runOptimistic(next);
   };
 
   return {
-    checked: props.checked === undefined ? undefined : optimisticValue,
+    checked: checked === undefined ? undefined : optimisticValue,
     pending,
     commit,
   };
@@ -350,37 +354,6 @@ function SwitchLabel({
   );
 }
 
-function DisabledReasonAnchor({
-  reason,
-  describedBy,
-  label,
-  children,
-}: {
-  reason: React.ReactNode;
-  describedBy: string;
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div data-slot="switch-reason-anchor" className="relative inline-flex">
-      {children}
-      <Tooltip delay={0}>
-        <TooltipTrigger
-          render={
-            <button
-              type="button"
-              aria-label={label}
-              aria-describedby={describedBy}
-              className="absolute inset-0 cursor-not-allowed rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
-            />
-          }
-        />
-        <TooltipContent side="top">{reason}</TooltipContent>
-      </Tooltip>
-    </div>
-  );
-}
-
 function Switch(props: SwitchProps) {
   const model = useSwitchModel(props);
 
@@ -411,13 +384,24 @@ function Switch(props: SwitchProps) {
   if (!model.showReason) return element;
 
   return (
-    <DisabledReasonAnchor
-      reason={props.disabledReason}
-      describedBy={model.reasonId}
-      label={props.label ?? props["aria-label"] ?? "Unavailable setting"}
-    >
+    <div data-slot="switch-reason-anchor" className="relative inline-flex">
       {element}
-    </DisabledReasonAnchor>
+      <Tooltip delay={0}>
+        <TooltipTrigger
+          render={
+            <button
+              type="button"
+              aria-label={
+                props.label ?? props["aria-label"] ?? "Unavailable setting"
+              }
+              aria-describedby={model.reasonId}
+              className="absolute inset-0 cursor-not-allowed rounded-lg outline-none focus-visible:ring-[3px] focus-visible:ring-ring"
+            />
+          }
+        />
+        <TooltipContent side="top">{props.disabledReason}</TooltipContent>
+      </Tooltip>
+    </div>
   );
 }
 

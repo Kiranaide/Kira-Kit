@@ -547,7 +547,7 @@ export default function InputGroupPage() {
       <PageHeader
         title="Input Group"
         description="Input with addons, icons, and buttons attached."
-        version="v2.3.1"
+        version="v2.3.2"
       />
 
       <FeatureGrid
@@ -808,6 +808,18 @@ const inputGroupPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const inputGroupPageChangelogEntries = [
+  {
+    version: "2.3.2",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Compose InputGroupAddon onClick and target active controls",
+        description:
+          "Preserved click-to-focus when custom onClick handlers are passed to InputGroupAddon and targeted enabled input-group controls instead of hidden or disabled inputs.",
+      },
+    ],
+  },
   {
     version: "2.3.1",
     date: "28 November 2026",

@@ -20,16 +20,21 @@ const dialogContentVariants = cva(
   },
 );
 
-const DialogModalContext = React.createContext(true);
+type DialogModalMode = NonNullable<DialogPrimitive.Root.Props["modal"]>;
+
+const DialogModalContext = React.createContext<DialogModalMode>(true);
+
+function hasSlotContent(node: React.ReactNode): boolean {
+  return node != null && node !== false && node !== true && node !== "";
+}
 
 function Dialog<Payload = unknown>({
   modal = true,
+  disablePointerDismissal,
   ...props
 }: DialogPrimitive.Root.Props<Payload>) {
-  const nonModal = modal === false;
-
   return (
-    <DialogModalContext.Provider value={modal === true}>
+    <DialogModalContext.Provider value={modal}>
       <DialogPrimitive.Root
         data-slot="dialog"
         modal={modal}
@@ -38,9 +43,9 @@ function Dialog<Payload = unknown>({
         // non-modal dialogs actually stay open while the page is used; Esc,
         // Dialog.Close and forms still close it. An explicit consumer prop wins.
         disablePointerDismissal={
-          nonModal && props.disablePointerDismissal === undefined
+          disablePointerDismissal === undefined && modal === false
             ? true
-            : props.disablePointerDismissal
+            : disablePointerDismissal
         }
         {...props}
       />
@@ -48,15 +53,15 @@ function Dialog<Payload = unknown>({
   );
 }
 
-function DialogTrigger({ ...props }: DialogPrimitive.Trigger.Props) {
+function DialogTrigger(props: DialogPrimitive.Trigger.Props) {
   return <DialogPrimitive.Trigger data-slot="dialog-trigger" {...props} />;
 }
 
-function DialogPortal({ ...props }: DialogPrimitive.Portal.Props) {
+function DialogPortal(props: DialogPrimitive.Portal.Props) {
   return <DialogPrimitive.Portal data-slot="dialog-portal" {...props} />;
 }
 
-function DialogClose({ ...props }: DialogPrimitive.Close.Props) {
+function DialogClose(props: DialogPrimitive.Close.Props) {
   return <DialogPrimitive.Close data-slot="dialog-close" {...props} />;
 }
 
@@ -99,20 +104,22 @@ function DialogContent({
   ...props
 }: DialogContentProps) {
   const modal = React.useContext(DialogModalContext);
+  const showOverlay = modal === true;
+  const nonModal = modal === false;
 
   return (
     <DialogPortal {...portalProps}>
-      {modal && <DialogOverlay />}
-      <div
+      {showOverlay && <DialogOverlay />}
+      <DialogPrimitive.Viewport
         data-slot="dialog-viewport"
         className={cn(
           "pointer-events-none fixed inset-0 z-50 flex items-center justify-center p-4",
-          { "justify-end items-start": !modal },
+          { "justify-end items-start": nonModal },
         )}
       >
         <DialogPrimitive.Popup
           data-slot="dialog-content"
-          data-non-modal={modal ? undefined : ""}
+          data-non-modal={nonModal ? "" : undefined}
           className={cn(
             dialogContentVariants({ size }),
             { "overflow-hidden": scrollable },
@@ -130,7 +137,7 @@ function DialogContent({
             </DialogClose>
           )}
         </DialogPrimitive.Popup>
-      </div>
+      </DialogPrimitive.Viewport>
     </DialogPortal>
   );
 }
@@ -228,30 +235,19 @@ function KiraDialog({
   rootProps,
   contentProps,
 }: KiraDialogProps) {
-  const buildHeader = () => (
-    <DialogHeader>
-      <DialogTitle>{title}</DialogTitle>
-      {description != null && (
-        <DialogDescription>{description}</DialogDescription>
-      )}
-    </DialogHeader>
-  );
-
-  const buildFooter = () =>
-    footer != null && <DialogFooter>{footer}</DialogFooter>;
-
-  const wrapContent = () => (
-    <DialogContent {...contentProps}>
-      {buildHeader()}
-      <DialogBody>{children}</DialogBody>
-      {buildFooter()}
-    </DialogContent>
-  );
-
   return (
     <Dialog {...rootProps}>
       <DialogTrigger render={trigger} />
-      {wrapContent()}
+      <DialogContent {...contentProps}>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          {hasSlotContent(description) && (
+            <DialogDescription>{description}</DialogDescription>
+          )}
+        </DialogHeader>
+        <DialogBody>{children}</DialogBody>
+        {hasSlotContent(footer) && <DialogFooter>{footer}</DialogFooter>}
+      </DialogContent>
     </Dialog>
   );
 }

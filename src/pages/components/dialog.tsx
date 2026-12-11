@@ -801,7 +801,7 @@ export default function DialogPage() {
     <ComponentPage>
       <PageHeader
         title="Dialog"
-        version="v2.4.0"
+        version="v2.4.1"
         description="A focused workspace for forms, details, and editable tasks."
       />
 
@@ -1275,6 +1275,18 @@ const dialogPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const dialogPageChangelogEntries = [
+  {
+    version: "2.4.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Non-modal dismissal, trap-focus placement, and viewport sync",
+        description:
+          "Destructured disablePointerDismissal in Dialog so forwarding an explicit undefined prop no longer overrides the non-modal default; switched DialogContent to Base UI DialogPrimitive.Viewport so keepMounted hides the viewport cleanly; preserved centered presentation for modal='trap-focus'; and skipped empty description/footer slots in KiraDialog for boolean or empty-string values.",
+      },
+    ],
+  },
   {
     version: "2.4.0",
     date: "26 November 2026",

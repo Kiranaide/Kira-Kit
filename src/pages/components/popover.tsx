@@ -852,7 +852,7 @@ export default function PopoverPage() {
       <PageHeader
         title="Popover"
         description="Displays rich content in a floating panel anchored to a trigger element. Supports forms, focus management, and modal behavior."
-        version="v2.0.0"
+        version="v2.0.1"
       />
 
       <FeatureGrid features={popoverPageFeatures} />
@@ -1475,6 +1475,18 @@ const popoverPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const popoverPageChangelogEntries = [
+  {
+    version: "2.0.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Stale draft confirmation and controlled flow history",
+        description:
+          "Dismissed the discard confirmation automatically when dirty becomes false in KiraPopover, and cleared navigation history on close even when KiraPopoverFlow is controlled.",
+      },
+    ],
+  },
   {
     version: "2.0.0",
     date: "9 November 2026",

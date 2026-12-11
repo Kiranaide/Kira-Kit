@@ -424,7 +424,7 @@ export default function ThemeProviderPage() {
     <ComponentPage>
       <PageHeader
         title="Theme Provider"
-        version="v1.2.1"
+        version="v1.2.2"
         description="SSR-safe light, dark, and system theme context with live OS change tracking, controlled cookie support, a pre-paint bootstrap script helper, and five GPU-composited View Transition variants for theme swaps."
       />
 
@@ -777,6 +777,19 @@ const themeProviderApi = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const themeProviderChangelog = [
+  {
+    version: "1.2.2",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Resync toggle state on controlled rejection and skipped transitions",
+        description:
+          "Reconciled pending View Transition and toggle tracking refs when a controlled parent defers or rejects a theme change or when the browser skips a View Transition before running the update callback.",
+      },
+    ],
+  },
   {
     version: "1.2.1",
     date: "03 December 2026",

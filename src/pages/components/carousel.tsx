@@ -977,7 +977,7 @@ export default function CarouselPage() {
       <PageHeader
         title="Carousel"
         description="Accessible carousel component with keyboard navigation, autoplay controls, touch gestures, lightbox mode, and full WCAG 2.2 compliance. Built with Embla Carousel and GSAP animations."
-        version="v2.1.0"
+        version="v2.2.0"
       />
 
       <FeatureGrid features={carouselPageFeatureGridFeatures} />
@@ -1273,10 +1273,15 @@ const carouselPageKeyboardShortcutsShortcuts = [
   },
   {
     keys: "Esc",
-    description: "Close lightbox (inherited from Base UI Dialog)",
+    description:
+      "Close shortcut help or lightbox (inherited from Base UI Dialog)",
   },
-  { keys: "Lightbox: + / −", description: "Zoom in / out" },
-  { keys: "Lightbox: 0", description: "Reset zoom" },
+  { keys: "Lightbox: + / − / Scroll", description: "Zoom in / out" },
+  { keys: "Lightbox: 0", description: "Reset zoom and rotation" },
+  { keys: "Lightbox: R", description: "Rotate image 90° clockwise" },
+  { keys: "Lightbox: Space", description: "Play / pause lightbox slideshow" },
+  { keys: "Lightbox: F", description: "Toggle fullscreen" },
+  { keys: "Lightbox: H", description: "Hide / show lightbox controls" },
   { keys: "Lightbox: ?", description: "Toggle shortcut help overlay" },
 ] satisfies ReactComponentProps<typeof KeyboardShortcuts>["shortcuts"];
 
@@ -1694,6 +1699,25 @@ const carouselPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const carouselPageChangelogEntries = [
+  {
+    version: "2.2.0",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Enhanced CarouselLightbox UX, features, and GSAP animations",
+        description:
+          "Added mouse-wheel zoom, double-click zoom, 90° clockwise rotation (R), fullscreen toggle (F), lightbox slideshow autoplay with top progress bar (Space), Cinema/Focus chrome toggle (H), share/copy checkmark feedback, click-backdrop-to-close, auto-scrolling bottom thumbnail dock with integrated captions, gradient contrast scrims, and reduced-motion-gated GSAP open/transform animations.",
+      },
+      {
+        type: "fixed",
+        title:
+          "Autoplay hover gating, press-feedback release, and lightbox safety",
+        description:
+          "Stopped mouseleave from starting autoplay when autoplay is disabled or user-paused, released press-feedback transforms on window pointerup/pointercancel with clearProps, prevented CarouselLightbox empty/out-of-bounds crashes and pinch/swipe zero-division, guarded clipboard sharing and double-tap after swipes, composed consumer handlers on Carousel and nav buttons, removed duplicate dot scrollTo calls, reset CarouselImage state on src change with reduced-motion skeleton gating, and showed 0 / 0 on empty CarouselCounter.",
+      },
+    ],
+  },
   {
     version: "2.1.0",
     date: "4 November 2026",

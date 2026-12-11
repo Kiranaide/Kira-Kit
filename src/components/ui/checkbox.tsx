@@ -146,30 +146,21 @@ function Checkbox({
   wrapperClassName,
   checked,
   defaultChecked,
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
+  size = "default",
+  variant = "default",
+  color = "default",
   customIcon,
-  loading: loadingInput,
-  error: errorInput,
+  loading = false,
+  error = false,
   disabled,
   disabledReason,
   readOnly,
   ref,
   ...props
 }: CheckboxProps) {
-  const { size, variant, color, loading, error } = useCheckboxOptions({
-    size: sizeInput,
-    variant: variantInput,
-    color: colorInput,
-    loading: loadingInput,
-    error: errorInput,
-  });
-
   const boxRef = React.useRef<HTMLElement | null>(null);
   const rippleRef = React.useRef<HTMLSpanElement>(null);
   const mergedRef = useMergedRef<HTMLElement>(boxRef, ref);
-  const scopeRef = React.useRef<HTMLSpanElement>(null);
   const reasonId = React.useId();
   const showReason = Boolean(disabled && disabledReason);
 
@@ -179,16 +170,13 @@ function Checkbox({
   const controlledChecked =
     checked === undefined ? undefined : checked === true;
 
-  const animateToggle = () => triggerCheckboxMotion(rippleRef, boxRef);
-
   const handleChange = (next: boolean, details: CheckedChangeDetails) => {
-    animateToggle();
+    triggerCheckboxMotion(rippleRef, boxRef);
     props.onCheckedChange?.(next, details);
   };
 
   const box = (
     <CheckboxBoxView
-      scopeRef={scopeRef}
       wrapperClassName={wrapperClassName}
       rippleRef={rippleRef}
       size={size}
@@ -313,10 +301,42 @@ interface CheckboxGroupProps {
   error?: boolean;
 }
 
-function CheckboxGroup(arg0: CheckboxGroupProps) {
-  const model = useCheckboxGroupModel(arg0);
+function CheckboxGroup(props: CheckboxGroupProps) {
+  const {
+    options,
+    value,
+    defaultValue,
+    onChange,
+    selectAllLabel = "Select all",
+    orientation = "vertical",
+    disabled = false,
+  } = props;
 
-  return <CheckboxGroupView {...model} />;
+  const allValues = React.useMemo(() => options.map((o) => o.value), [options]);
+
+  const [internal, setInternal] = React.useState<string[]>(defaultValue ?? []);
+  const isControlled = value !== undefined;
+  const current = isControlled ? value : internal;
+  const selectedCount = current.filter((v) => allValues.includes(v)).length;
+
+  const handleValueChange = (
+    next: string[],
+    details: CheckboxGroupPrimitive.ChangeEventDetails,
+  ) => {
+    if (!isControlled) setInternal(next);
+    onChange?.(next, details);
+  };
+
+  return (
+    <CheckboxGroupView
+      props={{ ...props, orientation, disabled }}
+      selectAllLabel={selectAllLabel}
+      current={current}
+      allValues={allValues}
+      selectedCount={selectedCount}
+      handleValueChange={handleValueChange}
+    />
+  );
 }
 
 interface CheckboxCardProps extends Omit<CheckboxProps, "customIcon"> {
@@ -339,34 +359,22 @@ function CheckboxCard({
   label,
   description,
   icon,
-  size: sizeInput,
-  variant: variantInput,
-  showIndicator: showIndicatorInput,
-  error: errorInput,
+  size = "default",
+  variant = "outline",
+  showIndicator = true,
+  error = false,
   checked,
   onCheckedChange,
-  optimistic: optimisticInput,
+  optimistic = false,
   onCommit,
   commitErrorTitle,
-  disabled: disabledInput,
+  disabled = false,
   disabledReason,
   readOnly,
   className,
   id,
   ...checkboxProps
 }: CheckboxCardProps) {
-  const { size, variant, showIndicator, error, optimistic, disabled } =
-    useCheckboxCardOptions({
-      size: sizeInput,
-      variant: variantInput,
-      showIndicator: showIndicatorInput,
-      error: errorInput,
-      optimistic: optimisticInput,
-      disabled: disabledInput,
-    });
-
-  const resolvePadding1 = () => checkboxResolvePadding1(size);
-
   const generatedId = React.useId();
   const reasonId = React.useId();
   const showReason = Boolean(disabled && disabledReason);
@@ -380,14 +388,12 @@ function CheckboxCard({
   });
 
   const shownChecked = pending ?? checked;
-  const padding = resolvePadding1();
 
   // <label> only allows phrasing content, so spans (display:block) not divs/p.
   const card = (
     <CheckboxCardView
       disabled={disabled}
       error={error}
-      padding={padding}
       className={className}
       checkboxProps={checkboxProps}
       id={id}
@@ -432,8 +438,8 @@ function useCheckboxCardCommit({
 >) {
   const detailsRef = React.useRef<CheckedChangeDetails | null>(null);
 
-  const { pending, commit } = useOptimisticCommit({
-    value: Boolean(checked),
+  const { optimisticValue, pending, commit } = useOptimisticCommit({
+    value: checked === true,
     onCommit: onCommit
       ? async (next) => {
           await onCommit(next);
@@ -444,6 +450,7 @@ function useCheckboxCardCommit({
     },
     errorTitle: commitErrorTitle ?? "Couldn't save that",
     errorDescription: "The change was reverted.",
+    singleFlight: true,
   });
 
   const handleChange = (next: boolean, details: CheckedChangeDetails) => {
@@ -457,7 +464,7 @@ function useCheckboxCardCommit({
     commit(next);
   };
 
-  return { pending: pending ? !checked : null, handleChange };
+  return { pending: pending ? optimisticValue : null, handleChange };
 }
 
 type KiraCheckboxProps =
@@ -516,77 +523,6 @@ export type {
   KiraCheckboxProps,
 };
 
-function resolveCheckboxOptions({
-  size = "default",
-  variant = "default",
-  color = "default",
-  loading = false,
-  error = false,
-}: {
-  size?: CheckboxProps["size"];
-  variant?: CheckboxProps["variant"];
-  color?: CheckboxProps["color"];
-  loading?: CheckboxProps["loading"];
-  error?: CheckboxProps["error"];
-}) {
-  return { size, variant, color, loading, error };
-}
-
-function resolveCheckboxGroupOptions({
-  showSelectAll = false,
-  selectAllLabel = "Select all",
-  showProgress = false,
-  orientation = "vertical",
-  size = "default",
-  variant = "default",
-}: {
-  showSelectAll?: CheckboxGroupProps["showSelectAll"];
-  selectAllLabel?: CheckboxGroupProps["selectAllLabel"];
-  showProgress?: CheckboxGroupProps["showProgress"];
-  orientation?: CheckboxGroupProps["orientation"];
-  size?: CheckboxGroupProps["size"];
-  variant?: CheckboxGroupProps["variant"];
-}) {
-  return {
-    showSelectAll,
-    selectAllLabel,
-    showProgress,
-    orientation,
-    size,
-    variant,
-  };
-}
-
-function resolveCheckboxGroupOptions2({
-  color = "default",
-  disabled = false,
-  error = false,
-}: {
-  color?: CheckboxGroupProps["color"];
-  disabled?: CheckboxGroupProps["disabled"];
-  error?: CheckboxGroupProps["error"];
-}) {
-  return { color, disabled, error };
-}
-
-function resolveCheckboxCardOptions({
-  size = "default",
-  variant = "outline",
-  showIndicator = true,
-  error = false,
-  optimistic = false,
-  disabled = false,
-}: {
-  size?: CheckboxCardProps["size"];
-  variant?: CheckboxCardProps["variant"];
-  showIndicator?: CheckboxCardProps["showIndicator"];
-  error?: CheckboxCardProps["error"];
-  optimistic?: CheckboxCardProps["optimistic"];
-  disabled?: CheckboxCardProps["disabled"];
-}) {
-  return { size, variant, showIndicator, error, optimistic, disabled };
-}
-
 function CheckboxIndicatorView({
   loading,
   customIcon,
@@ -600,8 +536,8 @@ function CheckboxIndicatorView({
       className={cn(
         "group/ind flex items-center justify-center text-current",
         "transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",
-        "data-starting-style:scale-0 data-starting-style:opacity-0",
-        "data-ending-style:scale-0 data-ending-style:opacity-0",
+        "data-starting-style:scale-75 data-starting-style:opacity-0",
+        "data-ending-style:scale-75 data-ending-style:opacity-0",
         { invisible: loading },
       )}
     >
@@ -618,270 +554,6 @@ function CheckboxIndicatorView({
         </>
       )}
     </CheckboxPrimitive.Indicator>
-  );
-}
-
-function useCheckboxGroupModel({
-  options,
-  value,
-  defaultValue,
-  onChange,
-  name,
-  label,
-  description,
-  showSelectAll: showSelectAllInput,
-  selectAllLabel: selectAllLabelInput,
-  showProgress: showProgressInput,
-  orientation: orientationInput,
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
-  className,
-  disabled: disabledInput,
-  error: errorInput,
-}: CheckboxGroupProps) {
-  const {
-    showSelectAll,
-    selectAllLabel,
-    showProgress,
-    orientation,
-    size,
-    variant,
-  } = useCheckboxGroupOptions({
-    showSelectAll: showSelectAllInput,
-    selectAllLabel: selectAllLabelInput,
-    showProgress: showProgressInput,
-    orientation: orientationInput,
-    size: sizeInput,
-    variant: variantInput,
-  });
-
-  const { color, disabled, error } = useCheckboxGroupOptions2({
-    color: colorInput,
-    disabled: disabledInput,
-    error: errorInput,
-  });
-
-  const labelId = React.useId();
-  const descriptionId = React.useId();
-  const allValues = React.useMemo(() => options.map((o) => o.value), [options]);
-
-  const [internal, setInternal] = React.useState<string[]>(defaultValue ?? []);
-  const isControlled = value !== undefined;
-  const current = isControlled ? value : internal;
-  const selectedCount = current.filter((v) => allValues.includes(v)).length;
-
-  const handleValueChange = (
-    next: string[],
-    details: CheckboxGroupPrimitive.ChangeEventDetails,
-  ) => {
-    if (!isControlled) setInternal(next);
-    onChange?.(next, details);
-  };
-
-  const shared = { size, variant, color, error } as const;
-
-  return {
-    label,
-    labelId,
-    description,
-    descriptionId,
-    current,
-    handleValueChange,
-    allValues,
-    disabled,
-    className,
-    showProgress,
-    selectedCount,
-    showSelectAll,
-    selectAllLabel,
-    shared,
-    orientation,
-    options,
-    name,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function CheckboxGroupView({
-  label,
-  labelId,
-  description,
-  descriptionId,
-  current,
-  handleValueChange,
-  allValues,
-  disabled,
-  className,
-  showProgress,
-  selectedCount,
-  showSelectAll,
-  selectAllLabel,
-  shared,
-  orientation,
-  options,
-  name,
-}: ReturnType<typeof useCheckboxGroupModel>) {
-  return (
-    <CheckboxGroupPrimitive
-      data-slot="checkbox-group"
-      aria-labelledby={label ? labelId : undefined}
-      aria-describedby={description ? descriptionId : undefined}
-      value={current}
-      onValueChange={handleValueChange}
-      allValues={allValues}
-      disabled={disabled}
-      className={cn("flex flex-col gap-2", className)}
-    >
-      {(label || description) && (
-        // kira-kit-ignore spacing-scale: label/description micro-stack uses the helper-text gap tier
-        <div className="flex flex-col gap-0.5">
-          {label && (
-            <span id={labelId} className="text-sm font-medium leading-none">
-              {label}
-            </span>
-          )}
-          {description && (
-            <p id={descriptionId} className="text-sm text-muted-foreground">
-              {description}
-            </p>
-          )}
-        </div>
-      )}
-
-      {showProgress && (
-        <p
-          data-slot="checkbox-group-progress"
-          aria-live="polite"
-          className="text-xs tabular-nums text-muted-foreground"
-        >
-          {selectedCount}/{allValues.length} selected
-        </p>
-      )}
-
-      {showSelectAll && (
-        <CheckboxWithLabel
-          parent
-          label={selectAllLabel}
-          disabled={disabled}
-          wrapperClassName="border-b border-border pb-2"
-          {...shared}
-        />
-      )}
-
-      <div
-        className={cn(
-          "flex gap-2",
-          orientation === "vertical" ? "flex-col" : "flex-row flex-wrap",
-        )}
-      >
-        {options.map((option) => (
-          <CheckboxWithLabel
-            key={option.value}
-            name={name}
-            value={option.value}
-            label={option.label}
-            description={option.description}
-            disabled={disabled || option.disabled}
-            {...shared}
-          />
-        ))}
-      </div>
-    </CheckboxGroupPrimitive>
-  );
-}
-
-function useCheckboxOptions({
-  size: sizeInput,
-  variant: variantInput,
-  color: colorInput,
-  loading: loadingInput,
-  error: errorInput,
-}: Parameters<typeof resolveCheckboxOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCheckboxOptions({
-        size: sizeInput,
-        variant: variantInput,
-        color: colorInput,
-        loading: loadingInput,
-        error: errorInput,
-      }),
-    [sizeInput, variantInput, colorInput, loadingInput, errorInput],
-  );
-}
-
-function useCheckboxCardOptions({
-  size: sizeInput,
-  variant: variantInput,
-  showIndicator: showIndicatorInput,
-  error: errorInput,
-  optimistic: optimisticInput,
-  disabled: disabledInput,
-}: Parameters<typeof resolveCheckboxCardOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCheckboxCardOptions({
-        size: sizeInput,
-        variant: variantInput,
-        showIndicator: showIndicatorInput,
-        error: errorInput,
-        optimistic: optimisticInput,
-        disabled: disabledInput,
-      }),
-    [
-      sizeInput,
-      variantInput,
-      showIndicatorInput,
-      errorInput,
-      optimisticInput,
-      disabledInput,
-    ],
-  );
-}
-
-function useCheckboxGroupOptions({
-  showSelectAll: showSelectAllInput,
-  selectAllLabel: selectAllLabelInput,
-  showProgress: showProgressInput,
-  orientation: orientationInput,
-  size: sizeInput,
-  variant: variantInput,
-}: Parameters<typeof resolveCheckboxGroupOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCheckboxGroupOptions({
-        showSelectAll: showSelectAllInput,
-        selectAllLabel: selectAllLabelInput,
-        showProgress: showProgressInput,
-        orientation: orientationInput,
-        size: sizeInput,
-        variant: variantInput,
-      }),
-    [
-      showSelectAllInput,
-      selectAllLabelInput,
-      showProgressInput,
-      orientationInput,
-      sizeInput,
-      variantInput,
-    ],
-  );
-}
-
-function useCheckboxGroupOptions2({
-  color: colorInput,
-  disabled: disabledInput,
-  error: errorInput,
-}: Parameters<typeof resolveCheckboxGroupOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCheckboxGroupOptions2({
-        color: colorInput,
-        disabled: disabledInput,
-        error: errorInput,
-      }),
-    [colorInput, disabledInput, errorInput],
   );
 }
 
@@ -907,20 +579,105 @@ function triggerCheckboxMotion(
   });
 }
 
-function checkboxResolvePadding1(size: CheckboxSize) {
-  if (size === "sm") {
-    return "p-3" as const;
-  }
+// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
+function CheckboxGroupView({
+  props,
+  selectAllLabel,
+  current,
+  allValues,
+  selectedCount,
+  handleValueChange,
+}: {
+  props: CheckboxGroupProps;
+  selectAllLabel: string;
+  current: string[];
+  allValues: string[];
+  selectedCount: number;
+  handleValueChange: (
+    next: string[],
+    details: CheckboxGroupPrimitive.ChangeEventDetails,
+  ) => void;
+}) {
+  const labelId = React.useId();
+  const descriptionId = React.useId();
 
-  if (size === "lg") {
-    return "p-5" as const;
-  }
+  const shared = {
+    size: props.size,
+    variant: props.variant,
+    color: props.color,
+    error: props.error,
+  };
 
-  return "p-4" as const;
+  return (
+    <CheckboxGroupPrimitive
+      data-slot="checkbox-group"
+      aria-labelledby={props.label ? labelId : undefined}
+      aria-describedby={props.description ? descriptionId : undefined}
+      value={current}
+      onValueChange={handleValueChange}
+      allValues={allValues}
+      disabled={props.disabled}
+      className={cn("flex flex-col gap-2", props.className)}
+    >
+      {(props.label || props.description) && (
+        // kira-kit-ignore spacing-scale: label/description micro-stack uses the helper-text gap tier
+        <div className="flex flex-col gap-0.5">
+          {props.label && (
+            <span id={labelId} className="text-sm font-medium leading-none">
+              {props.label}
+            </span>
+          )}
+          {props.description && (
+            <p id={descriptionId} className="text-sm text-muted-foreground">
+              {props.description}
+            </p>
+          )}
+        </div>
+      )}
+
+      {props.showProgress && (
+        <p
+          data-slot="checkbox-group-progress"
+          aria-live="polite"
+          className="text-xs tabular-nums text-muted-foreground"
+        >
+          {selectedCount}/{allValues.length} selected
+        </p>
+      )}
+
+      {props.showSelectAll && (
+        <CheckboxWithLabel
+          parent
+          label={selectAllLabel}
+          disabled={props.disabled}
+          wrapperClassName="border-b border-border pb-2"
+          {...shared}
+        />
+      )}
+
+      <div
+        className={cn(
+          "flex gap-2",
+          props.orientation === "vertical" ? "flex-col" : "flex-row flex-wrap",
+        )}
+      >
+        {props.options.map((option) => (
+          <CheckboxWithLabel
+            key={option.value}
+            name={props.name}
+            value={option.value}
+            label={option.label}
+            description={option.description}
+            disabled={props.disabled || option.disabled}
+            {...shared}
+          />
+        ))}
+      </div>
+    </CheckboxGroupPrimitive>
+  );
 }
 
 type CheckboxBoxViewProps = {
-  scopeRef: React.RefObject<HTMLSpanElement | null>;
   wrapperClassName: CheckboxProps["wrapperClassName"];
   rippleRef: React.RefObject<HTMLSpanElement | null>;
   size: CheckboxSize;
@@ -960,7 +717,6 @@ type CheckboxBoxViewProps = {
 };
 
 function CheckboxBoxView({
-  scopeRef,
   wrapperClassName,
   rippleRef,
   size,
@@ -984,7 +740,6 @@ function CheckboxBoxView({
 }: CheckboxBoxViewProps) {
   return (
     <span
-      ref={scopeRef}
       data-slot="checkbox-wrapper"
       className={cn("relative inline-flex", wrapperClassName)}
     >
@@ -1007,7 +762,7 @@ function CheckboxBoxView({
         indeterminate={indeterminate}
         disabled={disabled}
         readOnly={readOnly || loading}
-        aria-busy={loading || undefined}
+        aria-busy={loading || props["aria-busy"] || undefined}
         {...(error && { "aria-invalid": true })}
         aria-describedby={joinIds(
           props["aria-describedby"],
@@ -1040,10 +795,15 @@ function CheckboxBoxView({
   );
 }
 
+const cardPadding: Record<CheckboxSize, string> = {
+  sm: "p-3",
+  default: "p-4",
+  lg: "p-5",
+};
+
 type CheckboxCardViewProps = {
   disabled: boolean;
   error: boolean;
-  padding: "p-3" | "p-5" | "p-4";
   className: CheckboxCardProps["className"];
   checkboxProps: Omit<
     CheckboxCardProps,
@@ -1084,7 +844,6 @@ type CheckboxCardViewProps = {
 function CheckboxCardView({
   disabled,
   error,
-  padding,
   className,
   checkboxProps,
   id,
@@ -1115,7 +874,7 @@ function CheckboxCardView({
         "has-focus-visible:border-ring has-focus-visible:ring-[3px] has-focus-visible:ring-ring",
         "data-disabled:cursor-not-allowed data-disabled:opacity-50 data-disabled:hover:bg-transparent",
         "data-error:border-destructive",
-        padding,
+        cardPadding[size],
         className,
       )}
     >

@@ -5,7 +5,9 @@ import * as React from "react";
 import {
   isNumberProp,
   isStringProp,
+  omitComponentProps,
   reactContentKey,
+  resolveComponentDefaults,
   withOccurrenceKeys,
 } from "@/lib/component-utils";
 import { mergeProps } from "@base-ui/react/merge-props";
@@ -164,9 +166,54 @@ function useAnnouncementBar() {
   return context;
 }
 
+function createAnnouncementActivityStore(element: HTMLElement | null) {
+  let intersects = true;
+
+  return {
+    getSnapshot: () =>
+      Boolean(
+        element &&
+        document.visibilityState !== "hidden" &&
+        intersects &&
+        element.getClientRects().length,
+      ),
+    subscribe: (notify: () => void) => {
+      if (!element) return () => {};
+
+      const observer =
+        typeof IntersectionObserver === "undefined"
+          ? null
+          : new IntersectionObserver(([entry]) => {
+              intersects = entry.isIntersecting;
+              notify();
+            });
+
+      const resize =
+        typeof ResizeObserver === "undefined"
+          ? null
+          : new ResizeObserver(notify);
+
+      observer?.observe(element);
+      resize?.observe(element);
+      document.addEventListener("visibilitychange", notify);
+      window.addEventListener("resize", notify);
+
+      return () => {
+        observer?.disconnect();
+        resize?.disconnect();
+        document.removeEventListener("visibilitychange", notify);
+        window.removeEventListener("resize", notify);
+      };
+    },
+  };
+}
+
 /** Browser visibility is external state; hidden panels and documents stop timers. */
 function useAnnouncementActivity(element: HTMLElement | null) {
-  const store = React.useMemo(() => announcementBarUseMemo(element), [element]);
+  const store = React.useMemo(
+    () => createAnnouncementActivityStore(element),
+    [element],
+  );
 
   return React.useSyncExternalStore(
     store.subscribe,
@@ -178,29 +225,62 @@ function useAnnouncementActivity(element: HTMLElement | null) {
 const dismissalEvent = "kira-announcement-dismissal";
 const volatileDismissals = new Map<string, boolean>();
 
+function subscribeAnnouncementStorage(notify: () => void) {
+  window.addEventListener("storage", notify);
+  window.addEventListener(dismissalEvent, notify);
+
+  return () => {
+    window.removeEventListener("storage", notify);
+    window.removeEventListener(dismissalEvent, notify);
+  };
+}
+
 function useAnnouncementDismiss(key: string, mode: PersistMode = "persistent") {
   const storageKey = `announcement-${key}`;
   const identity = `${mode}:${storageKey}`;
 
-  const subscribe = React.useCallback(
-    (notify: () => void) => announcementBarUseCallback(notify),
-    [],
-  );
+  const getSnapshot = React.useCallback(() => {
+    if (!key || typeof window === "undefined") return false;
 
-  const getSnapshot = React.useCallback(
-    () => announcementBarUseCallback2(key, identity, mode, storageKey),
-    [key, mode, storageKey, identity],
-  );
+    if (volatileDismissals.has(identity))
+      return volatileDismissals.get(identity) ?? false;
+
+    try {
+      return (
+        (mode === "persistent"
+          ? window.localStorage
+          : window.sessionStorage
+        ).getItem(storageKey) === "dismissed"
+      );
+    } catch {
+      return volatileDismissals.get(identity) ?? false;
+    }
+  }, [key, mode, storageKey, identity]);
 
   const dismissed = React.useSyncExternalStore(
-    subscribe,
+    subscribeAnnouncementStorage,
     getSnapshot,
     () => false,
   );
 
   const write = React.useCallback(
-    (value: boolean) =>
-      announcementBarUseCallback3(value, key, mode, storageKey, identity),
+    (value: boolean) => {
+      if (!key || typeof window === "undefined") return;
+
+      try {
+        const storage =
+          mode === "persistent" ? window.localStorage : window.sessionStorage;
+
+        if (value) storage.setItem(storageKey, "dismissed");
+        else storage.removeItem(storageKey);
+        volatileDismissals.delete(identity);
+      } catch {
+        volatileDismissals.set(identity, value);
+        // The in-memory value preserves dismissal when browser storage is unavailable.
+      }
+
+      window.dispatchEvent(new Event(dismissalEvent));
+    },
     [key, mode, storageKey, identity],
   );
 
@@ -237,7 +317,15 @@ function subscribeClock(notify: () => void) {
     syncClockVisibility();
   }
 
-  return () => announcementBarCallback(notify);
+  return () => {
+    clockListeners.delete(notify);
+
+    if (!clockListeners.size) {
+      clearInterval(clockInterval);
+      clockInterval = undefined;
+      document.removeEventListener("visibilitychange", syncClockVisibility);
+    }
+  };
 }
 
 const getClock = () => clockTime;
@@ -277,36 +365,126 @@ function countdownLabel(
   return `${minutes}m ${seconds}s`;
 }
 
+function isPositiveDuration(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value > 0;
+}
+
+function createPausedClockStore(_timestamp: number | undefined) {
+  let snapshot = clockTime;
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (notify: () => void) => {
+      snapshot = clockListeners.size ? clockTime : Date.now();
+      notify();
+
+      return () => {};
+    },
+  };
+}
+
 function useCountdown(target?: Date, paused = false) {
   const timestamp = target?.getTime();
 
-  const frozen = React.useMemo(
-    () => ({ paused, timestamp, time: clockTime }),
+  const pausedStore = React.useMemo(
+    () => (paused ? createPausedClockStore(timestamp) : null),
     [paused, timestamp],
   );
 
   const enabled =
     timestamp !== undefined && Number.isFinite(timestamp) && !paused;
 
-  const subscribe = React.useCallback(
-    (notify: () => void) => (enabled ? subscribeClock(notify) : () => {}),
-    [enabled],
-  );
+  const activeSubscribe = enabled ? subscribeClock : subscribeNoClock;
+  const subscribe = pausedStore ? pausedStore.subscribe : activeSubscribe;
 
-  const snapshot = React.useCallback(
-    () => (paused ? frozen.time : clockTime),
-    [paused, frozen],
-  );
-
+  const snapshot = pausedStore ? pausedStore.getSnapshot : getClock;
   const now = React.useSyncExternalStore(subscribe, snapshot, getServerClock);
 
   return countdownLabel(timestamp, now);
 }
 
-function AnnouncementBar(arg0: AnnouncementBarProps) {
-  const model = useAnnouncementBarModel(arg0);
+const announcementBarDefaults = {
+  variant: "default",
+  position: "inline",
+  priority: "normal",
+  urgency: "polite",
+  showProgress: false,
+  marquee: false,
+  dismissible: false,
+  persistMode: "persistent",
+  animation: "slide",
+  disabled: false,
+} as const;
 
-  return <AnnouncementBarView {...model} />;
+const announcementBarOmittedProps = [
+  "className",
+  "variant",
+  "position",
+  "priority",
+  "urgency",
+  "autoDismiss",
+  "showProgress",
+  "marquee",
+  "icon",
+  "dismissible",
+  "persistMode",
+  "expiresAt",
+  "startsAt",
+  "announcementId",
+  "onDismiss",
+  "animation",
+  "paused",
+  "onPausedChange",
+  "disabled",
+  "children",
+  "ref",
+  "render",
+] as const;
+
+function AnnouncementBar(input: AnnouncementBarProps) {
+  const options = resolveComponentDefaults(input, announcementBarDefaults);
+  const props = omitComponentProps(input, announcementBarOmittedProps);
+  const settings = { ...options, props };
+  const [element, setElement] = React.useState<HTMLDivElement | null>(null);
+  const dismissal = useAnnouncementDismissal(settings);
+  const playback = useAnnouncementPlayback(settings, element);
+
+  const schedule = useAnnouncementSchedule(options.startsAt, options.expiresAt);
+
+  const timer = useAnnouncementDismissTimer({
+    ...settings,
+    ...dismissal,
+    ...playback,
+    ...schedule,
+  });
+
+  const rendered = useAnnouncementSurface({
+    ...settings,
+    ...dismissal,
+    ...playback,
+    ...schedule,
+    ...timer,
+    setElement,
+  });
+
+  return (
+    <AnnouncementBarContext.Provider
+      value={{
+        variant: options.variant ?? "default",
+        priority: options.priority ?? "normal",
+        urgency:
+          options.priority === "critical" ? "assertive" : options.urgency,
+        isPaused: playback.isPaused,
+        playbackPaused: playback.playbackPaused,
+        setIsPaused: playback.setIsPaused,
+        dismiss: dismissal.dismiss,
+        extend: timer.extend,
+        disabled: options.disabled,
+      }}
+    >
+      {rendered}
+    </AnnouncementBarContext.Provider>
+  );
 }
 
 const variantIcons: Record<AnnouncementVariant, React.ReactNode> = {
@@ -360,13 +538,13 @@ function AnnouncementBarContent({
   const [hovered, setHovered] = React.useState(false);
   const active = useAnnouncementActivity(element);
 
-  const stopped = [
-    paused,
-    hovered,
-    !active,
-    context?.isPaused,
-    reducedMotion,
-  ].some(Boolean);
+  const playbackPaused = Boolean(
+    paused || context?.playbackPaused || reducedMotion,
+  );
+
+  const stopped = [playbackPaused, hovered, !active, context?.isPaused].some(
+    Boolean,
+  );
 
   const moving = marquee && !stopped;
 
@@ -386,13 +564,21 @@ function AnnouncementBarContent({
         ),
         onPointerEnter: () => setHovered(true),
         onPointerLeave: () => setHovered(false),
-        onFocusCapture: () => setPaused(true),
+        onFocusCapture: (event) => {
+          // SAFETY: focus targets inside the content container are elements.
+          if (
+            !(event.target as Element).closest(
+              '[data-slot="announcement-bar-marquee-pause"]',
+            )
+          )
+            setPaused(true);
+        },
         children: (
           <AnnouncementBarMessageView
             moving={moving}
             setPaused={setPaused}
             marquee={marquee}
-            stopped={stopped}
+            playbackPaused={playbackPaused}
             context={context}
             reducedMotion={reducedMotion}
           >
@@ -526,6 +712,7 @@ function AnnouncementBarPause({
       aria-pressed={context.playbackPaused}
       className={cn("min-h-11 sm:min-h-8", className)}
       {...props}
+      disabled={props.disabled || context.disabled}
       onClick={(event) => {
         props.onClick?.(event);
 
@@ -564,6 +751,8 @@ function AnnouncementBarProgress({
     : 0;
 
   const [initialPercent] = React.useState(percent);
+  const hasDuration = isPositiveDuration(duration);
+  const animated = hasDuration && !reducedMotion;
 
   const colors: Record<AnnouncementVariant, string> = {
     default: "bg-muted-foreground",
@@ -588,7 +777,7 @@ function AnnouncementBarProgress({
       )}
       {...props}
     >
-      {duration && !reducedMotion && (
+      {animated && (
         <style data-slot="announcement-bar-progress-style">
           {
             "@keyframes kira-announcement-progress { to { transform: scaleX(0); } }"
@@ -601,12 +790,12 @@ function AnnouncementBarProgress({
           "h-full w-full origin-left rtl:origin-right",
           {
             "transition-transform duration-300 ease-linear motion-reduce:transition-none":
-              !duration,
+              !hasDuration,
           },
           colors[variant],
         )}
         style={
-          duration && !reducedMotion
+          animated
             ? {
                 transform: "scaleX(1)",
                 animation: `kira-announcement-progress ${duration}ms linear forwards`,
@@ -646,7 +835,7 @@ function AnnouncementStack({
     <div
       data-slot="announcement-stack"
       className={cn(
-        "flex min-w-0 flex-col gap-2 [&_[data-slot=announcement-bar]]:relative [&_[data-slot=announcement-bar]]:inset-auto",
+        "flex min-w-0 flex-col gap-2 **:data-[slot=announcement-bar]:relative **:data-[slot=announcement-bar]:inset-auto",
         { "sticky top-0 z-50": position === "top" },
         { "fixed inset-x-0 bottom-0 z-50": position === "bottom" },
         className,
@@ -702,6 +891,42 @@ function AnnouncementBarCountdown({
   const label = useCountdown(to, paused || Boolean(context?.isPaused));
   const valid = Number.isFinite(to.getTime());
 
+  let content: React.ReactNode = "Deadline unavailable";
+
+  if (valid && !label) content = expiredLabel;
+  else if (valid && label)
+    content = (
+      <>
+        <span data-slot="announcement-bar-countdown-prefix">{prefix}</span>
+        {/* kira-kit-ignore spacing-scale: inline announcement text keeps compact optical gaps */}
+        <span
+          data-slot="announcement-bar-countdown-value"
+          className="inline-flex items-baseline gap-1.5"
+        >
+          <span className="sr-only">{label}</span>
+          {label.split(" ").map((part) => (
+            // kira-kit-ignore spacing-scale: inline announcement text keeps compact optical gaps
+            <span
+              key={part.slice(-1)}
+              data-slot="announcement-bar-countdown-unit"
+              aria-hidden="true"
+              className="inline-flex items-baseline gap-0.5"
+            >
+              <span
+                data-slot="announcement-bar-countdown-number"
+                className="min-w-[2ch] text-end"
+              >
+                {part.slice(0, -1).padStart(2, "0")}
+              </span>
+              <span className="text-xs font-normal text-muted-foreground">
+                {part.slice(-1)}
+              </span>
+            </span>
+          ))}
+        </span>
+      </>
+    );
+
   return (
     <span
       data-slot="announcement-bar-countdown"
@@ -712,7 +937,7 @@ function AnnouncementBarCountdown({
       )}
       {...props}
     >
-      {announcementCountdownContent(valid, label, prefix, expiredLabel)}
+      {content}
     </span>
   );
 }
@@ -725,19 +950,6 @@ function announcementActionTabIndex(
   if (!inactive) return tabIndex;
 
   return focusable ? 0 : -1;
-}
-
-function announcementCountdownContent(
-  valid: boolean,
-  label: string | null,
-  prefix: string,
-  expiredLabel: string,
-) {
-  if (!valid) return "Deadline unavailable";
-
-  if (!label) return expiredLabel;
-
-  return <AnnouncementBarCountdownPrefixView prefix={prefix} label={label} />;
 }
 
 interface AnnouncementRotatorProps extends React.ComponentProps<"div"> {
@@ -773,7 +985,8 @@ function useAnnouncementRotatorModel({
     paused,
     userPaused,
     focusStopped,
-    context,
+    contextPlaybackPaused: Boolean(context?.playbackPaused),
+    contextPaused: Boolean(context?.isPaused),
     reducedMotion,
     motionResumed,
     hovered,
@@ -788,18 +1001,18 @@ function useAnnouncementRotatorModel({
     onIndexChange?.(next),
   );
 
-  React.useEffect(
-    () =>
-      announcementBarUseEffect(
-        messages.length,
-        isPaused,
-        current,
-        setIndex,
-        changeIndex,
-        delay,
-      ),
-    [messages.length, delay, isPaused, current],
-  );
+  React.useEffect(() => {
+    if (messages.length < 2 || isPaused) return;
+    let value = current;
+
+    const interval = setInterval(() => {
+      value = (value + 1) % messages.length;
+      setIndex(value);
+      changeIndex(value);
+    }, delay);
+
+    return () => clearInterval(interval);
+  }, [messages.length, delay, isPaused, current]);
 
   const move = (direction: number) => {
     const next = (current + direction + messages.length) % messages.length;
@@ -832,23 +1045,10 @@ function useAnnouncementRotatorModel({
 function AnnouncementRotator(input: AnnouncementRotatorProps) {
   const model = useAnnouncementRotatorModel(input);
 
-  const {
-    messages,
-    className,
-    ref,
-    props,
-    reducedMotion,
-    setElement,
-    current,
-    isPaused,
-    setHovered,
-    setFocusStopped,
-  } = model;
-
   // SAFETY: Native element props are valid; data attributes and numeric CSS custom properties extend React's closed types.
   return useRender({
     defaultTagName: "div",
-    ref: [ref ?? null, setElement],
+    ref: [model.ref ?? null, model.setElement],
     props: mergeProps<"div">(
       {
         "data-slot": "announcement-rotator",
@@ -857,29 +1057,67 @@ function AnnouncementRotator(input: AnnouncementRotatorProps) {
         "aria-label": "Announcements",
         className: cn(
           "flex min-w-0 flex-1 basis-48 flex-wrap items-center gap-3 sm:basis-0",
-          className,
+          model.className,
         ),
-        onPointerEnter: () => setHovered(true),
-        onPointerLeave: () => setHovered(false),
-        onFocusCapture: (event) =>
-          announcementFocusStops(
-            event,
-            '[data-slot="announcement-rotator-pause"]',
-            setFocusStopped,
-          ),
+        onPointerEnter: () => model.setHovered(true),
+        onPointerLeave: () => model.setHovered(false),
+        onFocusCapture: (event) => {
+          // SAFETY: the focus event target is an element within the div containing interactive controls.
+          if (
+            !(event.target as HTMLElement).closest(
+              '[data-slot="announcement-rotator-pause"]',
+            )
+          )
+            model.setFocusStopped(true);
+        },
         children: (
           <>
-            <AnnouncementRotatorMessagesView
-              isPaused={isPaused}
-              messages={messages}
-              current={current}
-              reducedMotion={reducedMotion}
-            />
+            <div
+              data-slot="announcement-rotator-messages"
+              className="grid min-w-0 flex-1 basis-48 wrap-anywhere sm:basis-0"
+              aria-live={model.isPaused ? "polite" : "off"}
+              aria-atomic="true"
+            >
+              {model.messages.length ? (
+                withOccurrenceKeys(model.messages, reactContentKey).map(
+                  ({ item: message, key }, messageIndex) => (
+                    <div
+                      data-slot="announcement-rotator-message"
+                      key={key}
+                      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
+                      role="group"
+                      aria-roledescription="slide"
+                      aria-label={`${messageIndex + 1} of ${model.messages.length}`}
+                      aria-hidden={messageIndex !== model.current || undefined}
+                      inert={messageIndex !== model.current || undefined}
+                      className={cn(
+                        "col-start-1 row-start-1",
+                        {
+                          "animate-in fade-in-0 slide-in-from-bottom-1 duration-200":
+                            messageIndex === model.current &&
+                            !model.reducedMotion,
+                        },
+                        {
+                          "invisible pointer-events-none":
+                            messageIndex !== model.current,
+                        },
+                      )}
+                    >
+                      {message}
+                    </div>
+                  ),
+                )
+              ) : (
+                <span data-slot="announcement-rotator-empty">
+                  No announcements
+                </span>
+              )}
+            </div>
             <AnnouncementRotatorControls model={model} />
           </>
         ),
       } as React.ComponentProps<"div">,
-      props,
+      model.props,
     ),
   });
 }
@@ -898,21 +1136,46 @@ function useAnnouncementConsent(key: string, mode: PersistMode = "persistent") {
   const storageKey = `announcement-consent-${key}`;
   const identity = `${mode}:${storageKey}`;
 
-  const subscribe = React.useCallback(
-    (notify: () => void) => announcementBarUseCallback(notify),
-    [],
-  );
+  const snapshot = React.useCallback(() => {
+    if (!key || typeof window === "undefined") return null;
 
-  const snapshot = React.useCallback(
-    () => announcementBarUseCallback5(key, identity, mode, storageKey),
-    [key, mode, storageKey, identity],
-  );
+    if (volatileConsent.has(identity))
+      return volatileConsent.get(identity) ?? null;
 
-  const decision = React.useSyncExternalStore(subscribe, snapshot, () => null);
+    try {
+      const value = (
+        mode === "persistent" ? window.localStorage : window.sessionStorage
+      ).getItem(storageKey);
+
+      return value === "accepted" || value === "rejected" ? value : null;
+    } catch {
+      return volatileConsent.get(identity) ?? null;
+    }
+  }, [key, mode, storageKey, identity]);
+
+  const decision = React.useSyncExternalStore(
+    subscribeAnnouncementStorage,
+    snapshot,
+    () => null,
+  );
 
   const write = React.useCallback(
-    (value: AnnouncementConsentDecision | null) =>
-      announcementBarUseCallback6(value, key, mode, storageKey, identity),
+    (value: AnnouncementConsentDecision | null) => {
+      if (!key || typeof window === "undefined") return;
+
+      try {
+        const storage =
+          mode === "persistent" ? window.localStorage : window.sessionStorage;
+
+        if (value) storage.setItem(storageKey, value);
+        else storage.removeItem(storageKey);
+        volatileConsent.delete(identity);
+      } catch {
+        volatileConsent.set(identity, value);
+      }
+
+      window.dispatchEvent(new Event(dismissalEvent));
+    },
     [key, mode, storageKey, identity],
   );
 
@@ -966,56 +1229,44 @@ const idleAction: AnnouncementActionState = {
   showBusy: false,
 };
 
-function useKiraAnnouncementSettings({
-  message,
-  messages,
-  rotateInterval,
-  action,
-  countdownTo,
-  countdownPrefix,
-  consent: consentInput,
-  onAccept,
-  onReject,
-  acceptLabel: acceptLabelInput,
-  rejectLabel: rejectLabelInput,
-  consentKey,
-  successMessage,
-  dismissOnActionSuccess: dismissOnActionSuccessInput,
-  icon,
-  variant: variantInput,
-  ...props
-}: KiraAnnouncementBarProps) {
-  const { consent, acceptLabel, rejectLabel, dismissOnActionSuccess, variant } =
-    useKiraAnnouncementBarOptions({
-      consent: consentInput,
-      acceptLabel: acceptLabelInput,
-      rejectLabel: rejectLabelInput,
-      dismissOnActionSuccess: dismissOnActionSuccessInput,
-      variant: variantInput,
-    });
+const kiraAnnouncementBarDefaults = {
+  consent: false,
+  acceptLabel: "Accept",
+  rejectLabel: "Reject",
+  dismissOnActionSuccess: false,
+  variant: "default",
+} as const;
 
-  return {
-    message,
-    messages,
-    rotateInterval,
-    action,
-    countdownTo,
-    countdownPrefix,
-    consent,
-    onAccept,
-    onReject,
-    acceptLabel,
-    rejectLabel,
-    consentKey,
-    successMessage,
-    dismissOnActionSuccess,
-    icon,
-    variant,
-    props,
-  };
-}
+const kiraAnnouncementBarOmittedProps = [
+  "message",
+  "messages",
+  "rotateInterval",
+  "action",
+  "countdownTo",
+  "countdownPrefix",
+  "consent",
+  "onAccept",
+  "onReject",
+  "acceptLabel",
+  "rejectLabel",
+  "consentKey",
+  "successMessage",
+  "dismissOnActionSuccess",
+  "icon",
+  "variant",
+] as const;
 
-type KiraAnnouncementSettings = ReturnType<typeof useKiraAnnouncementSettings>;
+type KiraAnnouncementSettings = ReturnType<
+  typeof resolveComponentDefaults<
+    KiraAnnouncementBarProps,
+    typeof kiraAnnouncementBarDefaults
+  >
+> & {
+  props: Omit<
+    KiraAnnouncementBarProps,
+    (typeof kiraAnnouncementBarOmittedProps)[number]
+  >;
+};
 
 function useAnnouncementAction(settings: KiraAnnouncementSettings) {
   const { props, action, consentKey } = settings;
@@ -1050,10 +1301,12 @@ function useAnnouncementAction(settings: KiraAnnouncementSettings) {
   );
 
   const actionsRef = React.useRef<HTMLDivElement | null>(null);
+
   React.useEffect(
-    () => announcementBarUseEffect2(request, pending, controller, busyTimer),
+    () => resetAnnouncementActionRefs(request, pending, controller, busyTimer),
     [key],
   );
+
   const expired = useAnnouncementExpiry(props.expiresAt);
   React.useEffect(() => {
     if (expired) controller.current?.abort();
@@ -1078,7 +1331,9 @@ function useAnnouncementAction(settings: KiraAnnouncementSettings) {
 }
 
 function KiraAnnouncementBar(input: KiraAnnouncementBarProps) {
-  const settings = useKiraAnnouncementSettings(input);
+  const options = resolveComponentDefaults(input, kiraAnnouncementBarDefaults);
+  const props = omitComponentProps(input, kiraAnnouncementBarOmittedProps);
+  const settings = { ...options, props };
   const model = { ...settings, ...useAnnouncementAction(settings) };
 
   const {
@@ -1088,7 +1343,6 @@ function KiraAnnouncementBar(input: KiraAnnouncementBarProps) {
     state,
     variant,
     icon,
-    props,
     cancel,
   } = model;
 
@@ -1158,99 +1412,12 @@ export type {
   AnnouncementActionContext,
 };
 
-function announcementBarValueValue(reducedMotion: boolean, stopped: boolean) {
-  if (reducedMotion) {
-    return "Motion disabled";
-  }
-
-  if (stopped) {
-    return "Resume text";
-  }
-
-  return "Pause text";
-}
-
-function announcementBarCallbackValue(
-  kind: "primary" | "accept" | "reject",
-  action:
-    | {
-        id?: string;
-        label: React.ReactNode;
-        href?: string;
-        onClick?: (context: AnnouncementActionContext) => void | Promise<void>;
-        variant?: AnnouncementBarActionProps["variant"];
-      }
-    | undefined,
-  onAccept:
-    ((context: AnnouncementActionContext) => void | Promise<void>) | undefined,
-  onReject:
-    ((context: AnnouncementActionContext) => void | Promise<void>) | undefined,
-) {
-  if (kind === "primary") {
-    return action?.onClick;
-  }
-
-  if (kind === "accept") {
-    return onAccept;
-  }
-
-  return onReject;
-}
-
-function resolveAnnouncementBarOptions({
-  variant = "default",
-  position = "inline",
-  priority = "normal",
-  urgency = "polite",
-  showProgress = false,
-  marquee = false,
-}: {
-  variant?: AnnouncementBarProps["variant"];
-  position?: AnnouncementBarProps["position"];
-  priority?: AnnouncementBarProps["priority"];
-  urgency?: AnnouncementBarProps["urgency"];
-  showProgress?: AnnouncementBarProps["showProgress"];
-  marquee?: AnnouncementBarProps["marquee"];
-}) {
-  return { variant, position, priority, urgency, showProgress, marquee };
-}
-
-function resolveAnnouncementBarOptions2({
-  dismissible = false,
-  persistMode = "persistent",
-  animation = "slide",
-  disabled = false,
-}: {
-  dismissible?: AnnouncementBarProps["dismissible"];
-  persistMode?: AnnouncementBarProps["persistMode"];
-  animation?: AnnouncementBarProps["animation"];
-  disabled?: AnnouncementBarProps["disabled"];
-}) {
-  return { dismissible, persistMode, animation, disabled };
-}
-
-function resolveKiraAnnouncementBarOptions({
-  consent = false,
-  acceptLabel = "Accept",
-  rejectLabel = "Reject",
-  dismissOnActionSuccess = false,
-  variant = "default",
-}: {
-  consent?: KiraAnnouncementBarProps["consent"];
-  acceptLabel?: KiraAnnouncementBarProps["acceptLabel"];
-  rejectLabel?: KiraAnnouncementBarProps["rejectLabel"];
-  dismissOnActionSuccess?: KiraAnnouncementBarProps["dismissOnActionSuccess"];
-  variant?: KiraAnnouncementBarProps["variant"];
-}) {
-  return { consent, acceptLabel, rejectLabel, dismissOnActionSuccess, variant };
-}
-
 function AnnouncementBarMessageView({
   moving,
   setPaused,
   children,
   marquee,
-  stopped,
+  playbackPaused,
   context,
   reducedMotion,
 }: {
@@ -1258,10 +1425,15 @@ function AnnouncementBarMessageView({
   setPaused: React.Dispatch<React.SetStateAction<boolean>>;
   children: React.ReactNode;
   marquee: boolean;
-  stopped: boolean;
+  playbackPaused: boolean;
   context: AnnouncementBarContextValue | undefined;
   reducedMotion: boolean;
 }) {
+  let pauseLabel = "Pause text";
+
+  if (reducedMotion) pauseLabel = "Motion disabled";
+  else if (playbackPaused) pauseLabel = "Resume text";
+
   return (
     <>
       <div
@@ -1272,7 +1444,9 @@ function AnnouncementBarMessageView({
           data-slot="announcement-bar-marquee"
           className={cn({ "animate-marquee whitespace-nowrap": moving })}
           style={moving ? { animationIterationCount: 3 } : undefined}
-          onAnimationEnd={() => setPaused(true)}
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget) setPaused(true);
+          }}
         >
           {children}
         </div>
@@ -1282,9 +1456,9 @@ function AnnouncementBarMessageView({
           data-slot="announcement-bar-marquee-pause"
           size="sm"
           variant="ghost"
-          aria-pressed={stopped}
+          aria-pressed={playbackPaused}
           onClick={() => {
-            const next = !stopped;
+            const next = !playbackPaused;
             setPaused(next);
 
             if (!next) context?.setIsPaused(false);
@@ -1292,297 +1466,24 @@ function AnnouncementBarMessageView({
           disabled={reducedMotion || context?.disabled}
           className="min-h-11 sm:min-h-8"
         >
-          {announcementBarValueValue(reducedMotion, stopped)}
+          {pauseLabel}
         </Button>
       )}
     </>
   );
 }
 
-function AnnouncementBarCountdownPrefixView({
-  prefix,
-  label,
-}: {
-  prefix: string;
-  label: string;
-}) {
-  return (
-    <>
-      <span data-slot="announcement-bar-countdown-prefix">{prefix}</span>
-      {/* kira-kit-ignore spacing-scale: inline announcement text keeps compact optical gaps */}
-      <span
-        data-slot="announcement-bar-countdown-value"
-        className="inline-flex items-baseline gap-1.5"
-      >
-        <span className="sr-only">{label}</span>
-        {label.split(" ").map((part) => (
-          // kira-kit-ignore spacing-scale: inline announcement text keeps compact optical gaps
-          <span
-            key={part.slice(-1)}
-            data-slot="announcement-bar-countdown-unit"
-            aria-hidden="true"
-            className="inline-flex items-baseline gap-0.5"
-          >
-            <span
-              data-slot="announcement-bar-countdown-number"
-              className="min-w-[2ch] text-end"
-            >
-              {part.slice(0, -1).padStart(2, "0")}
-            </span>
-            <span className="text-xs font-normal text-muted-foreground">
-              {part.slice(-1)}
-            </span>
-          </span>
-        ))}
-      </span>
-    </>
-  );
-}
-
-function AnnouncementRotatorMessagesView({
-  isPaused,
-  messages,
-  current,
-  reducedMotion,
-}: {
-  isPaused: boolean;
-  messages: React.ReactNode[];
-  current: number;
-  reducedMotion: boolean;
-}) {
-  return (
-    <div
-      data-slot="announcement-rotator-messages"
-      className="grid min-w-0 flex-1 basis-48 wrap-anywhere sm:basis-0"
-      aria-live={isPaused ? "polite" : "off"}
-      aria-atomic="true"
-    >
-      {messages.length ? (
-        withOccurrenceKeys(messages, reactContentKey).map(
-          ({ item: message, key }, messageIndex) => (
-            <div
-              data-slot="announcement-rotator-message"
-              key={key}
-              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This generic ARIA group preserves the custom composite layout without fieldset defaults or form semantics.
-              role="group"
-              aria-roledescription="slide"
-              aria-label={`${messageIndex + 1} of ${messages.length}`}
-              aria-hidden={messageIndex !== current || undefined}
-              inert={messageIndex !== current || undefined}
-              className={cn(
-                "col-start-1 row-start-1",
-                {
-                  "animate-in fade-in-0 slide-in-from-bottom-1 duration-200":
-                    messageIndex === current && !reducedMotion,
-                },
-                { "invisible pointer-events-none": messageIndex !== current },
-              )}
-            >
-              {message}
-            </div>
-          ),
-        )
-      ) : (
-        <span data-slot="announcement-rotator-empty">No announcements</span>
-      )}
-    </div>
-  );
-}
-
-function AnnouncementRotatorPauseView({
-  playbackPaused,
-  setUserPaused,
-  setMotionResumed,
-  setFocusStopped,
-  context,
-  onPausedChange,
-}: {
-  playbackPaused: boolean;
-  setUserPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  setMotionResumed: React.Dispatch<React.SetStateAction<boolean>>;
-  setFocusStopped: React.Dispatch<React.SetStateAction<boolean>>;
-  context: AnnouncementBarContextValue | undefined;
-  onPausedChange: ((paused: boolean) => void) | undefined;
-}) {
-  return (
-    <Button
-      data-slot="announcement-rotator-pause"
-      size="icon"
-      variant="ghost"
-      aria-label={
-        playbackPaused ? "Resume announcements" : "Pause announcements"
-      }
-      aria-pressed={playbackPaused}
-      className="size-11"
-      onClick={() =>
-        announcementBarCallback2(
-          playbackPaused,
-          setUserPaused,
-          setMotionResumed,
-          setFocusStopped,
-          context,
-          onPausedChange,
-        )
-      }
-    >
-      <span
-        key={String(playbackPaused)}
-        data-slot="announcement-rotator-playback-icon"
-        className="inline-flex motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-75 duration-150"
-      >
-        {playbackPaused ? (
-          <IconPlayerPlay className="size-4" aria-hidden="true" />
-        ) : (
-          <IconPlayerPause className="size-4" aria-hidden="true" />
-        )}
-      </span>
-    </Button>
-  );
-}
-
-function AnnouncementBarContentView({
-  actionsDisabled,
-  run,
-  actionLabel,
-  rejectLabel,
-  acceptLabel,
-}: {
-  actionsDisabled: boolean;
-  run: (kind: "primary" | "accept" | "reject") => Promise<void>;
-  actionLabel: (
-    kind: "primary" | "accept" | "reject",
-    label: React.ReactNode,
-  ) => React.JSX.Element;
-  rejectLabel: string;
-  acceptLabel: string;
-}) {
-  return (
-    <>
-      <AnnouncementBarAction
-        data-action-kind="reject"
-        variant="outline"
-        disabled={actionsDisabled}
-        focusableWhenDisabled
-        onClick={() => {
-          void run("reject");
-        }}
-      >
-        {actionLabel("reject", rejectLabel)}
-      </AnnouncementBarAction>
-      <AnnouncementBarAction
-        data-action-kind="accept"
-        variant="button"
-        disabled={actionsDisabled}
-        focusableWhenDisabled
-        onClick={() => {
-          void run("accept");
-        }}
-      >
-        {actionLabel("accept", acceptLabel)}
-      </AnnouncementBarAction>
-    </>
-  );
-}
-
-function useAnnouncementBarSettings({
-  className,
-  variant: variantInput,
-  position: positionInput,
-  priority: priorityInput,
-  urgency: urgencyInput,
-  autoDismiss,
-  showProgress: showProgressInput,
-  marquee: marqueeInput,
-  icon,
-  dismissible: dismissibleInput,
-  persistMode: persistModeInput,
-  expiresAt,
-  startsAt,
-  announcementId,
-  onDismiss,
-  animation: animationInput,
-  paused,
-  onPausedChange,
-  disabled: disabledInput,
-  children,
-  ref,
-  render,
-  ...props
-}: AnnouncementBarProps) {
-  const { variant, position, priority, urgency, showProgress, marquee } =
-    useAnnouncementBarOptions({
-      variant: variantInput,
-      position: positionInput,
-      priority: priorityInput,
-      urgency: urgencyInput,
-      showProgress: showProgressInput,
-      marquee: marqueeInput,
-    });
-
-  const { dismissible, persistMode, animation, disabled } =
-    useAnnouncementBarOptions2({
-      dismissible: dismissibleInput,
-      persistMode: persistModeInput,
-      animation: animationInput,
-      disabled: disabledInput,
-    });
-
-  return {
-    className,
-    variant,
-    position,
-    priority,
-    urgency,
-    autoDismiss,
-    showProgress,
-    marquee,
-    icon,
-    dismissible,
-    persistMode,
-    expiresAt,
-    startsAt,
-    announcementId,
-    onDismiss,
-    animation,
-    paused,
-    onPausedChange,
-    disabled,
-    children,
-    ref,
-    render,
-    props,
-  };
-}
-
-function useAnnouncementBarModel(input: AnnouncementBarProps) {
-  const settings = useAnnouncementBarSettings(input);
-  const [element, setElement] = React.useState<HTMLDivElement | null>(null);
-  const lifecycle = useAnnouncementLifecycle(settings, element);
-
-  const rendered = useAnnouncementSurface({
-    ...settings,
-    ...lifecycle,
-    setElement,
-  });
-
-  const { variant, priority, urgency, disabled } = settings;
-  const { isPaused, playbackPaused, setIsPaused, dismiss, extend } = lifecycle;
-
-  return {
-    variant,
-    priority,
-    urgency,
-    isPaused,
-    playbackPaused,
-    setIsPaused,
-    dismiss,
-    extend,
-    disabled,
-    rendered,
-  };
-}
-
-type AnnouncementSettings = ReturnType<typeof useAnnouncementBarSettings>;
+type AnnouncementSettings = ReturnType<
+  typeof resolveComponentDefaults<
+    AnnouncementBarProps,
+    typeof announcementBarDefaults
+  >
+> & {
+  props: Omit<
+    AnnouncementBarProps,
+    (typeof announcementBarOmittedProps)[number]
+  >;
+};
 
 function useAnnouncementDismissal({
   announcementId,
@@ -1654,19 +1555,21 @@ function useAnnouncementPlayback(
   );
 
   const setIsPaused = React.useCallback(
-    (value: boolean) =>
-      announcementBarUseCallback7(
-        value,
-        setUserPaused,
-        setFocused,
-        setMotionResumed,
-        onPausedChange,
-      ),
+    (value: boolean) => {
+      setUserPaused(value);
+
+      if (!value) {
+        setFocused(false);
+        setMotionResumed(true);
+      }
+
+      onPausedChange?.(value);
+    },
     [onPausedChange],
   );
 
   React.useEffect(
-    () => announcementBarUseEffect3(element, position, setObscured),
+    () => observeAnnouncementObstruction(element, position, setObscured),
     [element, position],
   );
 
@@ -1702,28 +1605,6 @@ function useAnnouncementSchedule(
   return { expired, upcoming };
 }
 
-function useAnnouncementLifecycle(
-  settings: AnnouncementSettings,
-  element: HTMLDivElement | null,
-) {
-  const dismissal = useAnnouncementDismissal(settings);
-  const playback = useAnnouncementPlayback(settings, element);
-
-  const schedule = useAnnouncementSchedule(
-    settings.startsAt,
-    settings.expiresAt,
-  );
-
-  const timer = useAnnouncementDismissTimer({
-    ...settings,
-    ...dismissal,
-    ...playback,
-    ...schedule,
-  });
-
-  return { ...dismissal, ...playback, ...schedule, ...timer };
-}
-
 type AnnouncementTimerOptions = AnnouncementSettings &
   ReturnType<typeof useAnnouncementDismissal> &
   ReturnType<typeof useAnnouncementPlayback> &
@@ -1739,10 +1620,9 @@ function useAnnouncementDismissTimer({
   isPaused,
   dismiss,
 }: AnnouncementTimerOptions) {
-  const duration =
-    autoDismiss && Number.isFinite(autoDismiss)
-      ? Math.max(1000, autoDismiss)
-      : 0;
+  const duration = isPositiveDuration(autoDismiss)
+    ? Math.max(1000, autoDismiss)
+    : 0;
 
   const [remaining, setRemaining] = React.useState(duration);
   const [previousDuration, setPreviousDuration] = React.useState(duration);
@@ -1892,8 +1772,8 @@ function startAnnouncementDismissTimer({
   };
 }
 
-type AnnouncementSurfaceOptions = AnnouncementSettings &
-  ReturnType<typeof useAnnouncementLifecycle> & {
+type AnnouncementSurfaceOptions = AnnouncementTimerOptions &
+  ReturnType<typeof useAnnouncementDismissTimer> & {
     setElement: React.Dispatch<React.SetStateAction<HTMLDivElement | null>>;
   };
 
@@ -1950,341 +1830,16 @@ function useAnnouncementSurface(options: AnnouncementSurfaceOptions) {
   return rendered;
 }
 
-function AnnouncementBarView({
-  variant,
-  priority,
-  urgency,
-  isPaused,
-  playbackPaused,
-  setIsPaused,
-  dismiss,
-  extend,
-  disabled,
-  rendered,
-}: ReturnType<typeof useAnnouncementBarModel>) {
-  return (
-    <AnnouncementBarContext.Provider
-      value={{
-        variant: variant ?? "default",
-        priority: priority ?? "normal",
-        urgency: priority === "critical" ? "assertive" : urgency,
-        isPaused,
-        playbackPaused,
-        setIsPaused,
-        dismiss,
-        extend,
-        disabled,
-      }}
-    >
-      {rendered}
-    </AnnouncementBarContext.Provider>
-  );
-}
-
-function useKiraAnnouncementBarOptions({
-  consent: consentInput,
-  acceptLabel: acceptLabelInput,
-  rejectLabel: rejectLabelInput,
-  dismissOnActionSuccess: dismissOnActionSuccessInput,
-  variant: variantInput,
-}: Parameters<typeof resolveKiraAnnouncementBarOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraAnnouncementBarOptions({
-        consent: consentInput,
-        acceptLabel: acceptLabelInput,
-        rejectLabel: rejectLabelInput,
-        dismissOnActionSuccess: dismissOnActionSuccessInput,
-        variant: variantInput,
-      }),
-    [
-      consentInput,
-      acceptLabelInput,
-      rejectLabelInput,
-      dismissOnActionSuccessInput,
-      variantInput,
-    ],
-  );
-}
-
-function useAnnouncementBarOptions({
-  variant: variantInput,
-  position: positionInput,
-  priority: priorityInput,
-  urgency: urgencyInput,
-  showProgress: showProgressInput,
-  marquee: marqueeInput,
-}: Parameters<typeof resolveAnnouncementBarOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveAnnouncementBarOptions({
-        variant: variantInput,
-        position: positionInput,
-        priority: priorityInput,
-        urgency: urgencyInput,
-        showProgress: showProgressInput,
-        marquee: marqueeInput,
-      }),
-    [
-      variantInput,
-      positionInput,
-      priorityInput,
-      urgencyInput,
-      showProgressInput,
-      marqueeInput,
-    ],
-  );
-}
-
-function useAnnouncementBarOptions2({
-  dismissible: dismissibleInput,
-  persistMode: persistModeInput,
-  animation: animationInput,
-  disabled: disabledInput,
-}: Parameters<typeof resolveAnnouncementBarOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveAnnouncementBarOptions2({
-        dismissible: dismissibleInput,
-        persistMode: persistModeInput,
-        animation: animationInput,
-        disabled: disabledInput,
-      }),
-    [dismissibleInput, persistModeInput, animationInput, disabledInput],
-  );
-}
-
-function announcementBarUseMemo(element: HTMLElement | null) {
-  let intersects = true;
-
-  return {
-    getSnapshot: () =>
-      Boolean(
-        element &&
-        document.visibilityState !== "hidden" &&
-        intersects &&
-        element.getClientRects().length,
-      ),
-    subscribe: (notify: () => void) => {
-      if (!element) return () => {};
-
-      const observer =
-        typeof IntersectionObserver === "undefined"
-          ? null
-          : new IntersectionObserver(([entry]) => {
-              intersects = entry.isIntersecting;
-              notify();
-            });
-
-      const resize =
-        typeof ResizeObserver === "undefined"
-          ? null
-          : new ResizeObserver(notify);
-
-      observer?.observe(element);
-      resize?.observe(element);
-      document.addEventListener("visibilitychange", notify);
-      window.addEventListener("resize", notify);
-
-      return () => {
-        observer?.disconnect();
-        resize?.disconnect();
-        document.removeEventListener("visibilitychange", notify);
-        window.removeEventListener("resize", notify);
-      };
-    },
-  };
-}
-
-function announcementBarUseCallback(notify: () => void) {
-  window.addEventListener("storage", notify);
-  window.addEventListener(dismissalEvent, notify);
-
-  return () => {
-    window.removeEventListener("storage", notify);
-    window.removeEventListener(dismissalEvent, notify);
-  };
-}
-
-function announcementBarUseCallback2(
-  key: string,
-  identity: string,
-  mode: PersistMode,
-  storageKey: string,
-) {
-  if (!key || typeof window === "undefined") return false;
-
-  if (volatileDismissals.has(identity))
-    return volatileDismissals.get(identity) ?? false;
-
-  try {
-    return (
-      (mode === "persistent"
-        ? window.localStorage
-        : window.sessionStorage
-      ).getItem(storageKey) === "dismissed"
-    );
-  } catch {
-    return volatileDismissals.get(identity) ?? false;
-  }
-}
-
-function announcementBarUseCallback3(
-  value: boolean,
-  key: string,
-  mode: PersistMode,
-  storageKey: string,
-  identity: string,
-) {
-  if (!key || typeof window === "undefined") return;
-
-  try {
-    const storage =
-      mode === "persistent" ? window.localStorage : window.sessionStorage;
-
-    if (value) storage.setItem(storageKey, "dismissed");
-    else storage.removeItem(storageKey);
-    volatileDismissals.delete(identity);
-  } catch {
-    volatileDismissals.set(identity, value);
-    // The in-memory value preserves dismissal when browser storage is unavailable.
-  }
-
-  window.dispatchEvent(new Event(dismissalEvent));
-}
-
-function announcementBarCallback(notify: () => void) {
-  clockListeners.delete(notify);
-
-  if (!clockListeners.size) {
-    clearInterval(clockInterval);
-    clockInterval = undefined;
-    document.removeEventListener("visibilitychange", syncClockVisibility);
-  }
-}
-
-function announcementBarUseEffect(
-  messageCount: number,
-  isPaused: boolean,
-  current: number,
-  setIndex: React.Dispatch<React.SetStateAction<number>>,
-  changeIndex: (next: number) => void | undefined,
-  delay: number,
-) {
-  if (messageCount < 2 || isPaused) return;
-  let value = current;
-
-  const interval = setInterval(() => {
-    value = (value + 1) % messageCount;
-    setIndex(value);
-    changeIndex(value);
-  }, delay);
-
-  return () => clearInterval(interval);
-}
-
-function announcementBarUseCallback5(
-  key: string,
-  identity: string,
-  mode: PersistMode,
-  storageKey: string,
-) {
-  if (!key || typeof window === "undefined") return null;
-
-  if (volatileConsent.has(identity))
-    return volatileConsent.get(identity) ?? null;
-
-  try {
-    const value = (
-      mode === "persistent" ? window.localStorage : window.sessionStorage
-    ).getItem(storageKey);
-
-    return value === "accepted" || value === "rejected" ? value : null;
-  } catch {
-    return volatileConsent.get(identity) ?? null;
-  }
-}
-
-function announcementBarUseCallback6(
-  value: AnnouncementConsentDecision | null,
-  key: string,
-  mode: PersistMode,
-  storageKey: string,
-  identity: string,
-) {
-  if (!key || typeof window === "undefined") return;
-
-  try {
-    const storage =
-      mode === "persistent" ? window.localStorage : window.sessionStorage;
-
-    if (value) storage.setItem(storageKey, value);
-    else storage.removeItem(storageKey);
-    volatileConsent.delete(identity);
-  } catch {
-    volatileConsent.set(identity, value);
-  }
-
-  window.dispatchEvent(new Event(dismissalEvent));
-}
-
-function announcementBarUseEffect2(
-  request: React.RefObject<number>,
-  pending: React.RefObject<boolean>,
-  controller: React.RefObject<AbortController | null>,
-  busyTimer: React.RefObject<ReturnType<typeof setTimeout> | undefined>,
-) {
-  request.current += 1;
-  pending.current = false;
-
-  return () => {
-    request.current += 1;
-    pending.current = false;
-    controller.current?.abort();
-    clearTimeout(busyTimer.current);
-  };
-}
-
-function announcementBarCallback2(
-  playbackPaused: boolean,
-  setUserPaused: React.Dispatch<React.SetStateAction<boolean>>,
-  setMotionResumed: React.Dispatch<React.SetStateAction<boolean>>,
-  setFocusStopped: React.Dispatch<React.SetStateAction<boolean>>,
-  context: AnnouncementBarContextValue | undefined,
-  onPausedChange: ((paused: boolean) => void) | undefined,
-) {
-  const value = !playbackPaused;
-  setUserPaused(value);
-
-  if (!value) setMotionResumed(true);
-  setFocusStopped(false);
-  context?.setIsPaused(value);
-  onPausedChange?.(value);
-}
-
-function announcementBarUseCallback7(
-  value: boolean,
-  setUserPaused: React.Dispatch<React.SetStateAction<boolean>>,
-  setFocused: React.Dispatch<React.SetStateAction<boolean>>,
-  setMotionResumed: React.Dispatch<React.SetStateAction<boolean>>,
-  onPausedChange: ((paused: boolean) => void) | undefined,
-) {
-  setUserPaused(value);
-
-  if (!value) {
-    setFocused(false);
-    setMotionResumed(true);
-  }
-
-  onPausedChange?.(value);
-}
-
-function announcementBarUseEffect3(
+function observeAnnouncementObstruction(
   element: HTMLDivElement | null,
   position: "top" | "bottom" | "floating" | "inline" | null,
   setObscured: React.Dispatch<React.SetStateAction<boolean>>,
 ) {
-  if (!element || position === "inline") return;
+  if (!element || position === "inline") {
+    setObscured(false);
+
+    return;
+  }
 
   const checkFocus = () => {
     const target = document.activeElement;
@@ -2393,6 +1948,37 @@ type AnnouncementRequest = {
   actionsRef: React.RefObject<HTMLDivElement | null>;
 };
 
+function resetAnnouncementActionRefs(
+  request: React.RefObject<number>,
+  pending: React.RefObject<boolean>,
+  controller: React.RefObject<AbortController | null>,
+  busyTimer: React.RefObject<ReturnType<typeof setTimeout> | undefined>,
+) {
+  request.current += 1;
+  pending.current = false;
+
+  return () => {
+    request.current += 1;
+    pending.current = false;
+    controller.current?.abort();
+    clearTimeout(busyTimer.current);
+  };
+}
+
+function announcementRequestInactive(
+  attempt: number,
+  request: React.RefObject<number>,
+  signal: AbortSignal,
+) {
+  return attempt !== request.current || signal.aborted;
+}
+
+function announcementRequestError(error: Error | undefined) {
+  return error?.message
+    ? `${error.message} Try again.`
+    : "The request failed. Try again.";
+}
+
 async function performAnnouncementAction(
   kind: "primary" | "accept" | "reject",
   settings: KiraAnnouncementSettings,
@@ -2406,14 +1992,16 @@ async function performAnnouncementAction(
 
   const { request, pending, busyTimer } = requestState;
 
-  if (pending.current || props.disabled || state.status === "success") return;
+  if (
+    [pending.current, props.disabled, state.status === "success"].some(Boolean)
+  )
+    return;
 
-  const callback = announcementBarCallbackValue(
-    kind,
-    action,
-    onAccept,
-    onReject,
-  );
+  const callback = {
+    primary: action?.onClick,
+    accept: onAccept,
+    reject: onReject,
+  }[kind];
 
   const { attempt, abort } = beginAnnouncementAction(
     kind,
@@ -2519,7 +2107,7 @@ function KiraAnnouncementContent({ model }: { model: KiraAnnouncementModel }) {
       )}
     </div>
   ) : (
-    <AnnouncementBarContent>
+    <AnnouncementBarContent marquee={model.props.marquee}>
       <div data-slot="announcement-bar-content-body" className="min-w-0">
         {message}
         {feedback}
@@ -2561,13 +2149,10 @@ function KiraAnnouncementActions({ model }: { model: KiraAnnouncementModel }) {
     cancel,
   } = model;
 
-  const actionLabel = (
-    kind: "primary" | "accept" | "reject",
-    label: React.ReactNode,
-  ) => announcementActionLabel(state, kind, label);
-
   const actionsDisabled =
     props.disabled || state.status === "pending" || state.status === "success";
+
+  const hasAutoDismiss = isPositiveDuration(props.autoDismiss);
 
   return (
     <div
@@ -2578,33 +2163,45 @@ function KiraAnnouncementActions({ model }: { model: KiraAnnouncementModel }) {
       {countdownTo && (
         <>
           <AnnouncementBarCountdown to={countdownTo} prefix={countdownPrefix} />
-          <AnnouncementBarPause disabled={props.disabled} />
+          {!hasAutoDismiss && (
+            <AnnouncementBarPause disabled={props.disabled} />
+          )}
         </>
       )}
-      {consent ? (
-        <AnnouncementBarContentView
-          actionsDisabled={actionsDisabled}
-          run={run}
-          actionLabel={actionLabel}
-          rejectLabel={rejectLabel}
-          acceptLabel={acceptLabel}
-        />
-      ) : (
-        action && (
-          <AnnouncementBarAction
-            data-action-kind="primary"
-            disabled={actionsDisabled}
-            focusableWhenDisabled
-            href={action.href}
-            onClick={() => {
-              if (action.onClick || !action.href) void run("primary");
-            }}
-            variant={action.variant}
-          >
-            {actionLabel("primary", action.label)}
-          </AnnouncementBarAction>
-        )
-      )}
+      {consent
+        ? (
+            [
+              ["reject", "outline", rejectLabel],
+              ["accept", "button", acceptLabel],
+            ] as const
+          ).map(([kind, buttonVariant, label]) => (
+            <AnnouncementBarAction
+              key={kind}
+              data-action-kind={kind}
+              variant={buttonVariant}
+              disabled={actionsDisabled}
+              focusableWhenDisabled
+              onClick={() => {
+                void run(kind);
+              }}
+            >
+              {announcementActionLabel(state, kind, label)}
+            </AnnouncementBarAction>
+          ))
+        : action && (
+            <AnnouncementBarAction
+              data-action-kind="primary"
+              disabled={actionsDisabled}
+              focusableWhenDisabled
+              href={action.href}
+              onClick={() => {
+                if (action.onClick || !action.href) void run("primary");
+              }}
+              variant={action.variant}
+            >
+              {announcementActionLabel(state, "primary", action.label)}
+            </AnnouncementBarAction>
+          )}
       {state.status === "pending" && (
         <Button
           data-slot="announcement-bar-action-cancel"
@@ -2670,7 +2267,8 @@ function announcementRotationPause({
   paused,
   userPaused,
   focusStopped,
-  context,
+  contextPlaybackPaused,
+  contextPaused,
   reducedMotion,
   motionResumed,
   hovered,
@@ -2679,33 +2277,25 @@ function announcementRotationPause({
   paused: boolean | undefined;
   userPaused: boolean;
   focusStopped: boolean;
-  context: React.ContextType<typeof AnnouncementBarContext>;
+  contextPlaybackPaused: boolean;
+  contextPaused: boolean;
   reducedMotion: boolean;
   motionResumed: boolean;
   hovered: boolean;
   active: boolean;
 }) {
   const playbackPaused = Boolean(
-    announcementUserPause(paused, userPaused) ||
+    (paused ?? userPaused) ||
     focusStopped ||
-    context?.playbackPaused ||
+    contextPlaybackPaused ||
     (reducedMotion && !motionResumed),
   );
 
   const isPaused = Boolean(
-    playbackPaused || hovered || context?.isPaused || !active,
+    playbackPaused || hovered || contextPaused || !active,
   );
 
   return { playbackPaused, isPaused };
-}
-
-function announcementFocusStops(
-  event: React.FocusEvent<HTMLDivElement>,
-  pauseSelector: string,
-  setFocused: React.Dispatch<React.SetStateAction<boolean>>,
-) {
-  // SAFETY: the focus event target is an element within the div containing interactive controls.
-  if (!(event.target as HTMLElement).closest(pauseSelector)) setFocused(true);
 }
 
 function announcementSurfaceClasses({
@@ -2734,88 +2324,79 @@ function announcementSurfaceClasses({
   );
 }
 
-function announcementRequestInactive(
-  attempt: number,
-  request: React.RefObject<number>,
-  signal: AbortSignal,
-) {
-  return attempt !== request.current || signal.aborted;
-}
-
-function announcementRequestError(error: Error | undefined) {
-  return error?.message
-    ? `${error.message} Try again.`
-    : "The request failed. Try again.";
-}
-
-function announcementUserPause(
-  paused: boolean | undefined,
-  userPaused: boolean,
-) {
-  return paused ?? userPaused;
-}
-
 function AnnouncementRotatorControls({
   model,
 }: {
   model: ReturnType<typeof useAnnouncementRotatorModel>;
 }) {
-  const {
-    messages,
-    current,
-    move,
-    playbackPaused,
-    setUserPaused,
-    setMotionResumed,
-    setFocusStopped,
-    context,
-    onPausedChange,
-  } = model;
+  if (model.messages.length <= 1) return null;
 
   return (
-    <>
-      {messages.length > 1 && (
-        <div
-          data-slot="announcement-rotator-controls"
-          className="flex shrink-0 items-center gap-1"
+    <div
+      data-slot="announcement-rotator-controls"
+      className="flex shrink-0 items-center gap-1"
+    >
+      <Button
+        data-slot="announcement-rotator-previous"
+        size="icon"
+        variant="ghost"
+        aria-label="Previous announcement"
+        disabled={model.context?.disabled}
+        onClick={() => model.move(-1)}
+        className="size-11"
+      >
+        <IconChevronLeft className="size-4" aria-hidden="true" />
+      </Button>
+      <span
+        data-slot="announcement-rotator-counter"
+        className="px-1 text-xs tabular-nums"
+        aria-live="off"
+      >
+        {model.current + 1} / {model.messages.length}
+      </span>
+      <Button
+        data-slot="announcement-rotator-next"
+        size="icon"
+        variant="ghost"
+        aria-label="Next announcement"
+        disabled={model.context?.disabled}
+        onClick={() => model.move(1)}
+        className="size-11"
+      >
+        <IconChevronRight className="size-4" aria-hidden="true" />
+      </Button>
+      <Button
+        data-slot="announcement-rotator-pause"
+        size="icon"
+        variant="ghost"
+        aria-label={
+          model.playbackPaused ? "Resume announcements" : "Pause announcements"
+        }
+        aria-pressed={model.playbackPaused}
+        disabled={model.context?.disabled}
+        className="size-11"
+        onClick={() => {
+          const value = !model.playbackPaused;
+          model.setUserPaused(value);
+
+          if (!value) model.setMotionResumed(true);
+          model.setFocusStopped(false);
+          model.context?.setIsPaused(value);
+          model.onPausedChange?.(value);
+        }}
+      >
+        <span
+          key={String(model.playbackPaused)}
+          data-slot="announcement-rotator-playback-icon"
+          className="inline-flex motion-safe:animate-in motion-safe:fade-in-0 motion-safe:zoom-in-75 duration-150"
         >
-          <Button
-            data-slot="announcement-rotator-previous"
-            size="icon"
-            variant="ghost"
-            aria-label="Previous announcement"
-            onClick={() => move(-1)}
-            className="size-11"
-          >
-            <IconChevronLeft className="size-4" aria-hidden="true" />
-          </Button>
-          <span
-            data-slot="announcement-rotator-counter"
-            className="px-1 text-xs tabular-nums"
-            aria-live="off"
-          >
-            {current + 1} / {messages.length}
-          </span>
-          <Button
-            data-slot="announcement-rotator-next"
-            size="icon"
-            variant="ghost"
-            aria-label="Next announcement"
-            onClick={() => move(1)}
-            className="size-11"
-          >
-            <IconChevronRight className="size-4" aria-hidden="true" />
-          </Button>
-          <AnnouncementRotatorPauseView
-            playbackPaused={playbackPaused}
-            setUserPaused={setUserPaused}
-            setMotionResumed={setMotionResumed}
-            setFocusStopped={setFocusStopped}
-            context={context}
-            onPausedChange={onPausedChange}
-          />
-        </div>
-      )}
-    </>
+          {model.playbackPaused ? (
+            <IconPlayerPlay className="size-4" aria-hidden="true" />
+          ) : (
+            <IconPlayerPause className="size-4" aria-hidden="true" />
+          )}
+        </span>
+      </Button>
+    </div>
   );
 }

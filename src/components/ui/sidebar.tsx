@@ -1,5 +1,4 @@
 import * as React from "react";
-import type { BaseUIEvent } from "@base-ui/react/types";
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { Toggle as TogglePrimitive } from "@base-ui/react/toggle";
 import {
@@ -46,7 +45,12 @@ import {
 import { SkeletonBone } from "@/components/ui/skeleton";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "cn";
-import { isFunctionProp, isStringProp } from "@/lib/component-utils";
+import {
+  isFunctionProp,
+  isStringProp,
+  omitComponentProps,
+  resolveComponentDefaults,
+} from "@/lib/component-utils";
 
 type CollapsibleMode = "offcanvas" | "icon" | "none";
 
@@ -377,6 +381,16 @@ function isEditable(target: EventTarget | null) {
   );
 }
 
+function isPlainClick(event: React.MouseEvent) {
+  return (
+    !event.defaultPrevented &&
+    !event.metaKey &&
+    !event.ctrlKey &&
+    !event.shiftKey &&
+    !event.altKey
+  );
+}
+
 // Requests in one event turn compose before React commits, without putting
 // persistence or consumer callbacks inside a replayable state updater.
 function useBooleanRequests(
@@ -384,12 +398,23 @@ function useBooleanRequests(
   onRequest: (next: boolean) => void,
 ) {
   const pending = React.useRef<boolean | undefined>(undefined);
+
   React.useLayoutEffect(() => {
     pending.current = undefined;
   });
 
   return React.useCallback<React.Dispatch<React.SetStateAction<boolean>>>(
-    (update) => sidebarUseCallback(update, pending, value, onRequest),
+    (update) => {
+      const previous = pending.current ?? value;
+      const next = isFunctionProp(update) ? update(previous) : update;
+
+      if (next === previous) return;
+      pending.current = next;
+      queueMicrotask(() => {
+        pending.current = undefined;
+      });
+      onRequest(next);
+    },
     [value, onRequest],
   );
 }
@@ -401,10 +426,15 @@ function useCollapsedState({
   persistState = true,
   storageKey = STORAGE_KEY,
 }: SidebarProviderProps) {
-  const getSnapshot = React.useCallback(
-    () => sidebarUseCallback2(persistState, storageKey),
-    [persistState, storageKey],
-  );
+  const getSnapshot = React.useCallback(() => {
+    if (!persistState) return null;
+
+    const value = readStorage(storageKey);
+
+    if (value === "true") return true;
+
+    return value === "false" ? false : null;
+  }, [persistState, storageKey]);
 
   const stored = React.useSyncExternalStore(
     subscribeStorage,
@@ -412,31 +442,32 @@ function useCollapsedState({
     () => null,
   );
 
+  const initial = stored ?? defaultCollapsed;
+
   const [local, setLocal] = React.useState({
     key: storageKey,
     stored,
-    value: stored ?? defaultCollapsed,
+    value: initial,
   });
 
   // Adopt external changes, but don't let an unchanged storage snapshot defeat
   // an in-memory update when a persistence write was denied.
   const changed = local.key !== storageKey || local.stored !== stored;
-  const fallback = changed ? (stored ?? defaultCollapsed) : local.value;
+  const fallback = changed ? initial : local.value;
 
   if (changed) setLocal({ key: storageKey, stored, value: fallback });
   const collapsed = controlled ?? fallback;
 
   const request = React.useCallback(
-    (next: boolean) =>
-      sidebarUseCallback3(
-        next,
-        controlled,
-        setLocal,
-        storageKey,
-        stored,
-        persistState,
-        onCollapsedChange,
-      ),
+    (next: boolean) => {
+      if (controlled === undefined) {
+        setLocal({ key: storageKey, stored, value: next });
+
+        if (persistState) writeStorage(storageKey, String(next));
+      }
+
+      onCollapsedChange?.(next);
+    },
     [controlled, onCollapsedChange, persistState, storageKey, stored],
   );
 
@@ -445,10 +476,123 @@ function useCollapsedState({
   return { collapsed, setCollapsed };
 }
 
-function SidebarProvider(arg0: SidebarProviderProps) {
-  const model = useSidebarProviderModel(arg0);
+const SIDEBAR_PROVIDER_DEFAULTS = {
+  collapsible: "icon",
+  side: "left",
+  defaultCollapsed: false,
+  persistState: true,
+  storageKey: STORAGE_KEY,
+  width: "16rem",
+  collapsedWidth: "4rem",
+  hoverExpand: false,
+  motion: true,
+  keyboardShortcut: "b",
+  shortcutScope: "provider",
+} as const;
 
-  return <SidebarProviderView {...model} />;
+const SIDEBAR_PROVIDER_OWN_KEYS = [
+  "children",
+  "collapsible",
+  "side",
+  "defaultCollapsed",
+  "collapsed",
+  "onCollapsedChange",
+  "openMobile",
+  "onOpenMobileChange",
+  "persistState",
+  "storageKey",
+  "width",
+  "collapsedWidth",
+  "hoverExpand",
+  "motion",
+  "mobile",
+  "keyboardShortcut",
+  "shortcutScope",
+  "className",
+  "onKeyDown",
+] as const;
+
+function SidebarProvider(input: SidebarProviderProps) {
+  const settings = resolveComponentDefaults(input, SIDEBAR_PROVIDER_DEFAULTS);
+  const divProps = omitComponentProps(input, SIDEBAR_PROVIDER_OWN_KEYS);
+  const rootRef = React.useRef<HTMLDivElement>(null);
+  const searchRef = React.useRef<HTMLInputElement>(null);
+  const searchPendingRef = React.useRef(false);
+  const mobileTriggerRef = React.useRef<HTMLButtonElement>(null);
+  const id = React.useId();
+
+  const viewportMobile = React.useSyncExternalStore(
+    subscribeMobile,
+    mobileSnapshot,
+    desktopSnapshot,
+  );
+
+  const isMobile = settings.mobile ?? viewportMobile;
+
+  const { reducedMotion, animate, captureLayout, setPointerIntent } =
+    useSidebarPointerMotion(rootRef, settings.motion, isMobile);
+
+  const disclosure = useSidebarDisclosure(settings, isMobile, captureLayout);
+
+  const { toggleSidebar, handleShortcut, focusSearch } = useSidebarShortcuts({
+    searchRef,
+    searchPendingRef,
+    isMobile,
+    disclosure,
+    id,
+    keyboardShortcut: settings.keyboardShortcut,
+  });
+
+  useGlobalSidebarShortcut(
+    settings.shortcutScope,
+    rootRef,
+    setPointerIntent,
+    handleShortcut,
+  );
+
+  const contextValue: SidebarContextValue = {
+    ...disclosure,
+    isMobile,
+    toggleSidebar,
+    collapsible: settings.collapsible,
+    side: settings.side,
+    width: settings.width,
+    collapsedWidth: settings.collapsedWidth,
+    hoverExpand: settings.hoverExpand,
+    reducedMotion,
+    motion: animate,
+    loadingMotion: settings.motion && !reducedMotion,
+    captureLayout,
+    setPointerIntent,
+    expanded:
+      isMobile ||
+      !disclosure.collapsed ||
+      (settings.hoverExpand &&
+        settings.collapsible === "icon" &&
+        disclosure.isHoverExpanded),
+    sidebarId: `${id}-sidebar`,
+    contentId: `${id}-content`,
+    searchRef,
+    searchPendingRef,
+    mobileTriggerRef,
+    focusSearch,
+  };
+
+  return (
+    <SidebarContext.Provider value={contextValue}>
+      <SidebarProviderContainer
+        divProps={divProps}
+        rootRef={rootRef}
+        id={id}
+        context={contextValue}
+        className={settings.className}
+        onKeyDown={settings.onKeyDown}
+        handleShortcut={handleShortcut}
+      >
+        {settings.children}
+      </SidebarProviderContainer>
+    </SidebarContext.Provider>
+  );
 }
 
 function useSidebar() {
@@ -499,124 +643,94 @@ interface SidebarProps extends Omit<React.ComponentProps<"nav">, "ref" | "id"> {
   variant?: SidebarVariant;
 }
 
-function useSidebarShell({
+interface SidebarShellProps {
+  children: React.ReactNode;
+  variant: SidebarVariant;
+  className: string | undefined;
+  style: React.CSSProperties | undefined;
+  props: Omit<SidebarProps, "variant" | "className" | "style" | "children">;
+  sidebar: SidebarContextValue;
+  navRef: React.RefObject<HTMLElement | null>;
+  hidden: boolean;
+  peek: boolean;
+  handlers: ReturnType<typeof useSidebarPeek>["handlers"];
+}
+
+function Sidebar({
   children,
   variant = "default",
   className,
   style,
   ...props
 }: SidebarProps) {
-  const {
-    collapsed,
-    isMobile,
-    openMobile,
-    setOpenMobile,
-    collapsible,
-    side,
-    width,
-    collapsedWidth,
-    hoverExpand,
-    isHoverExpanded,
-    setIsHoverExpanded,
-    sidebarId,
-    mobileTriggerRef,
-    searchRef,
-    searchPendingRef,
-    motion,
-    captureLayout,
-    setPointerIntent,
-  } = useSidebar();
+  const sidebar = useSidebar();
+  const { navRef, peek, handlers } = useSidebarPeek(sidebar, props);
+  const hidden = sidebar.collapsed && sidebar.collapsible === "offcanvas";
 
-  const { navRef, peek, handlers } = useSidebarPeek(
-    {
-      isMobile,
-      hoverExpand,
-      collapsed,
-      collapsible,
-      isHoverExpanded,
-      setIsHoverExpanded,
-      captureLayout,
-      setPointerIntent,
-    },
-    props,
-  );
-
-  const hidden = collapsed && collapsible === "offcanvas";
-
-  return {
+  const shell: SidebarShellProps = {
     children,
     variant,
     className,
     style,
     props,
-    collapsed,
-    isMobile,
-    openMobile,
-    setOpenMobile,
-    collapsible,
-    side,
-    width,
-    collapsedWidth,
-    sidebarId,
-    mobileTriggerRef,
-    searchRef,
-    searchPendingRef,
-    motion,
+    sidebar,
     navRef,
     hidden,
     peek,
     handlers,
   };
-}
 
-type SidebarShellModel = ReturnType<typeof useSidebarShell>;
-
-function Sidebar(input: SidebarProps) {
-  const model = useSidebarShell(input);
-
-  return model.isMobile ? (
-    <SidebarMobileShell model={model} />
+  return sidebar.isMobile ? (
+    <SidebarMobileShell {...shell} />
   ) : (
-    <SidebarDesktopShell model={model} />
+    <SidebarDesktopShell {...shell} />
   );
 }
 
-function SidebarMobileShell({ model }: { model: SidebarShellModel }) {
-  const {
-    children,
-    className,
-    style,
-    props,
-    openMobile,
-    setOpenMobile,
-    side,
-    width,
-    sidebarId,
-    mobileTriggerRef,
-    searchRef,
-    searchPendingRef,
-    motion,
-  } = model;
+function SidebarMobileShell({
+  children,
+  className,
+  style,
+  props,
+  sidebar,
+}: SidebarShellProps) {
+  const { searchRef, searchPendingRef, mobileTriggerRef } = sidebar;
 
   return (
-    <Drawer side={side} open={openMobile} onOpenChange={setOpenMobile}>
+    <Drawer
+      side={sidebar.side}
+      open={sidebar.openMobile}
+      onOpenChange={sidebar.setOpenMobile}
+    >
       <DrawerContent
         showCloseButton={false}
         className={cn(
           "max-w-[calc(100vw-2rem)] bg-sidebar p-0 transition-transform duration-200 data-ending-style:duration-150",
-          { "transition-none": !motion },
+          { "transition-none": !sidebar.motion },
         )}
         overlayProps={{
           className: cn("duration-200 data-ending-style:duration-150", {
-            "transition-none": !motion,
+            "transition-none": !sidebar.motion,
           }),
           style: { transitionTimingFunction: sidebarEase },
         }}
         style={{
-          width: `min(${width}, calc(100vw - 2rem))`,
+          width: `min(${sidebar.width}, calc(100vw - 2rem))`,
           transitionTimingFunction: sidebarDrawerEase,
         }}
-        initialFocus={() => sidebarCallback(searchPendingRef, searchRef)}
+        initialFocus={() => {
+          if (
+            searchPendingRef.current &&
+            searchRef.current &&
+            !searchRef.current.disabled
+          ) {
+            searchPendingRef.current = false;
+
+            return searchRef.current;
+          }
+
+          return true;
+        }}
         finalFocus={() => mobileTriggerRef.current ?? true}
       >
         <div
@@ -635,8 +749,8 @@ function SidebarMobileShell({ model }: { model: SidebarShellModel }) {
         </div>
         <nav
           {...props}
-          data-sidebar-owner={sidebarId}
-          id={sidebarId}
+          data-sidebar-owner={sidebar.sidebarId}
+          id={sidebar.sidebarId}
           data-slot="sidebar"
           data-mobile="true"
           data-collapsed="false"
@@ -654,24 +768,26 @@ function SidebarMobileShell({ model }: { model: SidebarShellModel }) {
   );
 }
 
-function SidebarDesktopShell({ model }: { model: SidebarShellModel }) {
+function SidebarDesktopShell(shell: SidebarShellProps) {
   const {
     children,
     variant,
     className,
     style,
     props,
-    collapsed,
-    collapsible,
-    side,
-    width,
-    collapsedWidth,
-    sidebarId,
+    sidebar: { collapsed, collapsible, side, width, collapsedWidth, sidebarId },
     navRef,
     hidden,
     peek,
     handlers,
-  } = model;
+  } = shell;
+
+  let frameWidth = width;
+
+  if (hidden) frameWidth = "0px";
+  else if (collapsed) frameWidth = collapsedWidth;
+
+  const hiddenAttr = hidden || undefined;
 
   return (
     <div
@@ -683,11 +799,9 @@ function SidebarDesktopShell({ model }: { model: SidebarShellModel }) {
         "isolate",
         { "z-40": peek },
       )}
-      style={{
-        width: sidebarResolveWidth2(hidden, collapsed, collapsedWidth, width),
-      }}
+      style={{ width: frameWidth }}
     >
-      <SidebarShellSurfaces model={model} />
+      <SidebarShellSurfaces {...shell} />
       {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- This container delegates hover/focus behavior and scoped shortcuts to its interactive descendants. */}
       <nav
         {...props}
@@ -700,8 +814,8 @@ function SidebarDesktopShell({ model }: { model: SidebarShellModel }) {
         data-side={side}
         data-hover-expanded={peek}
         aria-label={props["aria-label"] ?? "Main navigation"}
-        aria-hidden={hidden || undefined}
-        inert={hidden || undefined}
+        aria-hidden={hiddenAttr}
+        inert={hiddenAttr}
         className={cn(
           sidebarVariants({ variant, side }),
           "relative border-transparent bg-transparent",
@@ -719,17 +833,16 @@ function SidebarDesktopShell({ model }: { model: SidebarShellModel }) {
   );
 }
 
-function SidebarShellSurfaces({ model }: { model: SidebarShellModel }) {
-  const {
-    variant,
-    side,
-    width,
-    motion,
-    hidden,
-    collapsed,
-    peek,
-    collapsedWidth,
-  } = model;
+function SidebarShellSurfaces({
+  variant,
+  sidebar: { side, width, motion, collapsed, collapsedWidth },
+  hidden,
+  peek,
+}: SidebarShellProps) {
+  let clipInset = "0px";
+
+  if (hidden) clipInset = "100%";
+  else if (collapsed && !peek) clipInset = `calc(100% - ${collapsedWidth})`;
 
   return (
     <>
@@ -747,8 +860,8 @@ function SidebarShellSurfaces({ model }: { model: SidebarShellModel }) {
           transitionTimingFunction: sidebarEase,
           clipPath:
             side === "left"
-              ? `inset(0 ${sidebarResolveClipPath3(hidden, collapsed, peek, collapsedWidth)} 0 0)`
-              : `inset(0 0 0 ${sidebarResolveClipPath3(hidden, collapsed, peek, collapsedWidth)})`,
+              ? `inset(0 ${clipInset} 0 0)`
+              : `inset(0 0 0 ${clipInset})`,
         }}
       />
       <div
@@ -763,7 +876,15 @@ function SidebarShellSurfaces({ model }: { model: SidebarShellModel }) {
         )}
         style={{ width, transitionTimingFunction: sidebarEase }}
       />
-      <SidebarShellBoundary model={model} />
+      <SidebarShellBoundary
+        side={side}
+        hidden={hidden}
+        motion={motion}
+        peek={peek}
+        collapsed={collapsed}
+        width={width}
+        collapsedWidth={collapsedWidth}
+      />
     </>
   );
 }
@@ -960,10 +1081,78 @@ interface SidebarSearchProps extends Omit<
   label?: string;
 }
 
-function SidebarSearch(arg0: SidebarSearchProps) {
-  const model = useSidebarSearchModel(arg0);
+function SidebarSearch({
+  placeholder = "Find a view…",
+  value,
+  defaultValue = "",
+  onChange,
+  label = "Search navigation",
+  className,
+  ...props
+}: SidebarSearchProps) {
+  const {
+    expanded,
+    isMobile,
+    searchRef,
+    searchPendingRef,
+    focusSearch,
+    contentId,
+  } = useSidebar();
 
-  return <SidebarSearchView {...model} />;
+  const [localValue, setLocalValue] = React.useState(defaultValue);
+  const id = React.useId();
+  const searchValue = value ?? localValue;
+
+  const change = (next: string) => {
+    if (value === undefined) setLocalValue(next);
+    onChange?.(next);
+  };
+
+  React.useEffect(() => {
+    // Drawer initialFocus owns mobile focus; an effect would race its autofocus.
+    if (
+      !isMobile &&
+      expanded &&
+      searchPendingRef.current &&
+      searchRef.current
+    ) {
+      searchRef.current.focus();
+      searchPendingRef.current = false;
+    }
+  }, [expanded, isMobile, searchRef, searchPendingRef]);
+
+  return (
+    <div data-slot="sidebar-search" className="shrink-0 px-2 py-2">
+      {!expanded && (
+        <SidebarHint label={label} slot="sidebar-search-trigger">
+          <button
+            type="button"
+            data-slot="sidebar-search-trigger"
+            className={cn(
+              sidebarMenuButtonVariants({ compact: true }),
+              className,
+            )}
+            aria-label={label}
+            onClick={focusSearch}
+          >
+            <IconSearch aria-hidden="true" className="size-5" />
+          </button>
+        </SidebarHint>
+      )}
+      <SidebarSearchField
+        props={props}
+        expanded={expanded}
+        label={label}
+        searchRef={searchRef}
+        id={id}
+        searchValue={searchValue}
+        placeholder={placeholder}
+        contentId={contentId}
+        className={className}
+        change={change}
+      />
+    </div>
+  );
 }
 
 interface SidebarGroupProps extends React.ComponentProps<"div"> {
@@ -1147,10 +1336,97 @@ interface SidebarItemProps extends Omit<React.ComponentProps<"a">, "href"> {
   closeMobileOnClick?: boolean;
 }
 
-function SidebarItem(arg0: SidebarItemProps) {
-  const model = useSidebarItemModel(arg0);
+const SIDEBAR_ITEM_DEFAULTS = {
+  level: 0,
+  badgeVariant: "default",
+  disabled: false,
+  closeMobileOnClick: true,
+} as const;
 
-  return <SidebarItemView {...model} />;
+function SidebarItem(input: SidebarItemProps) {
+  const {
+    to,
+    icon,
+    children,
+    level,
+    badge,
+    badgeVariant,
+    shortcut,
+    disabled,
+    disabledReason,
+    isActive: activeProp,
+    className,
+    closeMobileOnClick,
+    onClick,
+    style,
+    ...props
+  } = resolveComponentDefaults(input, SIDEBAR_ITEM_DEFAULTS);
+
+  const { expanded, isMobile, setOpenMobile } = useSidebar();
+
+  const { Link: LinkComponent, useIsActive } =
+    React.useContext(SidebarRouterContext);
+
+  const routeMatched = useIsActive(to);
+  const isActive = activeProp ?? routeMatched;
+
+  return (
+    <SidebarHint
+      label={
+        <>
+          {children}
+          {disabled && disabledReason && (
+            <span className="block text-xs">{disabledReason}</span>
+          )}
+        </>
+      }
+    >
+      <LinkComponent
+        {...props}
+        to={to}
+        disabled={disabled}
+        data-slot="sidebar-item"
+        data-active={isActive}
+        aria-current={isActive ? "page" : undefined}
+        aria-disabled={disabled || undefined}
+        tabIndex={disabled ? 0 : props.tabIndex}
+        className={cn(
+          sidebarMenuButtonVariants({ isActive, compact: !expanded }),
+          className,
+        )}
+        style={{
+          paddingInlineStart:
+            expanded && level > 0
+              ? `${0.625 + Math.min(6, Math.max(0, level)) * 0.75}rem`
+              : undefined,
+          ...style,
+        }}
+        onClick={(event) => {
+          if (disabled) {
+            event.preventDefault();
+
+            return;
+          }
+
+          onClick?.(event);
+
+          if (isPlainClick(event) && isMobile && closeMobileOnClick) {
+            setOpenMobile(false);
+          }
+        }}
+      >
+        <SidebarRowContent
+          icon={icon}
+          badge={badge}
+          badgeVariant={badgeVariant}
+          shortcut={shortcut}
+          disabledReason={disabled ? disabledReason : undefined}
+        >
+          {children}
+        </SidebarRowContent>
+      </LinkComponent>
+    </SidebarHint>
+  );
 }
 
 type SidebarMenuProps = React.ComponentProps<"ul">;
@@ -1389,8 +1665,6 @@ function SidebarUser({
   className,
   ...props
 }: SidebarUserProps) {
-  const resolveSide5 = () => sidebarResolveSide5(isMobile, side);
-
   const { expanded, side, isMobile, motion } = useSidebar();
 
   const content = (
@@ -1414,7 +1688,8 @@ function SidebarUser({
           name={name}
           expanded={expanded}
           content={content}
-          resolveSide5={resolveSide5}
+          side={side}
+          isMobile={isMobile}
           motion={motion}
           menuItems={menuItems}
         />
@@ -1441,10 +1716,32 @@ function SidebarSkeleton({
 }: SidebarSkeletonProps) {
   const { expanded, loadingMotion } = useSidebar();
   const rowsRef = React.useRef<HTMLDivElement>(null);
-  React.useEffect(
-    () => sidebarUseEffect(rowsRef, loadingMotion),
-    [loadingMotion],
-  );
+
+  React.useEffect(() => {
+    const rows = rowsRef.current;
+
+    if (!rows || !loadingMotion) return;
+    let visible = false;
+
+    const update = () => {
+      rows.style.animationPlayState =
+        visible && !document.hidden ? "running" : "paused";
+    };
+
+    const observer = new IntersectionObserver(([entry]) => {
+      visible = entry.isIntersecting;
+      update();
+    });
+
+    observer.observe(rows);
+    document.addEventListener("visibilitychange", update);
+
+    return () => {
+      observer.disconnect();
+      document.removeEventListener("visibilitychange", update);
+      rows.style.animationPlayState = "paused";
+    };
+  }, [loadingMotion]);
 
   const count = Number.isFinite(items)
     ? Math.max(1, Math.min(30, Math.floor(items)))
@@ -1577,14 +1874,44 @@ function SidebarDestination({
 }) {
   const { isMobile, setOpenMobile } = useSidebar();
 
+  if (item.href && !item.disabled) {
+    return (
+      <SidebarItem
+        to={item.href}
+        icon={item.icon ?? <IconMenu2 />}
+        isActive={active}
+        badge={item.badge}
+        badgeVariant={item.badgeVariant}
+        onClick={(event) => {
+          if (isPlainClick(event) && !item.disabled) onNavigate(item);
+        }}
+      >
+        {item.label}
+      </SidebarItem>
+    );
+  }
+
+  const isActive = active ?? false;
+
   return (
-    <SidebarContentView
-      item={item}
-      active={active}
-      onNavigate={onNavigate}
-      isMobile={isMobile}
-      setOpenMobile={setOpenMobile}
-    />
+    <SidebarMenuButton
+      icon={item.icon ?? <IconMenu2 />}
+      isActive={isActive}
+      badge={item.badge}
+      badgeVariant={item.badgeVariant}
+      disabled={item.disabled}
+      disabledReason={item.disabledReason}
+      aria-current={isActive ? "page" : undefined}
+      onClick={(event) => {
+        if (isPlainClick(event) && !item.disabled) {
+          onNavigate(item);
+
+          if (isMobile) setOpenMobile(false);
+        }
+      }}
+    >
+      {item.label}
+    </SidebarMenuButton>
   );
 }
 
@@ -1596,16 +1923,201 @@ interface SidebarFavoriteListProps {
   reorderable: boolean;
 }
 
-function SidebarFavoriteList(arg0: SidebarFavoriteListProps) {
-  const model = useSidebarFavoriteListModel(arg0);
+function SidebarFavoriteList({
+  items,
+  activeId,
+  onNavigate,
+  onReorder,
+  reorderable,
+}: SidebarFavoriteListProps) {
+  const { expanded, captureLayout } = useSidebar();
+  const [editing, setEditing] = React.useState(false);
+  const [draggedId, setDraggedId] = React.useState<string | null>(null);
+  const canEdit = expanded && reorderable && items.length > 1;
+  const showControls = canEdit && editing;
 
-  return <SidebarFavoriteListView {...model} />;
+  const move = (id: string, destination: number) =>
+    sidebarMove(id, destination, items, captureLayout, onReorder);
+
+  return (
+    <SidebarGroup
+      label="Favorites"
+      action={
+        canEdit && (
+          <button
+            type="button"
+            data-slot="sidebar-reorder-toggle"
+            aria-label="Reorder favorites"
+            aria-pressed={editing}
+            className={sidebarActionVariants()}
+            onClick={() => setEditing((previous) => !previous)}
+          >
+            {editing ? (
+              <IconX aria-hidden="true" className="size-4" />
+            ) : (
+              <IconGripVertical aria-hidden="true" className="size-4" />
+            )}
+          </button>
+        )
+      }
+    >
+      {showControls && (
+        // kira-kit-ignore spacing-scale: sidebar nav chrome keeps compact optical metrics
+        <p
+          data-slot="sidebar-reorder-help"
+          className="px-2.5 pb-1 text-xs leading-5 text-muted-foreground"
+        >
+          Drag a handle or use the arrow buttons.
+        </p>
+      )}
+      <SidebarMenu aria-label="Favorite views">
+        {items.map((item, index) => (
+          <SidebarFavoriteRow
+            key={item.id}
+            item={item}
+            index={index}
+            items={items}
+            activeId={activeId}
+            showControls={showControls}
+            draggedId={draggedId}
+            setDraggedId={setDraggedId}
+            move={move}
+            onNavigate={onNavigate}
+          />
+        ))}
+      </SidebarMenu>
+    </SidebarGroup>
+  );
 }
 
-function KiraSidebar(arg0: KiraSidebarProps) {
-  const model = useKiraSidebarModel(arg0);
+const KIRA_SIDEBAR_DEFAULTS = {
+  title: "Workspace",
+  searchable: true,
+  searchLabel: "Search navigation",
+  favorites: true,
+  defaultPinnedIds: [],
+  reorderable: true,
+  readOnly: false,
+  loading: false,
+  emptyMessage: "Views will appear here when they are available.",
+} as const;
 
-  return <KiraSidebarView {...model} />;
+const KIRA_SIDEBAR_OWN_KEYS = [
+  "sections",
+  "title",
+  "logo",
+  "header",
+  "footer",
+  "user",
+  "activeId",
+  "defaultActiveId",
+  "onNavigate",
+  "searchable",
+  "searchLabel",
+  "searchValue",
+  "onSearchValueChange",
+  "favorites",
+  "pinnedIds",
+  "defaultPinnedIds",
+  "onPinnedIdsChange",
+  "reorderable",
+  "readOnly",
+  "loading",
+  "error",
+  "onRetry",
+  "emptyMessage",
+] as const;
+
+function KiraSidebar(input: KiraSidebarProps) {
+  const settings = resolveComponentDefaults(input, KIRA_SIDEBAR_DEFAULTS);
+  const sidebarProps = omitComponentProps(input, KIRA_SIDEBAR_OWN_KEYS);
+  const { expanded } = useSidebar();
+
+  const [localActive, setLocalActive] = React.useState(
+    settings.defaultActiveId,
+  );
+
+  const [localQuery, setLocalQuery] = React.useState("");
+
+  const [localPinned, setLocalPinned] = React.useState<readonly string[]>(
+    settings.defaultPinnedIds,
+  );
+
+  const [announcement, setAnnouncement] = React.useState("");
+  const activeId = settings.activeId ?? localActive;
+  const query = settings.searchValue ?? localQuery;
+  const filter = settings.searchable ? searchableText(query.trim()) : "";
+
+  const collection = sidebarCollection(
+    settings.sections,
+    settings.pinnedIds ?? localPinned,
+    filter,
+  );
+
+  const changeQuery = (next: string) => {
+    if (settings.searchValue === undefined) setLocalQuery(next);
+    settings.onSearchValueChange?.(next);
+  };
+
+  const navigate = (item: SidebarNavItem) => {
+    if (item.disabled) return;
+
+    if (settings.activeId === undefined) {
+      setLocalActive(
+        item.href && settings.defaultActiveId === undefined
+          ? undefined
+          : item.id,
+      );
+    }
+
+    settings.onNavigate?.(item);
+  };
+
+  const updatePinned = (next: string[], message: string) => {
+    if (settings.readOnly) return;
+
+    if (settings.pinnedIds === undefined) setLocalPinned(next);
+    settings.onPinnedIdsChange?.(next);
+    setAnnouncement(message);
+  };
+
+  return (
+    <Sidebar
+      {...sidebarProps}
+      aria-label={sidebarProps["aria-label"] ?? `${settings.title} navigation`}
+    >
+      {settings.header ?? (
+        <SidebarHeader title={settings.title} logo={settings.logo} />
+      )}
+      {settings.searchable && (
+        <SidebarSearch
+          value={query}
+          onChange={changeQuery}
+          label={settings.searchLabel}
+        />
+      )}
+      <SidebarContent aria-busy={settings.loading || undefined}>
+        <KiraSidebarCollectionView
+          settings={settings}
+          collection={collection}
+          filter={filter}
+          activeId={activeId}
+          navigate={navigate}
+          updatePinned={updatePinned}
+          expanded={expanded}
+          changeQuery={changeQuery}
+          query={query}
+        />
+      </SidebarContent>
+      {kiraSidebarFooter(settings.footer, settings.user)}
+      <KiraSidebarStatus
+        settings={settings}
+        filter={filter}
+        matchCount={collection.matchCount}
+        announcement={announcement}
+      />
+    </Sidebar>
+  );
 }
 
 export {
@@ -1669,102 +2181,48 @@ export type {
   KiraSidebarProps,
 };
 
-function resolveSidebarProviderOptions({
-  collapsible = "icon",
-  side = "left",
-  defaultCollapsed = false,
-  persistState = true,
-  storageKey = STORAGE_KEY,
-  width = "16rem",
-}: {
-  collapsible?: SidebarProviderProps["collapsible"];
-  side?: SidebarProviderProps["side"];
-  defaultCollapsed?: SidebarProviderProps["defaultCollapsed"];
-  persistState?: SidebarProviderProps["persistState"];
-  storageKey?: SidebarProviderProps["storageKey"];
-  width?: SidebarProviderProps["width"];
-}) {
-  return {
-    collapsible,
-    side,
-    defaultCollapsed,
-    persistState,
-    storageKey,
-    width,
-  };
+function kiraSidebarFooter(
+  footer: KiraSidebarProps["footer"],
+  user: KiraSidebarProps["user"],
+) {
+  return (
+    footer ??
+    (user ? (
+      <SidebarFooter>
+        <SidebarUser {...user} />
+      </SidebarFooter>
+    ) : null)
+  );
 }
 
-function resolveSidebarProviderOptions2({
-  collapsedWidth = "4rem",
-  hoverExpand = false,
-  motion = true,
-  keyboardShortcut = "b",
-  shortcutScope = "provider",
+function KiraSidebarStatus({
+  settings: { loading, error },
+  filter,
+  matchCount,
+  announcement,
 }: {
-  collapsedWidth?: SidebarProviderProps["collapsedWidth"];
-  hoverExpand?: SidebarProviderProps["hoverExpand"];
-  motion?: SidebarProviderProps["motion"];
-  keyboardShortcut?: SidebarProviderProps["keyboardShortcut"];
-  shortcutScope?: SidebarProviderProps["shortcutScope"];
+  settings: Pick<KiraSidebarViewSettings, "loading" | "error">;
+  filter: string;
+  matchCount: number;
+  announcement: string;
 }) {
-  return {
-    collapsedWidth,
-    hoverExpand,
-    motion,
-    keyboardShortcut,
-    shortcutScope,
-  };
-}
+  let message = announcement;
 
-function resolveSidebarItemOptions({
-  level = 0,
-  badgeVariant = "default",
-  disabled = false,
-  closeMobileOnClick = true,
-}: {
-  level?: SidebarItemProps["level"];
-  badgeVariant?: SidebarItemProps["badgeVariant"];
-  disabled?: SidebarItemProps["disabled"];
-  closeMobileOnClick?: SidebarItemProps["closeMobileOnClick"];
-}) {
-  return { level, badgeVariant, disabled, closeMobileOnClick };
-}
+  if (loading) message = "Loading navigation.";
+  else if (error) message = `Navigation unavailable. ${error}`;
+  else if (filter) {
+    message = `${matchCount} ${matchCount === 1 ? "view matches" : "views match"} your search.`;
+  }
 
-function resolveKiraSidebarOptions({
-  title = "Workspace",
-  searchable = true,
-  searchLabel = "Search navigation",
-  favorites = true,
-  defaultPinnedIds = [],
-  reorderable = true,
-}: {
-  title?: KiraSidebarProps["title"];
-  searchable?: KiraSidebarProps["searchable"];
-  searchLabel?: KiraSidebarProps["searchLabel"];
-  favorites?: KiraSidebarProps["favorites"];
-  defaultPinnedIds?: KiraSidebarProps["defaultPinnedIds"];
-  reorderable?: KiraSidebarProps["reorderable"];
-}) {
-  return {
-    title,
-    searchable,
-    searchLabel,
-    favorites,
-    defaultPinnedIds,
-    reorderable,
-  };
-}
-
-function resolveKiraSidebarOptions2({
-  readOnly = false,
-  loading = false,
-  emptyMessage = "Views will appear here when they are available.",
-}: {
-  readOnly?: KiraSidebarProps["readOnly"];
-  loading?: KiraSidebarProps["loading"];
-  emptyMessage?: KiraSidebarProps["emptyMessage"];
-}) {
-  return { readOnly, loading, emptyMessage };
+  return (
+    <output
+      data-slot="sidebar-status"
+      aria-atomic="true"
+      className="block sr-only"
+    >
+      {message}
+    </output>
+  );
 }
 
 function SidebarBrandView({
@@ -1965,18 +2423,24 @@ function SidebarUserTriggerView({
   name,
   expanded,
   content,
-  resolveSide5,
+  side,
+  isMobile,
   motion,
   menuItems,
 }: {
   name: string;
   expanded: boolean;
   content: React.JSX.Element;
-  resolveSide5: () => "right" | "top" | "left";
+  side: SidebarSide;
+  isMobile: boolean;
   motion: boolean;
   menuItems: NonNullable<SidebarUserProps["menuItems"]>;
 }) {
   const { Link: LinkComponent } = React.useContext(SidebarRouterContext);
+
+  let menuSide: "top" | "left" | "right" = side === "left" ? "right" : "left";
+
+  if (isMobile) menuSide = "top";
 
   return (
     <DropdownMenu>
@@ -1996,7 +2460,7 @@ function SidebarUserTriggerView({
         }
       />
       <DropdownMenuContent
-        side={resolveSide5()}
+        side={menuSide}
         align="end"
         className={cn("max-w-[calc(100vw-2rem)]", {
           "transition-none": !motion,
@@ -2083,51 +2547,69 @@ function SidebarSkeletonRowsView({
   );
 }
 
-function SidebarContentView({
+function SidebarFavoriteRow({
   item,
-  active,
+  index,
+  items,
+  activeId,
+  showControls,
+  draggedId,
+  setDraggedId,
+  move,
   onNavigate,
-  isMobile,
-  setOpenMobile,
 }: {
   item: SidebarNavItem;
-  active: boolean | undefined;
+  index: number;
+  items: readonly SidebarNavItem[];
+  activeId: string | undefined;
+  showControls: boolean;
+  draggedId: string | null;
+  setDraggedId: React.Dispatch<React.SetStateAction<string | null>>;
+  move: (id: string, destination: number) => void;
   onNavigate: (item: SidebarNavItem) => void;
-  isMobile: boolean;
-  setOpenMobile: React.Dispatch<React.SetStateAction<boolean>>;
 }) {
-  if (item.href && !item.disabled) {
-    return (
-      <SidebarItem
-        to={item.href}
-        icon={item.icon ?? <IconMenu2 />}
-        isActive={active}
-        badge={item.badge}
-        badgeVariant={item.badgeVariant}
-        onClick={(event) => sidebarLinkCallback(event, item, onNavigate)}
-      >
-        {item.label}
-      </SidebarItem>
-    );
-  }
-
-  const isActive = active ?? false;
-
   return (
-    <SidebarMenuButton
-      icon={item.icon ?? <IconMenu2 />}
-      isActive={isActive}
-      badge={item.badge}
-      badgeVariant={item.badgeVariant}
-      disabled={item.disabled}
-      disabledReason={item.disabledReason}
-      aria-current={isActive ? "page" : undefined}
-      onClick={(event) =>
-        sidebarCallback2(event, item, onNavigate, isMobile, setOpenMobile)
-      }
-    >
-      {item.label}
-    </SidebarMenuButton>
+    <SidebarMenuItem data-favorite-id={item.id}>
+      <div
+        data-slot="sidebar-favorite-row"
+        data-dragging={draggedId === item.id || undefined}
+        className="min-w-0 rounded-lg data-dragging:opacity-50"
+        onDragOver={(event) => {
+          if (showControls && draggedId) {
+            event.preventDefault();
+            event.dataTransfer.dropEffect = "move";
+          }
+        }}
+        onDrop={(event) => {
+          if (
+            !showControls ||
+            !draggedId ||
+            event.dataTransfer.getData(
+              "application/x-kira-sidebar-favorite",
+            ) !== draggedId
+          )
+            return;
+          event.preventDefault();
+          move(draggedId, index);
+          setDraggedId(null);
+        }}
+      >
+        <SidebarDestination
+          item={item}
+          active={activeId === undefined ? undefined : activeId === item.id}
+          onNavigate={onNavigate}
+        />
+        {showControls && (
+          <SidebarReorderActionsView
+            index={index}
+            items={items}
+            item={item}
+            setDraggedId={setDraggedId}
+            move={move}
+          />
+        )}
+      </div>
+    </SidebarMenuItem>
   );
 }
 
@@ -2240,861 +2722,42 @@ function SidebarPinView({
   );
 }
 
-function useSidebarProviderSettings({
-  children,
-  collapsible: collapsibleInput,
-  side: sideInput,
-  defaultCollapsed: defaultCollapsedInput,
-  collapsed: controlledCollapsed,
-  onCollapsedChange,
-  openMobile: controlledMobile,
-  onOpenMobileChange,
-  persistState: persistStateInput,
-  storageKey: storageKeyInput,
-  width: widthInput,
-  collapsedWidth: collapsedWidthInput,
-  hoverExpand: hoverExpandInput,
-  motion: motionInput,
-  mobile,
-  keyboardShortcut: keyboardShortcutInput,
-  shortcutScope: shortcutScopeInput,
-  className,
-  onKeyDown,
-  ...props
-}: SidebarProviderProps) {
-  const {
-    collapsible,
-    side,
-    defaultCollapsed,
-    persistState,
-    storageKey,
-    width,
-  } = useSidebarProviderOptions({
-    collapsible: collapsibleInput,
-    side: sideInput,
-    defaultCollapsed: defaultCollapsedInput,
-    persistState: persistStateInput,
-    storageKey: storageKeyInput,
-    width: widthInput,
-  });
-
-  const {
-    collapsedWidth,
-    hoverExpand,
-    motion,
-    keyboardShortcut,
-    shortcutScope,
-  } = useSidebarProviderOptions2({
-    collapsedWidth: collapsedWidthInput,
-    hoverExpand: hoverExpandInput,
-    motion: motionInput,
-    keyboardShortcut: keyboardShortcutInput,
-    shortcutScope: shortcutScopeInput,
-  });
-
-  return {
-    children,
-    collapsible,
-    side,
-    defaultCollapsed,
-    controlledCollapsed,
-    onCollapsedChange,
-    controlledMobile,
-    onOpenMobileChange,
-    persistState,
-    storageKey,
-    width,
-    collapsedWidth,
-    hoverExpand,
-    motion,
-    mobile,
-    keyboardShortcut,
-    shortcutScope,
-    className,
-    onKeyDown,
-    props,
-  };
-}
-
-function useSidebarProviderModel(input: SidebarProviderProps) {
-  const settings = useSidebarProviderSettings(input);
-
-  const { motion, keyboardShortcut, shortcutScope } = settings;
-
-  const rootRef = React.useRef<HTMLDivElement>(null);
-  const searchRef = React.useRef<HTMLInputElement>(null);
-  const searchPendingRef = React.useRef(false);
-  const mobileTriggerRef = React.useRef<HTMLButtonElement>(null);
-  const id = React.useId();
-
-  const viewportMobile = React.useSyncExternalStore(
-    subscribeMobile,
-    mobileSnapshot,
-    desktopSnapshot,
-  );
-
-  const isMobile = settings.mobile ?? viewportMobile;
-
-  const { reducedMotion, animate, captureLayout, setPointerIntent } =
-    useSidebarPointerMotion(rootRef, motion, isMobile);
-
-  const {
-    collapsed,
-    setCollapsed,
-    openMobile,
-    setOpenMobile,
-    isHoverExpanded,
-    setIsHoverExpanded,
-  } = useSidebarDisclosure(settings, isMobile, captureLayout);
-
-  const toggleSidebar = React.useCallback(() => {
-    if (isMobile) setOpenMobile((previous) => !previous);
-    else setCollapsed((previous) => !previous);
-  }, [isMobile, setOpenMobile, setCollapsed]);
-
-  const { handleShortcut, focusSearch } = useSidebarShortcuts({
-    searchRef,
-    searchPendingRef,
-    isMobile,
-    setOpenMobile,
-    setCollapsed,
-    openMobile,
-    id,
-    keyboardShortcut,
-    toggleSidebar,
-  });
-
-  React.useEffect(
-    () =>
-      sidebarUseEffect2(
-        shortcutScope,
-        rootRef,
-        setPointerIntent,
-        handleShortcut,
-      ),
-    [shortcutScope, handleShortcut, setPointerIntent],
-  );
-
-  return {
-    ...settings,
-    collapsed,
-    setCollapsed,
-    isMobile,
-    openMobile,
-    setOpenMobile,
-    toggleSidebar,
-    isHoverExpanded,
-    setIsHoverExpanded,
-    reducedMotion,
-    animate,
-    captureLayout,
-    setPointerIntent,
-    id,
-    searchRef,
-    searchPendingRef,
-    mobileTriggerRef,
-    focusSearch,
-    rootRef,
-    handleShortcut,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function SidebarProviderView({
-  collapsed,
-  setCollapsed,
-  isMobile,
-  openMobile,
-  setOpenMobile,
-  toggleSidebar,
-  collapsible,
-  side,
-  width,
-  collapsedWidth,
-  hoverExpand,
-  isHoverExpanded,
-  setIsHoverExpanded,
-  reducedMotion,
-  animate,
-  motion,
-  captureLayout,
-  setPointerIntent,
-  id,
-  searchRef,
-  searchPendingRef,
-  mobileTriggerRef,
-  focusSearch,
-  props,
+function SidebarProviderContainer({
+  divProps,
   rootRef,
+  id,
+  context,
   className,
   onKeyDown,
   handleShortcut,
   children,
-}: ReturnType<typeof useSidebarProviderModel>) {
-  return (
-    <SidebarContext.Provider
-      value={{
-        collapsed,
-        setCollapsed,
-        isMobile,
-        openMobile,
-        setOpenMobile,
-        toggleSidebar,
-        collapsible,
-        side,
-        width,
-        collapsedWidth,
-        hoverExpand,
-        isHoverExpanded,
-        setIsHoverExpanded,
-        reducedMotion,
-        motion: animate,
-        loadingMotion: motion && !reducedMotion,
-        captureLayout,
-        setPointerIntent,
-        expanded:
-          isMobile ||
-          !collapsed ||
-          (hoverExpand && collapsible === "icon" && isHoverExpanded),
-        sidebarId: `${id}-sidebar`,
-        contentId: `${id}-content`,
-        searchRef,
-        searchPendingRef,
-        mobileTriggerRef,
-        focusSearch,
-      }}
-    >
-      <SidebarProviderView2
-        props={props}
-        rootRef={rootRef}
-        id={id}
-        animate={animate}
-        collapsed={collapsed}
-        side={side}
-        collapsible={collapsible}
-        className={className}
-        setPointerIntent={setPointerIntent}
-        onKeyDown={onKeyDown}
-        handleShortcut={handleShortcut}
-      >
-        {children}
-      </SidebarProviderView2>
-    </SidebarContext.Provider>
-  );
-}
-
-function useSidebarSearchModel({
-  placeholder = "Find a view…",
-  value,
-  defaultValue = "",
-  onChange,
-  label = "Search navigation",
-  className,
-  ...props
-}: SidebarSearchProps) {
-  const {
-    expanded,
-    isMobile,
-    searchRef,
-    searchPendingRef,
-    focusSearch,
-    contentId,
-  } = useSidebar();
-
-  const [localValue, setLocalValue] = React.useState(defaultValue);
-  const id = React.useId();
-  const searchValue = value ?? localValue;
-
-  const change = (next: string) => {
-    if (value === undefined) setLocalValue(next);
-    onChange?.(next);
-  };
-
-  React.useEffect(() => {
-    // Drawer initialFocus owns mobile focus; an effect would race its autofocus.
-    if (
-      !isMobile &&
-      expanded &&
-      searchPendingRef.current &&
-      searchRef.current
-    ) {
-      searchRef.current.focus();
-      searchPendingRef.current = false;
-    }
-  }, [expanded, isMobile, searchRef, searchPendingRef]);
-
-  return {
-    expanded,
-    label,
-    className,
-    focusSearch,
-    props,
-    id,
-    searchRef,
-    searchValue,
-    placeholder,
-    contentId,
-    change,
-  };
-}
-
-function SidebarSearchView({
-  expanded,
-  label,
-  className,
-  focusSearch,
-  props,
-  id,
-  searchRef,
-  searchValue,
-  placeholder,
-  contentId,
-  change,
-}: ReturnType<typeof useSidebarSearchModel>) {
-  return (
-    <div data-slot="sidebar-search" className="shrink-0 px-2 py-2">
-      {!expanded && (
-        <SidebarHint label={label} slot="sidebar-search-trigger">
-          <button
-            type="button"
-            data-slot="sidebar-search-trigger"
-            className={cn(
-              sidebarMenuButtonVariants({ compact: true }),
-              className,
-            )}
-            aria-label={label}
-            onClick={focusSearch}
-          >
-            <IconSearch aria-hidden="true" className="size-5" />
-          </button>
-        </SidebarHint>
-      )}
-      <div data-slot="sidebar-search-field" hidden={!expanded}>
-        <label
-          data-slot="sidebar-search-label"
-          htmlFor={props.id ?? id}
-          className="mb-1.5 block px-1 text-xs font-medium text-muted-foreground"
-        >
-          {label}
-        </label>
-        <div data-slot="sidebar-search-control" className="relative">
-          <IconSearch
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-          />
-          <SidebarSearchInputView
-            props={props}
-            searchRef={searchRef}
-            id={id}
-            searchValue={searchValue}
-            placeholder={placeholder}
-            contentId={contentId}
-            className={className}
-            change={change}
-          />
-          {searchValue && (
-            <button
-              type="button"
-              data-slot="sidebar-search-clear"
-              aria-label="Clear navigation search"
-              className={cn(
-                sidebarActionVariants(),
-                "absolute inset-e-0.5 top-1/2 -translate-y-1/2",
-              )}
-              onClick={() => {
-                change("");
-                searchRef.current?.focus();
-              }}
-            >
-              <IconX aria-hidden="true" className="size-4" />
-            </button>
-          )}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function useSidebarItemModel({
-  to,
-  icon,
-  children,
-  level: levelInput,
-  badge,
-  badgeVariant: badgeVariantInput,
-  shortcut,
-  disabled: disabledInput,
-  disabledReason,
-  isActive: activeProp,
-  className,
-  closeMobileOnClick: closeMobileOnClickInput,
-  onClick,
-  style,
-  ...props
-}: SidebarItemProps) {
-  const { level, badgeVariant, disabled, closeMobileOnClick } =
-    useSidebarItemOptions({
-      level: levelInput,
-      badgeVariant: badgeVariantInput,
-      disabled: disabledInput,
-      closeMobileOnClick: closeMobileOnClickInput,
-    });
-
-  const { expanded, isMobile, setOpenMobile } = useSidebar();
-
-  const { Link: LinkComponent, useIsActive } =
-    React.useContext(SidebarRouterContext);
-
-  const routeMatched = useIsActive(to);
-  const isActive = activeProp ?? routeMatched;
-
-  const link = (
-    <LinkComponent
-      {...props}
-      to={to}
-      disabled={disabled}
-      data-slot="sidebar-item"
-      data-active={isActive}
-      aria-current={isActive ? "page" : undefined}
-      aria-disabled={disabled || undefined}
-      tabIndex={disabled ? 0 : props.tabIndex}
-      className={cn(
-        sidebarMenuButtonVariants({ isActive, compact: !expanded }),
-        className,
-      )}
-      style={{
-        paddingInlineStart:
-          expanded && level > 0
-            ? `${0.625 + Math.min(6, Math.max(0, level)) * 0.75}rem`
-            : undefined,
-        ...style,
-      }}
-      onClick={(event) =>
-        sidebarCallback3(
-          event,
-          disabled,
-          onClick,
-          isMobile,
-          closeMobileOnClick,
-          setOpenMobile,
-        )
-      }
-    >
-      <SidebarRowContent
-        icon={icon}
-        badge={badge}
-        badgeVariant={badgeVariant}
-        shortcut={shortcut}
-        disabledReason={disabled ? disabledReason : undefined}
-      >
-        {children}
-      </SidebarRowContent>
-    </LinkComponent>
-  );
-
-  return { children, disabled, disabledReason, link };
-}
-
-function SidebarItemView({
-  children,
-  disabled,
-  disabledReason,
-  link,
-}: ReturnType<typeof useSidebarItemModel>) {
-  return (
-    <SidebarHint
-      label={
-        <>
-          {children}
-          {disabled && disabledReason && (
-            <span className="block text-xs">{disabledReason}</span>
-          )}
-        </>
-      }
-    >
-      {link}
-    </SidebarHint>
-  );
-}
-
-function useSidebarFavoriteListModel({
-  items,
-  activeId,
-  onNavigate,
-  onReorder,
-  reorderable,
-}: SidebarFavoriteListProps) {
-  const { expanded, captureLayout } = useSidebar();
-  const [editing, setEditing] = React.useState(false);
-  const [draggedId, setDraggedId] = React.useState<string | null>(null);
-  const canEdit = expanded && reorderable && items.length > 1;
-  const showControls = canEdit && editing;
-
-  const move = (id: string, destination: number) =>
-    sidebarMove(id, destination, items, captureLayout, onReorder);
-
-  return {
-    canEdit,
-    editing,
-    setEditing,
-    showControls,
-    items,
-    draggedId,
-    move,
-    setDraggedId,
-    activeId,
-    onNavigate,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure JSX presentation keeps these related slots and accessibility attributes together.
-function SidebarFavoriteListView({
-  canEdit,
-  editing,
-  setEditing,
-  showControls,
-  items,
-  draggedId,
-  move,
-  setDraggedId,
-  activeId,
-  onNavigate,
-}: ReturnType<typeof useSidebarFavoriteListModel>) {
-  return (
-    <SidebarGroup
-      label="Favorites"
-      action={
-        canEdit && (
-          <button
-            type="button"
-            data-slot="sidebar-reorder-toggle"
-            aria-label="Reorder favorites"
-            aria-pressed={editing}
-            className={sidebarActionVariants()}
-            onClick={() => setEditing((previous) => !previous)}
-          >
-            {editing ? (
-              <IconX aria-hidden="true" className="size-4" />
-            ) : (
-              <IconGripVertical aria-hidden="true" className="size-4" />
-            )}
-          </button>
-        )
-      }
-    >
-      {showControls && (
-        // kira-kit-ignore spacing-scale: sidebar nav chrome keeps compact optical metrics
-        <p
-          data-slot="sidebar-reorder-help"
-          className="px-2.5 pb-1 text-xs leading-5 text-muted-foreground"
-        >
-          Drag a handle or use the arrow buttons.
-        </p>
-      )}
-      <SidebarMenu aria-label="Favorite views">
-        {items.map((item, index) => (
-          <SidebarMenuItem key={item.id} data-favorite-id={item.id}>
-            <div
-              data-slot="sidebar-favorite-row"
-              data-dragging={draggedId === item.id || undefined}
-              className="min-w-0 rounded-lg data-dragging:opacity-50"
-              onDragOver={(event) => {
-                if (showControls && draggedId) {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = "move";
-                }
-              }}
-              onDrop={(event) =>
-                sidebarCallback4(
-                  event,
-                  showControls,
-                  draggedId,
-                  move,
-                  index,
-                  setDraggedId,
-                )
-              }
-            >
-              <SidebarDestination
-                item={item}
-                active={
-                  activeId === undefined ? undefined : activeId === item.id
-                }
-                onNavigate={onNavigate}
-              />
-              {showControls && (
-                <SidebarReorderActionsView
-                  index={index}
-                  items={items}
-                  item={item}
-                  setDraggedId={setDraggedId}
-                  move={move}
-                />
-              )}
-            </div>
-          </SidebarMenuItem>
-        ))}
-      </SidebarMenu>
-    </SidebarGroup>
-  );
-}
-
-function useKiraSidebarSettings({
-  sections,
-  title: titleInput,
-  logo,
-  header,
-  footer,
-  user,
-  activeId: controlledActive,
-  defaultActiveId,
-  onNavigate,
-  searchable: searchableInput,
-  searchLabel: searchLabelInput,
-  searchValue,
-  onSearchValueChange,
-  favorites: favoritesInput,
-  pinnedIds: controlledPinned,
-  defaultPinnedIds: defaultPinnedIdsInput,
-  onPinnedIdsChange,
-  reorderable: reorderableInput,
-  readOnly: readOnlyInput,
-  loading: loadingInput,
-  error,
-  onRetry,
-  emptyMessage: emptyMessageInput,
-  ...props
-}: KiraSidebarProps) {
-  const {
-    title,
-    searchable,
-    searchLabel,
-    favorites,
-    defaultPinnedIds,
-    reorderable,
-  } = useKiraSidebarOptions({
-    title: titleInput,
-    searchable: searchableInput,
-    searchLabel: searchLabelInput,
-    favorites: favoritesInput,
-    defaultPinnedIds: defaultPinnedIdsInput,
-    reorderable: reorderableInput,
-  });
-
-  const { readOnly, loading, emptyMessage } = useKiraSidebarOptions2({
-    readOnly: readOnlyInput,
-    loading: loadingInput,
-    emptyMessage: emptyMessageInput,
-  });
-
-  return {
-    sections,
-    title,
-    logo,
-    header,
-    footer,
-    user,
-    controlledActive,
-    defaultActiveId,
-    onNavigate,
-    searchable,
-    searchLabel,
-    searchValue,
-    onSearchValueChange,
-    favorites,
-    controlledPinned,
-    defaultPinnedIds,
-    onPinnedIdsChange,
-    reorderable,
-    readOnly,
-    loading,
-    error,
-    onRetry,
-    emptyMessage,
-    props,
-  };
-}
-
-function useKiraSidebarModel(input: KiraSidebarProps) {
-  const settings = useKiraSidebarSettings(input);
-
-  const {
-    sections,
-    title,
-    logo,
-    header,
-    controlledActive,
-    defaultActiveId,
-    searchable,
-    searchValue,
-    onSearchValueChange,
-    controlledPinned,
-    defaultPinnedIds,
-    onPinnedIdsChange,
-    readOnly,
-    loading,
-    error,
-    props,
-  } = settings;
-
-  const { expanded } = useSidebar();
-  const [localActive, setLocalActive] = React.useState(defaultActiveId);
-  const [localQuery, setLocalQuery] = React.useState("");
-
-  const [localPinned, setLocalPinned] =
-    React.useState<readonly string[]>(defaultPinnedIds);
-
-  const [announcement, setAnnouncement] = React.useState("");
-  const activeId = controlledActive ?? localActive;
-  const query = searchValue ?? localQuery;
-  const filter = searchable ? searchableText(query.trim()) : "";
-
-  const collection = sidebarCollection(
-    sections,
-    controlledPinned ?? localPinned,
-    filter,
-  );
-
-  const { matchCount } = collection;
-
-  const changeQuery = (next: string) => {
-    if (searchValue === undefined) setLocalQuery(next);
-    onSearchValueChange?.(next);
-  };
-
-  const navigate = (item: SidebarNavItem) =>
-    sidebarNavigateItem(item, settings, setLocalActive);
-
-  const updatePinned = (next: string[], message: string) => {
-    if (readOnly) return;
-
-    if (controlledPinned === undefined) setLocalPinned(next);
-    onPinnedIdsChange?.(next);
-    setAnnouncement(message);
-  };
-
-  const buildContent = () => (
-    <KiraSidebarCollectionView
-      {...settings}
-      {...collection}
-      filter={filter}
-      activeId={activeId}
-      navigate={navigate}
-      updatePinned={updatePinned}
-      expanded={expanded}
-      changeQuery={changeQuery}
-      query={query}
-    />
-  );
-
-  return {
-    props,
-    title,
-    buildHeader: () => header ?? <SidebarHeader title={title} logo={logo} />,
-    searchable,
-    query,
-    changeQuery,
-    searchLabel: settings.searchLabel,
-    loading,
-    buildContent,
-    buildFooter: () => sidebarFooterContent(settings),
-    resolveValue6: () =>
-      sidebarResolveValue6(loading, error, filter, matchCount, announcement),
-  };
-}
-
-function KiraSidebarView({
-  props,
-  title,
-  buildHeader,
-  searchable,
-  query,
-  changeQuery,
-  searchLabel,
-  loading,
-  buildContent,
-  buildFooter,
-  resolveValue6,
-}: ReturnType<typeof useKiraSidebarModel>) {
-  return (
-    <Sidebar
-      {...props}
-      aria-label={props["aria-label"] ?? `${title} navigation`}
-    >
-      {buildHeader()}
-      {searchable && (
-        <SidebarSearch
-          value={query}
-          onChange={changeQuery}
-          label={searchLabel}
-        />
-      )}
-      <SidebarContent aria-busy={loading || undefined}>
-        {buildContent()}
-      </SidebarContent>
-      {buildFooter()}
-      <output
-        data-slot="sidebar-status"
-
-        aria-atomic="true"
-        className="block sr-only"
-      >
-        {resolveValue6()}
-      </output>
-    </Sidebar>
-  );
-}
-
-function sidebarResolveValue6(
-  loading: boolean,
-  error: string | undefined,
-  filter: string,
-  matchCount: number,
-  announcement: string,
-) {
-  if (loading) {
-    return "Loading navigation." as const;
-  }
-
-  if (error) {
-    return `Navigation unavailable. ${error}`;
-  }
-
-  if (filter) {
-    return `${matchCount} ${matchCount === 1 ? "view matches" : "views match"} your search.`;
-  }
-
-  return announcement;
-}
-
-function SidebarProviderView2({
-  props,
-  rootRef,
-  id,
-  animate,
-  collapsed,
-  side,
-  collapsible,
-  className,
-  setPointerIntent,
-  onKeyDown,
-  handleShortcut,
-  children,
-}: SidebarProviderView2Params) {
+}: {
+  divProps: Omit<
+    SidebarProviderProps,
+    (typeof SIDEBAR_PROVIDER_OWN_KEYS)[number]
+  >;
+  rootRef: React.RefObject<HTMLDivElement | null>;
+  id: string;
+  context: SidebarContextValue;
+  className: string | undefined;
+  onKeyDown: SidebarProviderProps["onKeyDown"];
+  handleShortcut: (event: KeyboardEvent) => void;
+  children: React.ReactNode;
+}) {
   return (
     // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- This container delegates hover/focus behavior and scoped shortcuts to its interactive descendants.
     <div
-      {...props}
+      {...divProps}
       ref={rootRef}
       data-slot="sidebar-provider"
       data-sidebar-provider={id}
-      data-motion={animate ? "pointer" : "instant"}
-      data-collapsed={collapsed}
-      data-side={side}
-      data-collapsible={collapsible}
+      data-motion={context.motion ? "pointer" : "instant"}
+      data-collapsed={context.collapsed}
+      data-side={context.side}
+      data-collapsible={context.collapsible}
       className={cn("min-h-0 min-w-0", className)}
       onPointerEnter={(event) => {
-        props.onPointerEnter?.(event);
+        divProps.onPointerEnter?.(event);
 
         if (
           event.defaultPrevented ||
@@ -3102,23 +2765,23 @@ function SidebarProviderView2({
           !window.matchMedia("(hover: hover) and (pointer: fine)").matches
         )
           return;
-        setPointerIntent(true);
+        context.setPointerIntent(true);
       }}
       onPointerDownCapture={(event) => {
-        props.onPointerDownCapture?.(event);
+        divProps.onPointerDownCapture?.(event);
 
         if (event.defaultPrevented) return;
-        setPointerIntent(true);
+        context.setPointerIntent(true);
       }}
       onClickCapture={(event) => {
-        props.onClickCapture?.(event);
+        divProps.onClickCapture?.(event);
 
         if (event.defaultPrevented) return;
-        setPointerIntent(event.detail > 0);
+        context.setPointerIntent(event.detail > 0);
       }}
       onKeyDownCapture={(event) => {
-        props.onKeyDownCapture?.(event);
-        setPointerIntent(false);
+        divProps.onKeyDownCapture?.(event);
+        context.setPointerIntent(false);
       }}
       onKeyDown={(event) => {
         onKeyDown?.(event);
@@ -3134,8 +2797,31 @@ function SidebarProviderView2({
   );
 }
 
-function SidebarSearchInputView({
+type SidebarSearchFieldProps = {
+  props: Omit<
+    SidebarSearchProps,
+    | "placeholder"
+    | "value"
+    | "defaultValue"
+    | "onChange"
+    | "label"
+    | "className"
+  >;
+  expanded: boolean;
+  label: string;
+  searchRef: React.RefObject<HTMLInputElement | null>;
+  id: string;
+  searchValue: string;
+  placeholder: string;
+  contentId: string;
+  className: string | undefined;
+  change: (next: string) => void;
+};
+
+function SidebarSearchField({
   props,
+  expanded,
+  label,
   searchRef,
   id,
   searchValue,
@@ -3143,161 +2829,70 @@ function SidebarSearchInputView({
   contentId,
   className,
   change,
-}: {
-  props: ReturnType<typeof useSidebarSearchModel>["props"];
-  searchRef: ReturnType<typeof useSidebarSearchModel>["searchRef"];
-  id: ReturnType<typeof useSidebarSearchModel>["id"];
-  searchValue: ReturnType<typeof useSidebarSearchModel>["searchValue"];
-  placeholder: ReturnType<typeof useSidebarSearchModel>["placeholder"];
-  contentId: ReturnType<typeof useSidebarSearchModel>["contentId"];
-  className: ReturnType<typeof useSidebarSearchModel>["className"];
-  change: ReturnType<typeof useSidebarSearchModel>["change"];
-}) {
+}: SidebarSearchFieldProps) {
   return (
-    <input
-      {...props}
-      ref={searchRef}
-      id={props.id ?? id}
-      data-slot="sidebar-search-input"
-      type="search"
-      value={searchValue}
-      placeholder={placeholder}
-      autoComplete="off"
-      aria-controls={contentId}
-      className={cn(
-        "h-9 w-full min-w-0 rounded-lg border border-sidebar-border bg-sidebar pe-9 ps-8 text-sm [&::-webkit-search-cancel-button]:appearance-none pointer-coarse:h-11 pointer-coarse:text-base",
-        focusRing,
-        className,
-      )}
-      onChange={(event) => change(event.target.value)}
-      onKeyDown={(event) => {
-        props.onKeyDown?.(event);
+    <div data-slot="sidebar-search-field" hidden={!expanded}>
+      <label
+        data-slot="sidebar-search-label"
+        htmlFor={props.id ?? id}
+        className="mb-1.5 block px-1 text-xs font-medium text-muted-foreground"
+      >
+        {label}
+      </label>
+      <div data-slot="sidebar-search-control" className="relative">
+        <IconSearch
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-s-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+        />
+        <input
+          {...props}
+          ref={searchRef}
+          id={props.id ?? id}
+          data-slot="sidebar-search-input"
+          type="search"
+          value={searchValue}
+          placeholder={placeholder}
+          autoComplete="off"
+          aria-controls={contentId}
+          className={cn(
+            "h-9 w-full min-w-0 rounded-lg border border-sidebar-border bg-sidebar pe-9 ps-8 text-sm [&::-webkit-search-cancel-button]:appearance-none pointer-coarse:h-11 pointer-coarse:text-base",
+            focusRing,
+            className,
+          )}
+          onChange={(event) => change(event.target.value)}
+          onKeyDown={(event) => {
+            props.onKeyDown?.(event);
 
-        if (!event.defaultPrevented && event.key === "Escape" && searchValue) {
-          event.preventDefault();
-          event.stopPropagation();
-          change("");
-        }
-      }}
-    />
-  );
-}
-
-function useSidebarProviderOptions({
-  collapsible: collapsibleInput,
-  side: sideInput,
-  defaultCollapsed: defaultCollapsedInput,
-  persistState: persistStateInput,
-  storageKey: storageKeyInput,
-  width: widthInput,
-}: Parameters<typeof resolveSidebarProviderOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveSidebarProviderOptions({
-        collapsible: collapsibleInput,
-        side: sideInput,
-        defaultCollapsed: defaultCollapsedInput,
-        persistState: persistStateInput,
-        storageKey: storageKeyInput,
-        width: widthInput,
-      }),
-    [
-      collapsibleInput,
-      sideInput,
-      defaultCollapsedInput,
-      persistStateInput,
-      storageKeyInput,
-      widthInput,
-    ],
-  );
-}
-
-function useSidebarProviderOptions2({
-  collapsedWidth: collapsedWidthInput,
-  hoverExpand: hoverExpandInput,
-  motion: motionInput,
-  keyboardShortcut: keyboardShortcutInput,
-  shortcutScope: shortcutScopeInput,
-}: Parameters<typeof resolveSidebarProviderOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveSidebarProviderOptions2({
-        collapsedWidth: collapsedWidthInput,
-        hoverExpand: hoverExpandInput,
-        motion: motionInput,
-        keyboardShortcut: keyboardShortcutInput,
-        shortcutScope: shortcutScopeInput,
-      }),
-    [
-      collapsedWidthInput,
-      hoverExpandInput,
-      motionInput,
-      keyboardShortcutInput,
-      shortcutScopeInput,
-    ],
-  );
-}
-
-function useSidebarItemOptions({
-  level: levelInput,
-  badgeVariant: badgeVariantInput,
-  disabled: disabledInput,
-  closeMobileOnClick: closeMobileOnClickInput,
-}: Parameters<typeof resolveSidebarItemOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveSidebarItemOptions({
-        level: levelInput,
-        badgeVariant: badgeVariantInput,
-        disabled: disabledInput,
-        closeMobileOnClick: closeMobileOnClickInput,
-      }),
-    [levelInput, badgeVariantInput, disabledInput, closeMobileOnClickInput],
-  );
-}
-
-function useKiraSidebarOptions({
-  title: titleInput,
-  searchable: searchableInput,
-  searchLabel: searchLabelInput,
-  favorites: favoritesInput,
-  defaultPinnedIds: defaultPinnedIdsInput,
-  reorderable: reorderableInput,
-}: Parameters<typeof resolveKiraSidebarOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraSidebarOptions({
-        title: titleInput,
-        searchable: searchableInput,
-        searchLabel: searchLabelInput,
-        favorites: favoritesInput,
-        defaultPinnedIds: defaultPinnedIdsInput,
-        reorderable: reorderableInput,
-      }),
-    [
-      titleInput,
-      searchableInput,
-      searchLabelInput,
-      favoritesInput,
-      defaultPinnedIdsInput,
-      reorderableInput,
-    ],
-  );
-}
-
-function useKiraSidebarOptions2({
-  readOnly: readOnlyInput,
-  loading: loadingInput,
-  emptyMessage: emptyMessageInput,
-}: Parameters<typeof resolveKiraSidebarOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraSidebarOptions2({
-        readOnly: readOnlyInput,
-        loading: loadingInput,
-        emptyMessage: emptyMessageInput,
-      }),
-    [readOnlyInput, loadingInput, emptyMessageInput],
+            if (
+              !event.defaultPrevented &&
+              event.key === "Escape" &&
+              searchValue
+            ) {
+              event.preventDefault();
+              event.stopPropagation();
+              change("");
+            }
+          }}
+        />
+        {searchValue && (
+          <button
+            type="button"
+            data-slot="sidebar-search-clear"
+            aria-label="Clear navigation search"
+            className={cn(
+              sidebarActionVariants(),
+              "absolute inset-e-0.5 top-1/2 -translate-y-1/2",
+            )}
+            onClick={() => {
+              change("");
+              searchRef.current?.focus();
+            }}
+          >
+            <IconX aria-hidden="true" className="size-4" />
+          </button>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -3334,337 +2929,34 @@ function sidebarContext(
   }
 }
 
-function sidebarUseCallback(
-  update: React.SetStateAction<boolean>,
-  pending: React.RefObject<boolean | undefined>,
-  value: boolean,
-  onRequest: (next: boolean) => void,
-) {
-  const previous = pending.current ?? value;
-  const next = isFunctionProp(update) ? update(previous) : update;
-
-  if (next === previous) return;
-  pending.current = next;
-  queueMicrotask(() => {
-    pending.current = undefined;
-  });
-  onRequest(next);
-}
-
-function sidebarUseCallback2(persistState: boolean, storageKey: string) {
-  const resolveValue1 = () => {
-    if (stored === "true") {
-      return true;
-    }
-
-    if (stored === "false") {
-      return false;
-    }
-
-    return null;
-  };
-
-  if (!persistState) return null;
-  const stored = readStorage(storageKey);
-
-  return resolveValue1();
-}
-
-function sidebarUseCallback3(
-  next: boolean,
-  controlled: boolean | undefined,
-  setLocal: React.Dispatch<
-    React.SetStateAction<{
-      key: string;
-      stored: boolean | null;
-      value: boolean;
-    }>
-  >,
-  storageKey: string,
-  stored: boolean | null,
-  persistState: boolean,
-  onCollapsedChange: ((collapsed: boolean) => void) | undefined,
-) {
-  if (controlled === undefined) {
-    setLocal({ key: storageKey, stored, value: next });
-
-    if (persistState) writeStorage(storageKey, String(next));
-  }
-
-  onCollapsedChange?.(next);
-}
-
-function sidebarResolveWidth2(
-  hidden: boolean,
-  collapsed: boolean,
-  collapsedWidth: string,
-  width: string,
-) {
-  if (hidden) {
-    return "0px" as const;
-  }
-
-  if (collapsed) {
-    return collapsedWidth;
-  }
-
-  return width;
-}
-
-function sidebarResolveClipPath3(
-  hidden: boolean,
-  collapsed: boolean,
-  peek: boolean,
-  collapsedWidth: string,
-) {
-  if (hidden) {
-    return "100%" as const;
-  }
-
-  if (collapsed && !peek) {
-    return `calc(100% - ${collapsedWidth})`;
-  }
-
-  return "0px" as const;
-}
-
-function sidebarCallback(
-  searchPendingRef: React.RefObject<boolean>,
-  searchRef: React.RefObject<HTMLInputElement | null>,
-) {
-  if (
-    searchPendingRef.current &&
-    searchRef.current &&
-    !searchRef.current.disabled
-  ) {
-    searchPendingRef.current = false;
-
-    return searchRef.current;
-  }
-
-  return true;
-}
-
-function sidebarSetTimeout(
-  hoverTimer: React.RefObject<ReturnType<typeof setTimeout> | null>,
-  navRef: React.RefObject<HTMLElement | null>,
-  captureLayout: () => void,
-  setIsHoverExpanded: React.Dispatch<React.SetStateAction<boolean>>,
-) {
-  hoverTimer.current = null;
-
-  if (
-    navRef.current &&
-    !navRef.current.matches(":hover") &&
-    !navRef.current.contains(document.activeElement)
-  ) {
-    captureLayout();
-    setIsHoverExpanded(false);
-  }
-}
-
-function sidebarResolveSide5(isMobile: boolean, side: SidebarSide) {
-  if (isMobile) {
-    return "top" as const;
-  }
-
-  if (side === "left") {
-    return "right" as const;
-  }
-
-  return "left" as const;
-}
-
-function sidebarUseEffect(
-  rowsRef: React.RefObject<HTMLDivElement | null>,
-  loadingMotion: boolean,
-) {
-  const rows = rowsRef.current;
-
-  if (!rows || !loadingMotion) return;
-  let visible = false;
-
-  const update = () => {
-    rows.style.animationPlayState =
-      visible && !document.hidden ? "running" : "paused";
-  };
-
-  const observer = new IntersectionObserver(([entry]) => {
-    visible = entry.isIntersecting;
-    update();
-  });
-
-  observer.observe(rows);
-  document.addEventListener("visibilitychange", update);
-
-  return () => {
-    observer.disconnect();
-    document.removeEventListener("visibilitychange", update);
-    rows.style.animationPlayState = "paused";
-  };
-}
-
-function sidebarNavigateItem(
-  item: SidebarNavItem,
-  settings: ReturnType<typeof useKiraSidebarSettings>,
-  setLocalActive: React.Dispatch<React.SetStateAction<string | undefined>>,
-) {
-  if (item.disabled) return;
-
-  if (settings.controlledActive === undefined) {
-    setLocalActive(
-      item.href && settings.defaultActiveId === undefined ? undefined : item.id,
-    );
-  }
-
-  settings.onNavigate?.(item);
-}
-
-function sidebarLinkCallback(
-  event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
-  item: SidebarNavItem,
-  onNavigate: (item: SidebarNavItem) => void,
-) {
-  if (
-    event.defaultPrevented ||
-    item.disabled ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return;
-  onNavigate(item);
-}
-
-function sidebarCallback2(
-  event: BaseUIEvent<React.MouseEvent<HTMLButtonElement, MouseEvent>>,
-  item: SidebarNavItem,
-  onNavigate: (item: SidebarNavItem) => void,
-  isMobile: boolean,
-  setOpenMobile: React.Dispatch<React.SetStateAction<boolean>>,
-) {
-  if (
-    event.defaultPrevented ||
-    item.disabled ||
-    event.metaKey ||
-    event.ctrlKey ||
-    event.shiftKey ||
-    event.altKey
-  )
-    return;
-  onNavigate(item);
-
-  if (isMobile) setOpenMobile(false);
-}
-
-function sidebarUseCallback4(
-  searchRef: React.RefObject<HTMLInputElement | null>,
-  searchPendingRef: React.RefObject<boolean>,
-  isMobile: boolean,
-  setOpenMobile: React.Dispatch<React.SetStateAction<boolean>>,
-  setCollapsed: React.Dispatch<React.SetStateAction<boolean>>,
-  openMobile: boolean,
-) {
-  if (!searchRef.current || searchRef.current.disabled) return;
-  searchPendingRef.current = true;
-
-  if (isMobile) setOpenMobile(true);
-  else setCollapsed(false);
-
-  if (
-    (!isMobile || openMobile) &&
-    !searchRef.current.closest("[hidden], [inert]")
-  ) {
-    searchRef.current.focus();
-    searchPendingRef.current = false;
-  }
-}
-
-function sidebarUseCallback5(
-  event: KeyboardEvent,
-  id: string,
-  keyboardShortcut: string | false,
-  toggleSidebar: () => void,
-  searchRef: React.RefObject<HTMLInputElement | null>,
-  focusSearch: () => void,
-) {
-  if (
-    !sidebarShortcutEligible(event) ||
-    !sidebarShortcutOwner(event.target, id)
-  )
-    return;
-
-  if (
-    keyboardShortcut &&
-    event.key.toLowerCase() === keyboardShortcut.toLowerCase()
-  ) {
-    event.preventDefault();
-    toggleSidebar();
-  } else if (
-    event.key.toLowerCase() === "k" &&
-    searchRef.current &&
-    !searchRef.current.disabled
-  ) {
-    event.preventDefault();
-    focusSearch();
-  }
-}
-
-function sidebarUseEffect2(
+function useGlobalSidebarShortcut(
   shortcutScope: "provider" | "global",
   rootRef: React.RefObject<HTMLDivElement | null>,
   setPointerIntent: (pointer: boolean) => void,
   handleShortcut: (event: KeyboardEvent) => void,
 ) {
-  if (shortcutScope !== "global") return;
+  React.useEffect(() => {
+    if (shortcutScope !== "global") return;
 
-  const onGlobalKeyDown = (event: KeyboardEvent) => {
-    const root = rootRef.current;
+    const onGlobalKeyDown = (event: KeyboardEvent) => {
+      const root = rootRef.current;
 
-    if (!root?.getClientRects().length) return;
+      if (!root?.getClientRects().length) return;
 
-    const nearest =
-      event.target instanceof Element
-        ? event.target.closest("[data-sidebar-provider]")
-        : null;
+      const nearest =
+        event.target instanceof Element
+          ? event.target.closest("[data-sidebar-provider]")
+          : null;
 
-    if (nearest && nearest !== root) return;
-    setPointerIntent(false);
-    handleShortcut(event);
-  };
+      if (nearest && nearest !== root) return;
+      setPointerIntent(false);
+      handleShortcut(event);
+    };
 
-  window.addEventListener("keydown", onGlobalKeyDown);
+    window.addEventListener("keydown", onGlobalKeyDown);
 
-  return () => window.removeEventListener("keydown", onGlobalKeyDown);
-}
-
-function sidebarCallback3(
-  event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
-  disabled: boolean,
-  onClick: React.MouseEventHandler<HTMLAnchorElement> | undefined,
-  isMobile: boolean,
-  closeMobileOnClick: boolean,
-  setOpenMobile: React.Dispatch<React.SetStateAction<boolean>>,
-) {
-  if (disabled) {
-    event.preventDefault();
-
-    return;
-  }
-
-  onClick?.(event);
-
-  if (
-    !event.defaultPrevented &&
-    !event.metaKey &&
-    !event.ctrlKey &&
-    !event.shiftKey &&
-    !event.altKey &&
-    isMobile &&
-    closeMobileOnClick
-  )
-    setOpenMobile(false);
+    return () => window.removeEventListener("keydown", onGlobalKeyDown);
+  }, [shortcutScope, rootRef, handleShortcut, setPointerIntent]);
 }
 
 function sidebarMove(
@@ -3691,102 +2983,80 @@ function sidebarMove(
   onReorder(ids, item.label, destination + 1);
 }
 
-function sidebarCallback4(
-  event: React.DragEvent<HTMLDivElement>,
-  showControls: boolean,
-  draggedId: string | null,
-  move: (id: string, destination: number) => void,
-  index: number,
-  setDraggedId: React.Dispatch<React.SetStateAction<string | null>>,
-) {
-  if (
-    !showControls ||
-    !draggedId ||
-    event.dataTransfer.getData("application/x-kira-sidebar-favorite") !==
-      draggedId
-  )
-    return;
-  event.preventDefault();
-  move(draggedId, index);
-  setDraggedId(null);
-}
-
 function useSidebarShortcuts({
   searchRef,
   searchPendingRef,
   isMobile,
-  setOpenMobile,
-  setCollapsed,
-  openMobile,
+  disclosure: { openMobile, setOpenMobile, setCollapsed },
   id,
   keyboardShortcut,
-  toggleSidebar,
 }: {
   searchRef: React.RefObject<HTMLInputElement | null>;
   searchPendingRef: React.RefObject<boolean>;
   isMobile: boolean;
-  setOpenMobile: React.Dispatch<React.SetStateAction<boolean>>;
-  setCollapsed: React.Dispatch<React.SetStateAction<boolean>>;
-  openMobile: boolean;
+  disclosure: Pick<
+    ReturnType<typeof useSidebarDisclosure>,
+    "openMobile" | "setOpenMobile" | "setCollapsed"
+  >;
   id: string;
   keyboardShortcut: string | false;
-  toggleSidebar: () => void;
 }) {
-  const focusSearch = React.useCallback(
-    () =>
-      sidebarUseCallback4(
-        searchRef,
-        searchPendingRef,
-        isMobile,
-        setOpenMobile,
-        setCollapsed,
-        openMobile,
-      ),
-    [
-      isMobile,
-      openMobile,
-      setOpenMobile,
-      setCollapsed,
-      searchRef,
-      searchPendingRef,
-    ],
-  );
+  const toggleSidebar = React.useCallback(() => {
+    if (isMobile) setOpenMobile((previous) => !previous);
+    else setCollapsed((previous) => !previous);
+  }, [isMobile, setOpenMobile, setCollapsed]);
+
+  const focusSearch = React.useCallback(() => {
+    if (!searchRef.current || searchRef.current.disabled) return;
+    searchPendingRef.current = true;
+
+    if (isMobile) setOpenMobile(true);
+    else setCollapsed(false);
+
+    if (
+      (!isMobile || openMobile) &&
+      !searchRef.current.closest("[hidden], [inert]")
+    ) {
+      searchRef.current.focus();
+      searchPendingRef.current = false;
+    }
+  }, [
+    isMobile,
+    openMobile,
+    setOpenMobile,
+    setCollapsed,
+    searchRef,
+    searchPendingRef,
+  ]);
 
   const handleShortcut = React.useCallback(
-    (event: KeyboardEvent) =>
-      sidebarUseCallback5(
-        event,
-        id,
-        keyboardShortcut,
-        toggleSidebar,
-        searchRef,
-        focusSearch,
-      ),
+    (event: KeyboardEvent) => {
+      if (
+        !sidebarShortcutEligible(event) ||
+        !sidebarShortcutOwner(event.target, id)
+      )
+        return;
+
+      if (
+        keyboardShortcut &&
+        event.key.toLowerCase() === keyboardShortcut.toLowerCase()
+      ) {
+        event.preventDefault();
+        toggleSidebar();
+      } else if (
+        event.key.toLowerCase() === "k" &&
+        searchRef.current &&
+        !searchRef.current.disabled
+      ) {
+        event.preventDefault();
+        focusSearch();
+      }
+    },
     [id, keyboardShortcut, toggleSidebar, focusSearch, searchRef],
   );
 
-  return { handleShortcut, focusSearch } satisfies {
-    handleShortcut: typeof handleShortcut;
-    focusSearch: typeof focusSearch;
-  };
+  return { toggleSidebar, handleShortcut, focusSearch };
 }
-
-type SidebarProviderView2Params = {
-  props: ReturnType<typeof useSidebarProviderModel>["props"];
-  rootRef: ReturnType<typeof useSidebarProviderModel>["rootRef"];
-  id: ReturnType<typeof useSidebarProviderModel>["id"];
-  animate: ReturnType<typeof useSidebarProviderModel>["animate"];
-  collapsed: ReturnType<typeof useSidebarProviderModel>["collapsed"];
-  side: ReturnType<typeof useSidebarProviderModel>["side"];
-  collapsible: ReturnType<typeof useSidebarProviderModel>["collapsible"];
-  className: ReturnType<typeof useSidebarProviderModel>["className"];
-  setPointerIntent: ReturnType<
-    typeof useSidebarProviderModel
-  >["setPointerIntent"];
-  onKeyDown: ReturnType<typeof useSidebarProviderModel>["onKeyDown"];
-  handleShortcut: ReturnType<typeof useSidebarProviderModel>["handleShortcut"];
-  children: ReturnType<typeof useSidebarProviderModel>["children"];
-};
 
 function useSidebarPointerMotion(
   rootRef: React.RefObject<HTMLDivElement | null>,
@@ -3819,18 +3089,32 @@ function useSidebarPointerMotion(
   return { reducedMotion, animate, captureLayout, setPointerIntent };
 }
 
+type SidebarDisclosureOptions = Pick<
+  SidebarProviderProps,
+  | "defaultCollapsed"
+  | "collapsed"
+  | "onCollapsedChange"
+  | "openMobile"
+  | "onOpenMobileChange"
+  | "persistState"
+  | "storageKey"
+> & {
+  collapsible: CollapsibleMode;
+  hoverExpand: boolean;
+};
+
 function useSidebarDisclosure(
   {
     collapsible,
     defaultCollapsed,
-    controlledCollapsed,
+    collapsed: controlledCollapsed,
     onCollapsedChange,
-    controlledMobile,
+    openMobile: controlledMobile,
     onOpenMobileChange,
     persistState,
     storageKey,
     hoverExpand,
-  }: ReturnType<typeof useSidebarProviderSettings>,
+  }: SidebarDisclosureOptions,
   isMobile: boolean,
   captureLayout: () => void,
 ) {
@@ -3945,93 +3229,102 @@ function sidebarCollection(
   return { allItems, pinned, pinnedItems, filteredSections, matchCount };
 }
 
-type KiraSidebarCollection = ReturnType<typeof sidebarCollection> & {
-  loading: boolean;
-  error: KiraSidebarProps["error"];
-  onRetry: KiraSidebarProps["onRetry"];
-  favorites: boolean;
+type KiraSidebarViewSettings = Pick<
+  Required<KiraSidebarProps>,
+  "loading" | "favorites" | "reorderable" | "readOnly" | "emptyMessage"
+> &
+  Pick<KiraSidebarProps, "error" | "onRetry">;
+
+type KiraSidebarCollection = {
+  settings: KiraSidebarViewSettings;
+  collection: ReturnType<typeof sidebarCollection>;
   filter: string;
   activeId: string | undefined;
   navigate: (item: SidebarNavItem) => void;
-  reorderable: boolean;
-  readOnly: boolean;
   updatePinned: (next: string[], message: string) => void;
   expanded: boolean;
   changeQuery: (next: string) => void;
   query: string;
-  emptyMessage: string;
 };
 
 function KiraSidebarCollectionView(model: KiraSidebarCollection) {
   const {
-    loading,
-    error,
-    onRetry,
+    settings: { loading, error, onRetry, emptyMessage },
+    collection: { matchCount },
     filter,
-    matchCount,
     changeQuery,
     query,
-    emptyMessage,
   } = model;
 
-  return (() => {
-    if (loading) return <SidebarSkeleton />;
+  if (loading) return <SidebarSkeleton />;
 
-    if (error)
-      return (
+  if (error) {
+    return (
+      <SidebarEmpty
+        title="Navigation unavailable"
+        action={
+          onRetry && (
+            <SidebarMenuButton onClick={onRetry}>Try again</SidebarMenuButton>
+          )
+        }
+      >
+        {error}
+      </SidebarEmpty>
+    );
+  }
+
+  return (
+    <>
+      <KiraSidebarFavorites model={model} />
+      <KiraSidebarSections model={model} />
+      {matchCount === 0 && (
         <SidebarEmpty
-          title="Navigation unavailable"
+          title={filter ? "No matching views" : "No views yet"}
           action={
-            onRetry && (
-              <SidebarMenuButton onClick={onRetry}>Try again</SidebarMenuButton>
+            filter && (
+              <SidebarMenuButton onClick={() => changeQuery("")}>
+                Clear search
+              </SidebarMenuButton>
             )
           }
         >
-          {error}
+          {filter
+            ? `No views match “${query.trim()}”. Try a different name or keyword.`
+            : emptyMessage}
         </SidebarEmpty>
-      );
-
-    return (
-      <>
-        <KiraSidebarFavorites model={model} />
-        <KiraSidebarSections model={model} />
-        {matchCount === 0 && (
-          <SidebarEmpty
-            title={filter ? "No matching views" : "No views yet"}
-            action={
-              filter && (
-                <SidebarMenuButton onClick={() => changeQuery("")}>
-                  Clear search
-                </SidebarMenuButton>
-              )
-            }
-          >
-            {filter
-              ? `No views match “${query.trim()}”. Try a different name or keyword.`
-              : emptyMessage}
-          </SidebarEmpty>
-        )}
-      </>
-    );
-  })();
+      )}
+    </>
+  );
 }
 
 function KiraSidebarFavorites({ model }: { model: KiraSidebarCollection }) {
   const {
-    favorites,
+    settings: { favorites, reorderable, readOnly },
+    collection: { pinnedItems, allItems },
     filter,
-    pinnedItems,
     activeId,
     navigate,
-    reorderable,
-    readOnly,
     updatePinned,
     expanded,
   } = model;
 
-  return (
-    <>
-      {favorites && !filter && pinnedItems.length > 0 && (
+  if (!favorites) return null;
+
+  const readOnlyNotice = readOnly && expanded && (
+    // kira-kit-ignore spacing-scale: sidebar nav chrome keeps compact optical metrics
+    <p
+      data-slot="sidebar-read-only"
+      className="px-2.5 py-2 text-xs text-muted-foreground"
+    >
+      Favorites are managed by your workspace.
+    </p>
+  );
+
+  if (filter) return readOnlyNotice;
+
+  if (pinnedItems.length > 0) {
+    return (
+      <>
         <SidebarFavoriteList
           items={pinnedItems}
           activeId={activeId}
@@ -4044,31 +3337,31 @@ function KiraSidebarFavorites({ model }: { model: KiraSidebarCollection }) {
             )
           }
         />
+        {readOnlyNotice}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {allItems.length > 0 && expanded && !readOnly && (
+        <SidebarEmpty title="Keep your views close">
+          Use a star beside a view to add it to Favorites.
+        </SidebarEmpty>
       )}
-      <KiraSidebarFavoriteHint model={model} />
-      {readOnly && favorites && expanded && (
-        // kira-kit-ignore spacing-scale: sidebar nav chrome keeps compact optical metrics
-        <p
-          data-slot="sidebar-read-only"
-          className="px-2.5 py-2 text-xs text-muted-foreground"
-        >
-          Favorites are managed by your workspace.
-        </p>
-      )}
+      {readOnlyNotice}
     </>
   );
 }
 
 function KiraSidebarSections({ model }: { model: KiraSidebarCollection }) {
   const {
-    filteredSections,
+    settings: { favorites, readOnly },
+    collection: { filteredSections, pinned },
     filter,
     activeId,
     navigate,
-    favorites,
     expanded,
-    readOnly,
-    pinned,
     updatePinned,
   } = model;
 
@@ -4187,25 +3480,23 @@ function SidebarRowIcon({
   hasBadge: boolean;
   badgeVariant: SidebarBadgeVariant | undefined;
 }) {
+  if (!icon && expanded) return null;
+
   return (
-    <>
-      {(icon || !expanded) && (
-        <span
-          data-slot="sidebar-item-icon"
-          aria-hidden="true"
-          className="relative flex size-5 shrink-0 items-center justify-center [&>svg]:size-5"
-        >
-          {icon ?? <IconMenu2 />}
-          {!expanded && hasBadge && (
-            <SidebarBadge
-              size="dot"
-              variant={badgeVariant}
-              className="absolute -inset-e-1 -top-0.5 bg-sidebar-primary"
-            />
-          )}
-        </span>
+    <span
+      data-slot="sidebar-item-icon"
+      aria-hidden="true"
+      className="relative flex size-5 shrink-0 items-center justify-center [&>svg]:size-5"
+    >
+      {icon ?? <IconMenu2 />}
+      {!expanded && hasBadge && (
+        <SidebarBadge
+          size="dot"
+          variant={badgeVariant}
+          className="absolute -inset-e-1 -top-0.5 bg-sidebar-primary"
+        />
       )}
-    </>
+    </span>
   );
 }
 
@@ -4219,7 +3510,7 @@ function useSidebarPeek(
     setIsHoverExpanded,
     captureLayout,
     setPointerIntent,
-  }: SidebarPeekOptions,
+  }: SidebarContextValue,
   props: SidebarProps,
 ) {
   const navRef = React.useRef<HTMLElement>(null);
@@ -4258,16 +3549,18 @@ function useSidebarPeek(
       clearHoverTimer();
 
       if (!canPeek) return;
-      hoverTimer.current = setTimeout(
-        () =>
-          sidebarSetTimeout(
-            hoverTimer,
-            navRef,
-            captureLayout,
-            setIsHoverExpanded,
-          ),
-        150,
-      );
+      hoverTimer.current = setTimeout(() => {
+        hoverTimer.current = null;
+
+        if (
+          navRef.current &&
+          !navRef.current.matches(":hover") &&
+          !navRef.current.contains(document.activeElement)
+        ) {
+          captureLayout();
+          setIsHoverExpanded(false);
+        }
+      }, 150);
     },
     onFocusCapture: (event: React.FocusEvent<HTMLElement>) => {
       props.onFocusCapture?.(event);
@@ -4306,10 +3599,23 @@ function sidebarClearHoverTimer(
   timer.current = null;
 }
 
-function SidebarShellBoundary({ model }: { model: SidebarShellModel }) {
-  const { side, hidden, motion, peek, collapsed, width, collapsedWidth } =
-    model;
-
+function SidebarShellBoundary({
+  side,
+  hidden,
+  motion,
+  peek,
+  collapsed,
+  width,
+  collapsedWidth,
+}: {
+  side: SidebarSide;
+  hidden: boolean;
+  motion: boolean;
+  peek: boolean;
+  collapsed: boolean;
+  width: string;
+  collapsedWidth: string;
+}) {
   return (
     <div
       data-slot="sidebar-boundary"
@@ -4328,26 +3634,6 @@ function SidebarShellBoundary({ model }: { model: SidebarShellModel }) {
             : `translateX(calc(1px - ${peek || !collapsed ? width : collapsedWidth}))`,
       }}
     />
-  );
-}
-
-function KiraSidebarFavoriteHint({ model }: { model: KiraSidebarCollection }) {
-  const { favorites, filter, pinnedItems, allItems, expanded, readOnly } =
-    model;
-
-  return (
-    <>
-      {favorites &&
-        !filter &&
-        pinnedItems.length === 0 &&
-        allItems.length > 0 &&
-        expanded &&
-        !readOnly && (
-          <SidebarEmpty title="Keep your views close">
-            Use a star beside a view to add it to Favorites.
-          </SidebarEmpty>
-        )}
-    </>
   );
 }
 
@@ -4374,29 +3660,3 @@ function sidebarPeekEnter(
   captureLayout();
   setIsHoverExpanded(true);
 }
-
-function sidebarFooterContent({
-  footer,
-  user,
-}: ReturnType<typeof useKiraSidebarSettings>) {
-  return (
-    footer ??
-    (user ? (
-      <SidebarFooter>
-        <SidebarUser {...user} />
-      </SidebarFooter>
-    ) : null)
-  );
-}
-
-type SidebarPeekOptions = Pick<
-  ReturnType<typeof useSidebar>,
-  | "isMobile"
-  | "hoverExpand"
-  | "collapsed"
-  | "collapsible"
-  | "isHoverExpanded"
-  | "setIsHoverExpanded"
-  | "captureLayout"
-  | "setPointerIntent"
->;

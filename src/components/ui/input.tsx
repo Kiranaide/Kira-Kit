@@ -57,6 +57,9 @@ const inputShellVariants = cva(
 
 const transitionClasses = "transition-colors";
 
+const ACTION_BUTTON_CLASSES =
+  "flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+
 const COUNTER_WARN_RATIO = 0.9;
 
 interface CharacterCounterProps {
@@ -119,6 +122,8 @@ interface InputProps
   /** Show a live character counter (requires a controlled `value`). */
   showCount?: boolean;
 }
+
+type InputSize = NonNullable<VariantProps<typeof inputVariants>["size"]>;
 
 // Outer inline padding on the flex shell (4px scale, RTL-safe logical sides).
 // Leading/trailing addons pull slightly closer to the border for optical balance;
@@ -211,21 +216,8 @@ const TAG_INPUT_MIN_HEIGHT = {
   xl: "min-h-11",
 } as const;
 
-interface InputActionButtonsProps {
-  show: boolean;
-  showClearButton: boolean;
-  showCopy: boolean;
-  disabled?: boolean;
-  size: InputSize;
-  copied: boolean;
-  reducedMotion: boolean;
-  onClear: () => void;
-  onCopy: () => void;
-}
-
 /** Clear + copy affordances rendered inside the trailing suffix slot. */
 function InputActionButtons({
-  show,
   showClearButton,
   showCopy,
   disabled,
@@ -234,41 +226,58 @@ function InputActionButtons({
   reducedMotion,
   onClear,
   onCopy,
-}: InputActionButtonsProps) {
-  if (!show) return null;
-
+}: {
+  showClearButton: boolean;
+  showCopy?: boolean;
+  disabled?: boolean;
+  size: InputSize;
+  copied: boolean;
+  reducedMotion: boolean;
+  onClear: () => void;
+  onCopy: () => void;
+}) {
   const iconSize = ACTION_ICON_SIZE[size] ?? ACTION_ICON_SIZE.default;
-  let copyButtonLabel = "Copy to clipboard";
-  let copyButtonIcon = <IconCopy className={iconSize} aria-hidden="true" />;
 
-  if (copied) {
-    copyButtonLabel = "Copied";
-    copyButtonIcon = (
-      <IconCheck className={cn(iconSize, "text-success")} aria-hidden="true" />
-    );
-  }
+  const actionButtonClass = cn(
+    ACTION_BUTTON_CLASSES,
+    !reducedMotion && transitionClasses,
+  );
 
   return (
-    <InputContentView
-      showClearButton={showClearButton}
-      onClear={onClear}
-      iconSize={iconSize}
-      showCopy={showCopy}
-      disabled={disabled}
-      reducedMotion={reducedMotion}
-      onCopy={onCopy}
-      copyButtonLabel={copyButtonLabel}
-      copyButtonIcon={copyButtonIcon}
-    />
+    <>
+      {showClearButton && (
+        <button
+          type="button"
+          data-slot="input-clear"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={onClear}
+          className={actionButtonClass}
+          aria-label="Clear input"
+        >
+          <IconX className={iconSize} aria-hidden="true" />
+        </button>
+      )}
+      {showCopy && (
+        <button
+          type="button"
+          data-slot="input-copy"
+          disabled={disabled}
+          onClick={onCopy}
+          className={actionButtonClass}
+          aria-label={copied ? "Copied" : "Copy to clipboard"}
+        >
+          {copied ? (
+            <IconCheck
+              className={cn(iconSize, "text-success")}
+              aria-hidden="true"
+            />
+          ) : (
+            <IconCopy className={iconSize} aria-hidden="true" />
+          )}
+        </button>
+      )}
+    </>
   );
-}
-
-interface UseInputActionsOptions {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  value: InputProps["value"];
-  onClear?: () => void;
-  onCopySuccess?: () => void;
-  onCopyError?: (error: Error) => void;
 }
 
 /** Clear through the native input event + copy-to-clipboard actions for Input. */
@@ -278,7 +287,13 @@ function useInputActions({
   onClear,
   onCopySuccess,
   onCopyError,
-}: UseInputActionsOptions) {
+}: {
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  value: InputProps["value"];
+  onClear?: () => void;
+  onCopySuccess?: () => void;
+  onCopyError?: (error: Error) => void;
+}) {
   const [copied, setCopied] = React.useState(false);
   const copiedTimeoutRef = React.useRef<number | null>(null);
 
@@ -291,17 +306,42 @@ function useInputActions({
     };
   }, []);
 
-  const handleClear = () => inputHandleClear(inputRef, onClear);
+  const handleClear = () => {
+    const input = inputRef.current;
 
-  const handleCopy = () =>
-    inputHandleCopy(
-      inputRef,
-      value,
-      setCopied,
-      onCopySuccess,
-      copiedTimeoutRef,
-      onCopyError,
-    );
+    if (input) {
+      // Bypass React's value tracker so it creates a real change event.
+      Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        "value",
+      )?.set?.call(input, "");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+
+    onClear?.();
+    input?.focus();
+  };
+
+  const handleCopy = async () => {
+    const textToCopy = inputRef.current?.value ?? String(value ?? "");
+
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopied(true);
+      onCopySuccess?.();
+
+      if (copiedTimeoutRef.current) {
+        window.clearTimeout(copiedTimeoutRef.current);
+      }
+
+      copiedTimeoutRef.current = window.setTimeout(
+        () => setCopied(false),
+        2000,
+      );
+    } catch (error) {
+      onCopyError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  };
 
   return { copied, handleClear, handleCopy };
 }
@@ -310,37 +350,22 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
   (
     {
       className,
-      type,
       prefix,
       suffix,
-      size: sizeInput,
-      disabled,
-      min,
-      max,
-      step: stepInput,
-      value,
-      onChange,
-      showClear: showClearInput,
+      size,
+      showClear,
       onClear,
-      showCopy: showCopyInput,
+      showCopy,
       onCopySuccess,
       onCopyError,
-      showCount: showCountInput,
-      maxLength,
+      showCount,
       ...props
     },
     ref,
   ) => {
-    const { size, step, showClear, showCopy, showCount } = useInputOptions({
-      size: sizeInput,
-      step: stepInput,
-      showClear: showClearInput,
-      showCopy: showCopyInput,
-      showCount: showCountInput,
-    });
-
     const inputRef = React.useRef<HTMLInputElement>(null);
     const reducedMotion = useReducedMotion();
+    const effectiveSize = size || "default";
 
     // SAFETY: inputRef is created above with HTMLInputElement type param; the
     // ref is only attached to the InputPrimitive rendered below.
@@ -348,93 +373,103 @@ const Input = React.forwardRef<HTMLInputElement, InputProps>(
 
     const { copied, handleClear, handleCopy } = useInputActions({
       inputRef,
-      value,
+      value: props.value,
       onClear,
       onCopySuccess,
       onCopyError,
     });
 
+    const showClearButton = hasClearAffordance(
+      props.value,
+      showClear,
+      props.disabled || props.readOnly,
+    );
+
+    const actionButtons =
+      showClearButton || showCopy ? (
+        <InputActionButtons
+          showClearButton={showClearButton}
+          showCopy={showCopy}
+          disabled={props.disabled}
+          size={effectiveSize}
+          copied={copied}
+          reducedMotion={reducedMotion}
+          onClear={handleClear}
+          onCopy={handleCopy}
+        />
+      ) : null;
+
+    // Always render the flex shell: switching trees when showClear appears would
+    // remount the <input> on first keystroke and drop focus mid-typing.
+    const shell = (
+      // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Click-to-focus is pointer convenience for the already keyboard-focusable input; the shell may contain independent action buttons and must not become a nested button.
+      <div
+        data-slot="input-shell"
+        dir={props.dir}
+        onClick={(event) =>
+          handleInputShellClick(event, inputRef, props.disabled)
+        }
+        className={resolveShellClassName({
+          size: effectiveSize,
+          reducedMotion,
+          hasPrefix: Boolean(prefix),
+          hasSuffix: Boolean(suffix || actionButtons),
+          isFile: props.type === "file",
+          className,
+        })}
+      >
+        {renderPrefixContainer(prefix, effectiveSize)}
+        {renderInputControl({ inputRef, effectiveSize, reducedMotion, props })}
+        {renderSuffixContainer(suffix, actionButtons, effectiveSize)}
+      </div>
+    );
+
+    if (!showCount) return shell;
+
     return (
-      <InputFieldView
-        className={className}
-        type={type}
-        prefix={prefix}
-        suffix={suffix}
-        size={size}
-        disabled={disabled}
-        min={min}
-        max={max}
-        step={step}
-        value={value}
-        onChange={onChange}
-        showClear={showClear}
-        onClear={handleClear}
-        showCopy={showCopy}
-        copied={copied}
-        onCopy={handleCopy}
-        showCount={showCount}
-        maxLength={maxLength}
-        inputRef={inputRef}
-        reducedMotion={reducedMotion}
-        props={props}
-      />
+      <div className="w-full">
+        {shell}
+        <CharacterCounter
+          currentLength={String(props.value ?? "").length}
+          maxLength={props.maxLength}
+          className="mt-1"
+        />
+      </div>
     );
   },
 );
 
-interface InputFieldViewOptions {
-  className?: string;
-  type?: React.HTMLInputTypeAttribute;
-  prefix?: React.ReactNode;
-  suffix?: React.ReactNode;
-  size?: VariantProps<typeof inputVariants>["size"];
-  disabled?: boolean;
-  min?: InputProps["min"];
-  max?: InputProps["max"];
-  step?: InputProps["step"];
-  value: InputProps["value"];
-  onChange?: React.ChangeEventHandler<HTMLInputElement>;
-  showClear?: boolean;
-  onClear: () => void;
-  showCopy?: boolean;
-  copied: boolean;
-  onCopy: () => void;
-  showCount?: boolean;
-  maxLength?: number;
+/** Build the borderless flex-1 <input> element inside Input's shell. */
+function renderInputControl({
+  inputRef,
+  effectiveSize,
+  reducedMotion,
+  props,
+}: {
   inputRef: React.RefObject<HTMLInputElement | null>;
+  effectiveSize: InputSize;
   reducedMotion: boolean;
-  props: Omit<InputProps, keyof InputFieldViewOptions>;
-}
-
-type InputSize = NonNullable<VariantProps<typeof inputVariants>["size"]>;
-
-/** Build the borderless flex-1 <input> element inside InputFieldView's shell. */
-function createInputElement(
-  options: InputFieldViewOptions,
-  effectiveSize: InputSize,
-) {
-  const {
-    type,
-    disabled,
-    min,
-    max,
-    step = 1,
-    value,
-    onChange,
-    maxLength,
-    inputRef,
-    reducedMotion,
-    props,
-  } = options;
-
-  const isNumeric = type === "number";
-  const isSearch = type === "search";
-  const isFile = type === "file";
+  props: Omit<
+    InputProps,
+    | "className"
+    | "prefix"
+    | "suffix"
+    | "size"
+    | "showClear"
+    | "onClear"
+    | "showCopy"
+    | "onCopySuccess"
+    | "onCopyError"
+    | "showCount"
+  >;
+}) {
+  const isNumeric = props.type === "number";
+  const isSearch = props.type === "search";
+  const isFile = props.type === "file";
 
   return (
     <InputPrimitive
       ref={inputRef}
-      type={type}
       data-slot="input"
       className={cn(
         "h-full w-full min-w-0 flex-1 bg-transparent text-inherit outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed",
@@ -453,98 +488,20 @@ function createInputElement(
             isSearch,
         },
       )}
-      value={value}
-      onChange={onChange}
-      disabled={disabled}
-      min={min}
-      max={max}
-      maxLength={maxLength}
-      step={step}
       {...props}
     />
-  );
-}
-
-/** Live character counter node (opt-in via showCount). */
-function resolveCounter(
-  showCount: boolean,
-  currentLength: number,
-  maxLength?: number,
-): React.ReactNode {
-  if (!showCount) return null;
-
-  return (
-    <CharacterCounter
-      currentLength={currentLength}
-      maxLength={maxLength}
-      className="mt-1"
-    />
-  );
-}
-
-/** Wrap the field (plus counter) in a full-width container when counted. */
-function withCounterWrapper(
-  counter: React.ReactNode,
-  field: React.ReactNode,
-): React.ReactNode {
-  if (!counter) return field;
-
-  return (
-    <div className="w-full">
-      {field}
-      {counter}
-    </div>
   );
 }
 
 /** Whether the field currently holds a clearable value. */
 function hasClearAffordance(
   value: React.ComponentProps<"input">["value"],
-  showClear: boolean,
+  showClear?: boolean,
   disabled?: boolean,
 ): boolean {
   if (!showClear || disabled) return false;
 
   return value !== undefined && value !== null && String(value).length > 0;
-}
-
-/** Clear/copy action buttons rendered inside the suffix area. */
-function resolveActionButtons(params: {
-  showClearButton: boolean;
-  showCopy: boolean;
-  disabled?: boolean;
-  size: InputSize;
-  copied: boolean;
-  reducedMotion: boolean;
-  onClear: () => void;
-  onCopy: () => void;
-}): React.ReactNode {
-  const {
-    showClearButton,
-    showCopy,
-    disabled,
-    size,
-    copied,
-    reducedMotion,
-    onClear,
-    onCopy,
-  } = params;
-
-  return (
-    (showClearButton || showCopy) && (
-      <InputActionButtons
-        show={showClearButton || showCopy}
-        showClearButton={showClearButton}
-        showCopy={showCopy}
-        disabled={disabled}
-        size={size}
-        copied={copied}
-        reducedMotion={reducedMotion}
-        onClear={onClear}
-        onCopy={onCopy}
-      />
-    )
-  );
 }
 
 /** Leading flex addon slot before the input. */
@@ -663,85 +620,26 @@ function renderLoadingSpinner(
   );
 }
 
-/** Layout view for Input: flex shell + leading/trailing addons + inner primitive + counter. */
-function InputFieldView(options: InputFieldViewOptions) {
-  const {
-    className,
-    size = "default",
-    disabled,
-    showClear = false,
-    onClear,
-    showCopy = false,
-    copied,
-    onCopy,
-    showCount = false,
-    maxLength,
-    value,
-    inputRef,
-    reducedMotion,
-  } = options;
-
-  const effectiveSize = size || "default";
-  const inputElement = createInputElement(options, effectiveSize);
-
-  const showClearButton = hasClearAffordance(
-    value,
-    showClear,
-    disabled || options.props.readOnly,
-  );
-
-  const currentLength = String(value ?? "").length;
-  const counter = resolveCounter(showCount, currentLength, maxLength);
-
-  const actionButtons = resolveActionButtons({
-    showClearButton,
-    showCopy,
-    disabled,
-    size: effectiveSize,
-    copied,
-    reducedMotion,
-    onClear,
-    onCopy,
-  });
-
-  const shellClassName = resolveShellClassName({
-    size: effectiveSize,
-    reducedMotion,
-    hasPrefix: Boolean(options.prefix),
-    hasSuffix: Boolean(options.suffix || actionButtons),
-    isFile: options.type === "file",
-    className,
-  });
-
-  // Always render the flex shell: switching trees when showClear appears would
-  // remount the <input> on first keystroke and drop focus mid-typing.
-  return withCounterWrapper(
-    counter,
-    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Click-to-focus is pointer convenience for the already keyboard-focusable input; the shell may contain independent action buttons and must not become a nested button.
-    <div
-      data-slot="input-shell"
-      dir={options.props.dir}
-      onClick={(event) => handleInputShellClick(event, inputRef, disabled)}
-      className={shellClassName}
-    >
-      {renderPrefixContainer(options.prefix, effectiveSize)}
-      {inputElement}
-      {renderSuffixContainer(options.suffix, actionButtons, effectiveSize)}
-    </div>,
-  );
-}
-
 Input.displayName = "Input";
 
 interface NumericInputProps
   extends
     Omit<
       React.ComponentProps<"input">,
-      "type" | "onChange" | "value" | "size" | "min" | "max" | "step"
+      | "type"
+      | "onChange"
+      | "value"
+      | "defaultValue"
+      | "size"
+      | "min"
+      | "max"
+      | "step"
     >,
     VariantProps<typeof inputVariants> {
   /** `null` renders an empty field (Base UI NumberField semantics). */
   value?: number | null;
+  /** Uncontrolled initial numeric value. */
+  defaultValue?: number;
   /** Matches Base UI NumberField: `null` when the field is cleared. */
   onValueChange?: (value: number | null) => void;
   min?: number;
@@ -758,53 +656,69 @@ interface NumericInputProps
   showButtons?: boolean;
 }
 
+const NUMERIC_GROUP_SHELL =
+  "border-input dark:bg-input/30 has-[[data-slot=numeric-input]:focus-visible]:border-ring has-[[data-slot=numeric-input]:focus-visible]:ring-ring has-[[data-slot=numeric-input]:focus-visible]:ring-[3px] has-[[data-slot=numeric-input][aria-invalid=true]]:border-destructive dark:has-[[data-slot=numeric-input][aria-invalid=true]]:border-destructive/50 has-[[data-slot=numeric-input][aria-invalid=true]]:ring-destructive/20 dark:has-[[data-slot=numeric-input][aria-invalid=true]]:ring-destructive/40 has-[[data-slot=numeric-input][aria-invalid=true]]:ring-[3px] has-[[data-slot=numeric-input]:disabled]:bg-input/50 dark:has-[[data-slot=numeric-input]:disabled]:bg-input/80 has-[[data-slot=numeric-input]:disabled]:pointer-events-none has-[[data-slot=numeric-input]:disabled]:cursor-not-allowed has-[[data-slot=numeric-input]:disabled]:opacity-50 flex w-full min-w-0 items-center overflow-hidden rounded-lg border bg-transparent outline-none";
+
+const NUMERIC_GROUP_SIZE = {
+  xs: "h-7 text-xs",
+  sm: "h-8 text-xs",
+  default: "h-9 text-base md:text-sm",
+  lg: "h-10 text-base md:text-sm",
+  xl: "h-11 text-base",
+} as const;
+
+const NUMERIC_INPUT_PADDING = {
+  xs: "px-2 py-0.5",
+  sm: "px-3 py-1",
+  default: "px-3 py-1",
+  lg: "px-4 py-1.5",
+  xl: "px-4 py-2",
+} as const;
+
+const STEPPER_WIDTH = {
+  xs: "w-7",
+  sm: "w-8",
+  default: "w-9",
+  lg: "w-10",
+  xl: "w-11",
+} as const;
+
+const STEPPER_BUTTON_CLASSES =
+  "flex h-full shrink-0 items-center justify-center bg-transparent text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground active:bg-muted dark:hover:bg-input/50 focus-visible:bg-muted/80 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+
 function NumericInput({
   value,
+  defaultValue,
   onValueChange,
   min,
   max,
-  step: stepInput,
+  step = 1,
   smallStep,
   largeStep,
   allowOutOfRange,
-  scrub: scrubInput,
-  showButtons: showButtonsInput,
+  scrub = false,
+  showButtons = true,
   className,
   disabled,
   id,
   name,
   required,
   readOnly,
-  size: sizeInput,
+  size = "default",
   ...props
 }: NumericInputProps) {
-  const { step, scrub, showButtons, size } = useNumericInputDefaults({
-    step: stepInput,
-    scrub: scrubInput,
-    showButtons: showButtonsInput,
-    size: sizeInput,
-  });
+  const reducedMotion = useReducedMotion();
+  const effectiveSize = size || "default";
 
-  const handleValueChange = (next: number | null) => {
-    onValueChange?.(next);
-  };
-
-  const inputClasses = cn(
-    inputVariants({ size }),
-    transitionClasses,
-    "min-w-0 flex-1",
-    {
-      "rounded-none text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none":
-        showButtons,
-    },
-    className,
-  );
-
-  const scrubArea = (
-    <NumericInputField
-      scrub={scrub}
-      className={inputClasses}
-      inputProps={props}
+  const input = (
+    <NumberField.Input
+      data-slot="numeric-input"
+      className={cn(
+        "h-full w-full min-w-0 flex-1 bg-transparent text-inherit tabular-nums outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+        NUMERIC_INPUT_PADDING[effectiveSize],
+        { "text-center": showButtons },
+      )}
+      {...props}
     />
   );
 
@@ -815,8 +729,9 @@ function NumericInput({
       name={name}
       required={required}
       readOnly={readOnly}
-      value={value ?? null}
-      onValueChange={handleValueChange}
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={(next) => onValueChange?.(next)}
       min={min}
       max={max}
       step={step}
@@ -826,20 +741,23 @@ function NumericInput({
       disabled={disabled}
       className={cn("flex items-center", className)}
     >
-      <NumericInputControls showButtons={showButtons} size={size || "default"}>
-        {scrubArea}
+      <NumericInputControls
+        showButtons={showButtons}
+        size={effectiveSize}
+        reducedMotion={reducedMotion}
+      >
+        {scrub ? (
+          <NumberField.ScrubArea className="flex h-full flex-1 items-center">
+            {input}
+            <NumberField.ScrubAreaCursor className="cursor-ew-resize" />
+          </NumberField.ScrubArea>
+        ) : (
+          input
+        )}
       </NumericInputControls>
     </NumberField.Root>
   );
 }
-
-const STEPPER_SIZE = {
-  xs: "size-7",
-  sm: "size-8",
-  default: "size-9",
-  lg: "size-10",
-  xl: "size-11",
-} as const;
 
 const STEPPER_ICON_SIZE = {
   xs: "h-3 w-3",
@@ -852,27 +770,36 @@ const STEPPER_ICON_SIZE = {
 function NumericInputControls({
   showButtons,
   size,
+  reducedMotion,
   children,
 }: {
   showButtons: boolean;
   size: InputSize;
+  reducedMotion: boolean;
   children: React.ReactNode;
 }) {
+  const stepperClasses = cn(
+    STEPPER_BUTTON_CLASSES,
+    !reducedMotion && transitionClasses,
+    STEPPER_WIDTH[size],
+  );
+
   return (
     <NumberField.Group
       data-slot="numeric-input-controls"
-      className="flex items-center"
+      className={cn(
+        NUMERIC_GROUP_SHELL,
+        NUMERIC_GROUP_SIZE[size],
+        !reducedMotion && transitionClasses,
+      )}
     >
       {showButtons && (
         <NumberField.Decrement
           aria-label="Decrease value"
           data-slot="numeric-input-decrement"
-          className={cn(
-            "flex items-center justify-center rounded-l-lg border border-r-0 border-input hover:bg-muted/50 dark:bg-input/30 dark:hover:bg-input/50 disabled:opacity-50 disabled:cursor-not-allowed",
-            STEPPER_SIZE[size],
-          )}
+          className={cn(stepperClasses, "border-e border-input")}
         >
-          <IconMinus className={STEPPER_ICON_SIZE[size]} />
+          <IconMinus className={STEPPER_ICON_SIZE[size]} aria-hidden="true" />
         </NumberField.Decrement>
       )}
       {children}
@@ -880,42 +807,12 @@ function NumericInputControls({
         <NumberField.Increment
           aria-label="Increase value"
           data-slot="numeric-input-increment"
-          className={cn(
-            "flex items-center justify-center rounded-r-lg border border-l-0 border-input hover:bg-muted/50 dark:bg-input/30 dark:hover:bg-input/50 disabled:opacity-50 disabled:cursor-not-allowed",
-            STEPPER_SIZE[size],
-          )}
+          className={cn(stepperClasses, "border-s border-input")}
         >
-          <IconPlus className={STEPPER_ICON_SIZE[size]} />
+          <IconPlus className={STEPPER_ICON_SIZE[size]} aria-hidden="true" />
         </NumberField.Increment>
       )}
     </NumberField.Group>
-  );
-}
-
-function NumericInputField({
-  scrub,
-  className,
-  inputProps,
-}: {
-  scrub: boolean;
-  className: string;
-  inputProps: React.ComponentProps<typeof NumberField.Input>;
-}) {
-  const input = (
-    <NumberField.Input
-      data-slot="numeric-input"
-      className={className}
-      {...inputProps}
-    />
-  );
-
-  if (!scrub) return input;
-
-  return (
-    <NumberField.ScrubArea className="flex flex-1 items-center">
-      {input}
-      <NumberField.ScrubAreaCursor className="cursor-ew-resize" />
-    </NumberField.ScrubArea>
   );
 }
 
@@ -924,44 +821,54 @@ type FormattedInputBaseProps = Omit<
   "type" | "onChange" | "value" | "size"
 >;
 
-interface CurrencyInputProps extends FormattedInputBaseProps {
+interface FormattedDecimalInputProps extends FormattedInputBaseProps {
   value?: number | null;
   onChange?: (value: number | null) => void;
-  currency?: string;
-  locale?: string;
-  fractionDigits?: number;
+  fractionDigits: number;
+  formatValue: (num: number) => string;
   size?: VariantProps<typeof inputVariants>["size"];
 }
 
-function CurrencyInput({
+function FormattedDecimalInput({
   value,
   onChange,
-  currency = "USD",
-  locale,
-  fractionDigits = 2,
+  fractionDigits,
+  formatValue,
   className,
   size,
   ...props
-}: CurrencyInputProps) {
+}: FormattedDecimalInputProps) {
+  const isControlled = value !== undefined;
+
   const [internalValue, setInternalValue] = React.useState<number | null>(
     value ?? null,
   );
 
-  const effectiveValue = value ?? internalValue;
+  const effectiveValue = isControlled ? value : internalValue;
 
-  const format = (num: number) =>
-    inputFormat(num, locale, currency, fractionDigits);
+  const displayValue =
+    effectiveValue != null && Number.isFinite(effectiveValue)
+      ? formatValue(effectiveValue)
+      : "";
 
-  let displayValue = "";
+  const handleChange = React.useCallback(
+    (e: React.ChangeEvent<HTMLInputElement>) => {
+      const digits = e.target.value.replace(/[^\d]/g, "");
 
-  if (!(effectiveValue == null || Number.isNaN(effectiveValue))) {
-    displayValue = format(effectiveValue);
-  }
+      if (!digits) {
+        if (!isControlled) setInternalValue(null);
+        onChange?.(null);
 
-  const handleChange = useDecimalInputChange(
-    fractionDigits,
-    setInternalValue,
-    onChange,
+        return;
+      }
+
+      const safeFractionDigits = Math.max(0, Math.floor(fractionDigits));
+      const num = parseInt(digits, 10) / Math.pow(10, safeFractionDigits);
+
+      if (!isControlled) setInternalValue(num);
+      onChange?.(num);
+    },
+    [fractionDigits, isControlled, onChange],
   );
 
   return (
@@ -976,6 +883,73 @@ function CurrencyInput({
   );
 }
 
+interface CurrencyInputProps extends FormattedInputBaseProps {
+  value?: number | null;
+  onChange?: (value: number | null) => void;
+  currency?: string;
+  locale?: string;
+  fractionDigits?: number;
+  size?: VariantProps<typeof inputVariants>["size"];
+}
+
+function formatSafeFixed(num: number, fractionDigits: number) {
+  const digits = Math.min(20, Math.max(0, Math.floor(fractionDigits)));
+
+  return num.toFixed(digits);
+}
+
+function formatCurrency(
+  num: number,
+  locale: string | undefined,
+  currency: string,
+  fractionDigits: number,
+) {
+  try {
+    return new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+    }).format(num);
+  } catch {
+    return formatSafeFixed(num, fractionDigits);
+  }
+}
+
+function formatLocaleDecimal(
+  num: number,
+  locale: string | undefined,
+  fractionDigits: number,
+  useGrouping = true,
+) {
+  try {
+    return num.toLocaleString(locale, {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+      useGrouping,
+    });
+  } catch {
+    return formatSafeFixed(num, fractionDigits);
+  }
+}
+
+function CurrencyInput({
+  currency = "USD",
+  locale,
+  fractionDigits = 2,
+  ...props
+}: CurrencyInputProps) {
+  return (
+    <FormattedDecimalInput
+      fractionDigits={fractionDigits}
+      formatValue={(num) =>
+        formatCurrency(num, locale, currency, fractionDigits)
+      }
+      {...props}
+    />
+  );
+}
+
 interface PercentageInputProps extends FormattedInputBaseProps {
   value?: number | null;
   onChange?: (value: number | null) => void;
@@ -985,45 +959,16 @@ interface PercentageInputProps extends FormattedInputBaseProps {
 }
 
 function PercentageInput({
-  value,
-  onChange,
   locale,
   fractionDigits = 2,
-  className,
-  size,
   ...props
 }: PercentageInputProps) {
-  const [internalValue, setInternalValue] = React.useState<number | null>(
-    value ?? null,
-  );
-
-  const effectiveValue = value ?? internalValue;
-
-  const format = (num: number) =>
-    `${num.toLocaleString(locale, {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    })}%`;
-
-  let displayValue = "";
-
-  if (!(effectiveValue == null || Number.isNaN(effectiveValue))) {
-    displayValue = format(effectiveValue);
-  }
-
-  const handleChange = useDecimalInputChange(
-    fractionDigits,
-    setInternalValue,
-    onChange,
-  );
-
   return (
-    <Input
-      inputMode="decimal"
-      className={className}
-      value={displayValue}
-      onChange={handleChange}
-      size={size}
+    <FormattedDecimalInput
+      fractionDigits={fractionDigits}
+      formatValue={(num) =>
+        `${formatLocaleDecimal(num, locale, fractionDigits)}%`
+      }
       {...props}
     />
   );
@@ -1039,47 +984,17 @@ interface DecimalInputProps extends FormattedInputBaseProps {
 }
 
 function DecimalInput({
-  value,
-  onChange,
   locale,
   fractionDigits = 2,
   useGrouping = true,
-  className,
-  size,
   ...props
 }: DecimalInputProps) {
-  const [internalValue, setInternalValue] = React.useState<number | null>(
-    value ?? null,
-  );
-
-  const effectiveValue = value ?? internalValue;
-
-  const format = (num: number) =>
-    num.toLocaleString(locale, {
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-      useGrouping,
-    });
-
-  let displayValue = "";
-
-  if (!(effectiveValue == null || Number.isNaN(effectiveValue))) {
-    displayValue = format(effectiveValue);
-  }
-
-  const handleChange = useDecimalInputChange(
-    fractionDigits,
-    setInternalValue,
-    onChange,
-  );
-
   return (
-    <Input
-      inputMode="decimal"
-      className={className}
-      value={displayValue}
-      onChange={handleChange}
-      size={size}
+    <FormattedDecimalInput
+      fractionDigits={fractionDigits}
+      formatValue={(num) =>
+        formatLocaleDecimal(num, locale, fractionDigits, useGrouping)
+      }
       {...props}
     />
   );
@@ -1130,10 +1045,121 @@ interface SearchInputProps extends Omit<
   size?: VariantProps<typeof inputVariants>["size"];
 }
 
-function SearchInput(arg0: SearchInputProps) {
-  const model = useSearchInputModel(arg0);
+function assignInputRef(
+  ref: React.Ref<HTMLInputElement> | undefined,
+  node: HTMLInputElement | null,
+) {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React.Ref is a callback-or-RefObject union; distinguishing callback refs is required by React.
+  if (typeof ref === "function") {
+    ref(node);
+  } else if (ref) {
+    ref.current = node;
+  }
+}
 
-  return <SearchInputView {...model} />;
+function useMergedInputRef(
+  internalRef: React.RefObject<HTMLInputElement | null>,
+  externalRef: React.Ref<HTMLInputElement> | undefined,
+) {
+  return React.useCallback(
+    (node: HTMLInputElement | null) => {
+      internalRef.current = node;
+      assignInputRef(externalRef, node);
+    },
+    [internalRef, externalRef],
+  );
+}
+
+function SearchInput({
+  ref,
+  value,
+  defaultValue,
+  onChange,
+  onSearch,
+  onKeyDown,
+  debounceMs = 300,
+  isLoading = false,
+  showClear = true,
+  className,
+  size,
+  placeholder = "Search...",
+  ...props
+}: SearchInputProps) {
+  const [internalValue, setInternalValue] = React.useState(
+    value ?? String(defaultValue ?? ""),
+  );
+
+  const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const reducedMotion = useReducedMotion();
+  const mergedRef = useMergedInputRef(inputRef, ref);
+
+  const effectiveValue = value === undefined ? internalValue : value;
+  const iconSize = ACTION_ICON_SIZE[size || "default"];
+
+  const cancelDebounce = () => {
+    if (debounceRef.current !== null) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+  };
+
+  React.useEffect(() => cancelDebounce, []);
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const newValue = e.target.value;
+
+    if (value === undefined) setInternalValue(newValue);
+    onChange?.(newValue);
+    cancelDebounce();
+    debounceRef.current = setTimeout(() => onSearch?.(newValue), debounceMs);
+  };
+
+  const handleClearButton = () => {
+    cancelDebounce();
+    onSearch?.("");
+  };
+
+  const clearAndBlur = () => {
+    cancelDebounce();
+
+    if (value === undefined) setInternalValue("");
+    onChange?.("");
+    onSearch?.("");
+    inputRef.current?.blur();
+  };
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown?.(e);
+
+    if (e.defaultPrevented) return;
+
+    if (e.key === "Enter") {
+      cancelDebounce();
+      onSearch?.(effectiveValue);
+    } else if (e.key === "Escape" && !props.disabled && !props.readOnly) {
+      clearAndBlur();
+    }
+  };
+
+  return (
+    <Input
+      ref={mergedRef}
+      type="search"
+      className={className}
+      size={size}
+      value={effectiveValue}
+      onChange={handleChange}
+      onKeyDown={handleKeyDown}
+      placeholder={placeholder}
+      prefix={<IconSearch className={iconSize} aria-hidden="true" />}
+      showClear={showClear}
+      onClear={handleClearButton}
+      suffix={renderLoadingSpinner(isLoading, iconSize, reducedMotion)}
+      aria-busy={isLoading || undefined}
+      {...props}
+    />
+  );
 }
 
 type PasswordStrength = {
@@ -1156,26 +1182,17 @@ function scorePassword(value: string): PasswordStrength {
 
   const met = checks.filter((c) => c.met).length;
   const labels = ["Very weak", "Weak", "Fair", "Good", "Strong"];
-  // SAFETY: met is at most checks.length (5) and the labels array is indexed by
-  // the same bounds; 0 covers the empty-value branch.
   let rawScore = 0;
 
   if (value) {
     rawScore = met;
   }
+
   // SAFETY: met is at most checks.length (5) and the labels array is indexed by
   // the same bounds; 0 covers the empty-value branch.
-
   const score = rawScore as PasswordStrength["score"];
 
   return { score, label: labels[score], checks };
-}
-
-/** Met requirements render in success color; unmet stay muted. */
-function checkColorClass(met: boolean) {
-  if (met) return "text-success";
-
-  return "text-muted-foreground";
 }
 
 const strengthColors = [
@@ -1186,283 +1203,7 @@ const strengthColors = [
   "bg-success",
 ];
 
-interface PasswordInputProps extends Omit<
-  InputProps,
-  "type" | "suffix" | "showCopy"
-> {
-  /** Show a live strength meter + requirement checklist below the field. */
-  showStrength?: boolean;
-}
-
-const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
-  // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
-  (
-    {
-      showStrength = false,
-      value,
-      onChange,
-      autoComplete = "new-password",
-      className,
-      size,
-      ...props
-    },
-    ref,
-  ) => {
-    const [visible, setVisible] = React.useState(false);
-    const describedById = React.useId();
-    const reducedMotion = useReducedMotion();
-
-    let strength: PasswordStrength | null = null;
-
-    if (showStrength) {
-      strength = scorePassword(String(value ?? ""));
-    }
-
-    let inputType = "password";
-
-    if (visible) {
-      inputType = "text";
-    }
-
-    let toggleLabel = "Show password";
-
-    if (visible) {
-      toggleLabel = "Hide password";
-    }
-
-    let describedBy: string | undefined = undefined;
-
-    if (showStrength) {
-      describedBy = describedById;
-    }
-
-    const effectiveSize = size || "default";
-    const iconSize = ACTION_ICON_SIZE[effectiveSize];
-
-    return (
-      <div data-slot="password-input" className="w-full">
-        <Input
-          ref={ref}
-          type={inputType}
-          value={value}
-          onChange={onChange}
-          autoComplete={autoComplete}
-          size={size}
-          className={className}
-          aria-describedby={describedBy}
-          suffix={
-            <button
-              type="button"
-              data-slot="password-input-toggle"
-              disabled={props.disabled}
-              // Toggling must not steal focus from the field.
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setVisible((v) => !v)}
-              className={cn(
-                "flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-                !reducedMotion && transitionClasses,
-              )}
-              aria-label={toggleLabel}
-              aria-pressed={visible}
-            >
-              {visible && (
-                <IconEyeOff className={iconSize} aria-hidden="true" />
-              )}
-              {!visible && <IconEye className={iconSize} aria-hidden="true" />}
-            </button>
-          }
-          {...props}
-        />
-        {strength && (
-          <InputContentView2
-            describedById={describedById}
-            strength={strength}
-            reducedMotion={reducedMotion}
-          />
-        )}
-      </div>
-    );
-  },
-);
-
-PasswordInput.displayName = "PasswordInput";
-
-interface TagInputProps extends Omit<
-  React.ComponentProps<"input">,
-  "value" | "onChange" | "size" | "list"
-> {
-  value?: string[];
-  defaultValue?: string[];
-  onChange?: (tags: string[]) => void;
-  size?: VariantProps<typeof inputVariants>["size"];
-  /** Keys that commit the current draft as a tag. */
-  separators?: string[];
-  maxTags?: number;
-  allowDuplicates?: boolean;
-}
-
-const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
-  (props, ref) => {
-    const model = useTagInputModel(props, ref);
-
-    return <TagInputView {...model} />;
-  },
-);
-
-TagInput.displayName = "TagInput";
-
-export {
-  Input,
-  inputVariants,
-  CharacterCounter,
-  NumericInput,
-  InputWithSpinner,
-  CurrencyInput,
-  PercentageInput,
-  DecimalInput,
-  SearchInput,
-  PasswordInput,
-  TagInput,
-};
-
-export type {
-  InputProps,
-  NumericInputProps,
-  InputWithSpinnerProps,
-  CurrencyInputProps,
-  PercentageInputProps,
-  DecimalInputProps,
-  SearchInputProps,
-  PasswordInputProps,
-  TagInputProps,
-};
-
-function keyedTags(tags: readonly string[]) {
-  const occurrences = new Map<string, number>();
-
-  return tags.map((tag) => {
-    const occurrence = occurrences.get(tag) ?? 0;
-    occurrences.set(tag, occurrence + 1);
-
-    return { tag, key: JSON.stringify([tag, occurrence]) };
-  });
-}
-
-function useDecimalInputChange(
-  fractionDigits: number,
-  setInternalValue: React.Dispatch<React.SetStateAction<number | null>>,
-  onChange?: (value: number | null) => void,
-) {
-  return React.useCallback(
-    (e: React.ChangeEvent<HTMLInputElement>) =>
-      inputUseCallback(e, setInternalValue, onChange, fractionDigits),
-    [fractionDigits, setInternalValue, onChange],
-  );
-}
-
-function resolveInputOptions({
-  size = "default",
-  step = 1,
-  showClear = false,
-  showCopy = false,
-  showCount = false,
-}: {
-  size?: InputSize | null;
-  step?: string | number;
-  showClear?: boolean;
-  showCopy?: boolean;
-  showCount?: boolean;
-}) {
-  return { size, step, showClear, showCopy, showCount };
-}
-
-function resolveSearchInputOptions({
-  debounceMs = 300,
-  isLoading = false,
-  showClear = true,
-  placeholder = "Search...",
-}: {
-  debounceMs?: SearchInputProps["debounceMs"];
-  isLoading?: SearchInputProps["isLoading"];
-  showClear?: SearchInputProps["showClear"];
-  placeholder?: SearchInputProps["placeholder"];
-}) {
-  return { debounceMs, isLoading, showClear, placeholder };
-}
-
-function resolveInputOptions6({
-  defaultValue = [],
-  size = "default",
-  separators = ["Enter", ","],
-  allowDuplicates = false,
-  placeholder = "Add tag…",
-}: {
-  defaultValue?: TagInputProps["defaultValue"];
-  size?: TagInputProps["size"];
-  separators?: TagInputProps["separators"];
-  allowDuplicates?: TagInputProps["allowDuplicates"];
-  placeholder?: TagInputProps["placeholder"];
-}) {
-  return { defaultValue, size, separators, allowDuplicates, placeholder };
-}
-
-function InputContentView({
-  showClearButton,
-  onClear,
-  iconSize,
-  showCopy,
-  disabled,
-  reducedMotion,
-  onCopy,
-  copyButtonLabel,
-  copyButtonIcon,
-}: {
-  showClearButton: boolean;
-  onClear: () => void;
-  iconSize: "size-3" | "size-4";
-  showCopy: boolean;
-  disabled?: boolean;
-  reducedMotion: boolean;
-  onCopy: () => void;
-  copyButtonLabel: string;
-  copyButtonIcon: React.JSX.Element;
-}) {
-  const actionButtonClass = cn(
-    "flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50",
-    !reducedMotion && transitionClasses,
-  );
-
-  return (
-    <>
-      {showClearButton && (
-        <button
-          type="button"
-          data-slot="input-clear"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={onClear}
-          className={actionButtonClass}
-          aria-label="Clear input"
-        >
-          <IconX className={iconSize} aria-hidden="true" />
-        </button>
-      )}
-      {showCopy && (
-        <button
-          type="button"
-          data-slot="input-copy"
-          disabled={disabled}
-          onClick={onCopy}
-          className={actionButtonClass}
-          aria-label={copyButtonLabel}
-        >
-          {copyButtonIcon}
-        </button>
-      )}
-    </>
-  );
-}
-
-function InputContentView2({
+function PasswordStrengthMeter({
   describedById,
   strength,
   reducedMotion,
@@ -1505,11 +1246,13 @@ function InputContentView2({
             key={c.label}
             className={cn(
               "flex items-center gap-1.5 text-xs",
-              checkColorClass(c.met),
+              c.met ? "text-success" : "text-muted-foreground",
             )}
           >
-            {c.met && <IconCheck className="h-3 w-3" />}
-            {!c.met && <IconX className="h-3 w-3 opacity-50" />}
+            {c.met && <IconCheck className="h-3 w-3" aria-hidden="true" />}
+            {!c.met && (
+              <IconX className="h-3 w-3 opacity-50" aria-hidden="true" />
+            )}
             {c.label}
           </li>
         ))}
@@ -1518,459 +1261,136 @@ function InputContentView2({
   );
 }
 
-function useSearchInputModel({
-  value,
-  onChange,
-  onSearch,
-  debounceMs: debounceMsInput,
-  isLoading: isLoadingInput,
-  showClear: showClearInput,
-  className,
-  size,
-  placeholder: placeholderInput,
-  ...props
-}: SearchInputProps) {
-  const { debounceMs, isLoading, showClear, placeholder } =
-    useSearchInputOptions({
-      debounceMs: debounceMsInput,
-      isLoading: isLoadingInput,
-      showClear: showClearInput,
-      placeholder: placeholderInput,
-    });
+interface PasswordInputProps extends Omit<
+  InputProps,
+  "type" | "suffix" | "showCopy"
+> {
+  /** Show a live strength meter + requirement checklist below the field. */
+  showStrength?: boolean;
+}
 
-  const [internalValue, setInternalValue] = React.useState(value || "");
-  const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-  const inputRef = React.useRef<HTMLInputElement>(null);
-  const reducedMotion = useReducedMotion();
-
-  const effectiveValue = value === undefined ? internalValue : value;
-  const effectiveSize = size || "default";
-  const iconSize = ACTION_ICON_SIZE[effectiveSize];
-
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) =>
-    inputHandleChange(
-      e,
+const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
+  // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
+  (
+    {
+      showStrength = false,
       value,
-      setInternalValue,
+      defaultValue,
       onChange,
-      debounceRef,
-      onSearch,
-      debounceMs,
-    );
-
-  const handleClear = () => {
-    if (value === undefined) {
-      setInternalValue("");
-    }
-
-    onChange?.("");
-    onSearch?.("");
-  };
-
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) =>
-    inputHandleKeyDown(
-      e,
-      debounceRef,
-      onSearch,
-      effectiveValue,
-      handleClear,
-      inputRef,
-    );
-
-  React.useEffect(() => () => cancelSearchDebounce(debounceRef), []);
-
-  const suffix = renderLoadingSpinner(isLoading, iconSize, reducedMotion);
-
-  return {
-    iconSize,
-    inputRef,
-    className,
-    size,
-    effectiveValue,
-    handleChange,
-    handleKeyDown,
-    placeholder,
-    showClear,
-    isLoading,
-    handleClear,
-    suffix,
-    props,
-  };
-}
-
-function SearchInputView({
-  iconSize,
-  inputRef,
-  className,
-  size,
-  effectiveValue,
-  handleChange,
-  handleKeyDown,
-  placeholder,
-  showClear,
-  isLoading,
-  handleClear,
-  suffix,
-  props,
-}: ReturnType<typeof useSearchInputModel>) {
-  return (
-    <Input
-      ref={inputRef}
-      type="search"
-      className={className}
-      size={size}
-      value={effectiveValue}
-      onChange={handleChange}
-      onKeyDown={handleKeyDown}
-      placeholder={placeholder}
-      prefix={<IconSearch className={iconSize} aria-hidden="true" />}
-      showClear={showClear}
-      onClear={handleClear}
-      suffix={suffix}
-      aria-busy={isLoading || undefined}
-      {...props}
-    />
-  );
-}
-
-function useTagInputModel(
-  {
-    value,
-    defaultValue: defaultValueInput,
-    onChange,
-    size: sizeInput,
-    separators: separatorsInput,
-    maxTags,
-    allowDuplicates: allowDuplicatesInput,
-    className,
-    disabled,
-    placeholder: placeholderInput,
-    ...props
-  }: TagInputProps,
-  ref: React.ForwardedRef<HTMLInputElement>,
-) {
-  const { defaultValue, size, separators, allowDuplicates, placeholder } =
-    useInputOptions6({
-      defaultValue: defaultValueInput,
-      size: sizeInput,
-      separators: separatorsInput,
-      allowDuplicates: allowDuplicatesInput,
-      placeholder: placeholderInput,
-    });
-
-  const [internal, setInternal] = React.useState<string[]>(defaultValue);
-  const tags = value ?? internal;
-  const [draft, setDraft] = React.useState("");
-
-  const commit = (next: string[]) => {
-    setInternal(next);
-    onChange?.(next);
-  };
-
-  const addDraft = () =>
-    inputAddDraft(draft, maxTags, tags, allowDuplicates, commit, setDraft);
-
-  let tagPlaceholder = "";
-
-  if (tags.length === 0) {
-    tagPlaceholder = placeholder ?? "";
-  }
-
-  return {
-    tags,
-    commit,
-    draft,
-    setDraft,
-    disabled,
-    size,
-    className,
+      autoComplete = "new-password",
+      className,
+      size,
+      "aria-describedby": ariaDescribedBy,
+      ...props
+    },
     ref,
-    tagPlaceholder,
-    separators,
-    addDraft,
-    props,
-  };
-}
+  ) => {
+    const [visible, setVisible] = React.useState(false);
 
-function TagInputView({
-  tags,
-  commit,
-  draft,
-  setDraft,
-  disabled,
-  size,
-  className,
-  ref,
-  tagPlaceholder,
-  separators,
-  addDraft,
-  props,
-}: ReturnType<typeof useTagInputModel>) {
-  return (
-    <Combobox.Root
-      multiple
-      value={tags}
-      onValueChange={(next) => commit([...next])}
-      inputValue={draft}
-      onInputValueChange={(next) => setDraft(next)}
-      disabled={disabled}
-      open={false}
-    >
-      {/* kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception */}
-      <Combobox.Chips
-        data-slot="tag-input"
-        className={cn(
-          inputVariants({ size }),
-          "flex h-auto flex-wrap items-center gap-1.5 py-1",
-          TAG_INPUT_MIN_HEIGHT[size || "default"],
-          { "pointer-events-none opacity-50": disabled },
-          className,
-        )}
-      >
-        {keyedTags(tags).map(({ tag, key }) => (
-          // kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception
-          <Combobox.Chip
-            key={key}
-            className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium"
-          >
-            {tag}
-            <Combobox.ChipRemove
-              className="flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
-              aria-label={`Remove ${tag}`}
-            >
-              <IconX className="h-3 w-3" />
-            </Combobox.ChipRemove>
-          </Combobox.Chip>
-        ))}
-        <Combobox.Input
+    const [uncontrolledValue, setUncontrolledValue] = React.useState(() =>
+      String(defaultValue ?? ""),
+    );
+
+    const describedById = React.useId();
+    const reducedMotion = useReducedMotion();
+
+    const effectivePassword =
+      value === undefined ? uncontrolledValue : String(value);
+
+    const strength = showStrength ? scorePassword(effectivePassword) : null;
+    const inputType = visible ? "text" : "password";
+    const toggleLabel = visible ? "Hide password" : "Show password";
+
+    const describedBy =
+      [ariaDescribedBy, showStrength ? describedById : undefined]
+        .filter(Boolean)
+        .join(" ") || undefined;
+
+    const iconSize = ACTION_ICON_SIZE[size || "default"];
+
+    const handleChange: NonNullable<PasswordInputProps["onChange"]> = (e) => {
+      if (value === undefined) setUncontrolledValue(e.target.value);
+      onChange?.(e);
+    };
+
+    return (
+      <div data-slot="password-input" className="w-full">
+        <Input
           ref={ref}
-          placeholder={tagPlaceholder}
-          className="h-6 min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-          onKeyDown={(e) => {
-            if (separators.includes(e.key)) {
-              e.preventDefault();
-              addDraft();
-            } else if (e.key === "Backspace" && !draft && tags.length > 0) {
-              commit(tags.slice(0, -1));
-            }
-          }}
-          onBlur={() => addDraft()}
+          type={inputType}
+          value={value}
+          defaultValue={defaultValue}
+          onChange={handleChange}
+          autoComplete={autoComplete}
+          size={size}
+          className={className}
+          aria-describedby={describedBy}
+          suffix={
+            <button
+              type="button"
+              data-slot="password-input-toggle"
+              disabled={props.disabled}
+              // Toggling must not steal focus from the field.
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setVisible((v) => !v)}
+              className={cn(
+                ACTION_BUTTON_CLASSES,
+                !reducedMotion && transitionClasses,
+              )}
+              aria-label={toggleLabel}
+              aria-pressed={visible}
+            >
+              {visible && (
+                <IconEyeOff className={iconSize} aria-hidden="true" />
+              )}
+              {!visible && <IconEye className={iconSize} aria-hidden="true" />}
+            </button>
+          }
           {...props}
         />
-      </Combobox.Chips>
-    </Combobox.Root>
-  );
+        {strength && (
+          <PasswordStrengthMeter
+            describedById={describedById}
+            strength={strength}
+            reducedMotion={reducedMotion}
+          />
+        )}
+      </div>
+    );
+  },
+);
+
+PasswordInput.displayName = "PasswordInput";
+
+interface TagInputProps extends Omit<
+  React.ComponentProps<"input">,
+  "value" | "onChange" | "size" | "list"
+> {
+  value?: string[];
+  defaultValue?: string[];
+  onChange?: (tags: string[]) => void;
+  size?: VariantProps<typeof inputVariants>["size"];
+  /** Keys that commit the current draft as a tag. */
+  separators?: string[];
+  maxTags?: number;
+  allowDuplicates?: boolean;
 }
 
-function useInputOptions({
-  size: sizeInput,
-  step: stepInput,
-  showClear: showClearInput,
-  showCopy: showCopyInput,
-  showCount: showCountInput,
-}: Parameters<typeof resolveInputOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveInputOptions({
-        size: sizeInput,
-        step: stepInput,
-        showClear: showClearInput,
-        showCopy: showCopyInput,
-        showCount: showCountInput,
-      }),
-    [sizeInput, stepInput, showClearInput, showCopyInput, showCountInput],
-  );
+function keyedTags(tags: readonly string[]) {
+  const occurrences = new Map<string, number>();
+
+  return tags.map((tag) => {
+    const occurrence = occurrences.get(tag) ?? 0;
+    occurrences.set(tag, occurrence + 1);
+
+    return { tag, key: JSON.stringify([tag, occurrence]) };
+  });
 }
 
-function useSearchInputOptions({
-  debounceMs: debounceMsInput,
-  isLoading: isLoadingInput,
-  showClear: showClearInput,
-  placeholder: placeholderInput,
-}: Parameters<typeof resolveSearchInputOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveSearchInputOptions({
-        debounceMs: debounceMsInput,
-        isLoading: isLoadingInput,
-        showClear: showClearInput,
-        placeholder: placeholderInput,
-      }),
-    [debounceMsInput, isLoadingInput, showClearInput, placeholderInput],
-  );
-}
-
-function useInputOptions6({
-  defaultValue: defaultValueInput,
-  size: sizeInput,
-  separators: separatorsInput,
-  allowDuplicates: allowDuplicatesInput,
-  placeholder: placeholderInput,
-}: Parameters<typeof resolveInputOptions6>[0]) {
-  return React.useMemo(
-    () =>
-      resolveInputOptions6({
-        defaultValue: defaultValueInput,
-        size: sizeInput,
-        separators: separatorsInput,
-        allowDuplicates: allowDuplicatesInput,
-        placeholder: placeholderInput,
-      }),
-    [
-      defaultValueInput,
-      sizeInput,
-      separatorsInput,
-      allowDuplicatesInput,
-      placeholderInput,
-    ],
-  );
-}
-
-function inputHandleClear(
-  inputRef: React.RefObject<HTMLInputElement | null>,
-  onClear: (() => void) | undefined,
-) {
-  const input = inputRef.current;
-
-  if (input) {
-    // Bypass React's value tracker so it creates a real change event.
-    Object.getOwnPropertyDescriptor(
-      HTMLInputElement.prototype,
-      "value",
-    )?.set?.call(input, "");
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-  }
-
-  onClear?.();
-  input?.focus();
-}
-
-async function inputHandleCopy(
-  inputRef: React.RefObject<HTMLInputElement | null>,
-  value: string | number | readonly string[] | undefined,
-  setCopied: React.Dispatch<React.SetStateAction<boolean>>,
-  onCopySuccess: (() => void) | undefined,
-  copiedTimeoutRef: React.RefObject<number | null>,
-  onCopyError: ((error: Error) => void) | undefined,
-) {
-  const textToCopy = inputRef.current?.value ?? String(value ?? "");
-
-  try {
-    await navigator.clipboard.writeText(textToCopy);
-    setCopied(true);
-    onCopySuccess?.();
-
-    if (copiedTimeoutRef.current) {
-      window.clearTimeout(copiedTimeoutRef.current);
-    }
-
-    copiedTimeoutRef.current = window.setTimeout(() => setCopied(false), 2000);
-  } catch (error) {
-    onCopyError?.(error instanceof Error ? error : new Error(String(error)));
-  }
-}
-
-function inputFormat(
-  num: number,
-  locale: string | undefined,
-  currency: string,
-  fractionDigits: number,
-) {
-  try {
-    return new Intl.NumberFormat(locale, {
-      style: "currency",
-      currency,
-      minimumFractionDigits: fractionDigits,
-      maximumFractionDigits: fractionDigits,
-    }).format(num);
-  } catch {
-    return num.toFixed(fractionDigits);
-  }
-}
-
-function inputUseCallback(
-  e: React.ChangeEvent<HTMLInputElement, Element>,
-  setInternalValue: React.Dispatch<React.SetStateAction<number | null>>,
-  onChange: ((value: number | null) => void) | undefined,
-  fractionDigits: number,
-) {
-  const raw = e.target.value;
-  const digits = raw.replace(/[^\d]/g, "");
-
-  if (!digits) {
-    setInternalValue(null);
-    onChange?.(null);
-
-    return;
-  }
-
-  const int = parseInt(digits, 10);
-  const factor = Math.pow(10, fractionDigits);
-  const num = int / factor;
-
-  setInternalValue(num);
-  onChange?.(num);
-}
-
-function cancelSearchDebounce(
-  timer: React.RefObject<ReturnType<typeof setTimeout> | null>,
-) {
-  if (timer.current !== null) clearTimeout(timer.current);
-  timer.current = null;
-}
-
-function inputHandleChange(
-  e: React.ChangeEvent<HTMLInputElement, Element>,
-  value: string | undefined,
-  setInternalValue: React.Dispatch<React.SetStateAction<string>>,
-  onChange: ((value: string) => void) | undefined,
-  debounceRef: React.RefObject<ReturnType<typeof setTimeout> | null>,
-  onSearch: ((value: string) => void) | undefined,
-  debounceMs: number,
-) {
-  const newValue = e.target.value;
-
-  if (value === undefined) {
-    setInternalValue(newValue);
-  }
-
-  onChange?.(newValue);
-
-  if (debounceRef.current) {
-    clearTimeout(debounceRef.current);
-  }
-
-  debounceRef.current = setTimeout(() => {
-    onSearch?.(newValue);
-  }, debounceMs);
-}
-
-function inputHandleKeyDown(
-  e: React.KeyboardEvent<HTMLInputElement>,
-  debounceRef: React.RefObject<ReturnType<typeof setTimeout> | null>,
-  onSearch: ((value: string) => void) | undefined,
-  effectiveValue: string,
-  handleClear: () => void,
-  inputRef: React.RefObject<HTMLInputElement | null>,
-) {
-  if (e.key === "Enter") {
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
-
-    onSearch?.(effectiveValue);
-  }
-
-  if (e.key === "Escape") {
-    handleClear();
-    inputRef.current?.blur();
-  }
-}
-
-function inputAddDraft(
+function addTagDraft(
   draft: string,
-  maxTags: number | undefined,
   tags: string[],
+  maxTags: number | undefined,
   allowDuplicates: boolean,
   commit: (next: string[]) => void,
   setDraft: React.Dispatch<React.SetStateAction<string>>,
@@ -1987,30 +1407,171 @@ function inputAddDraft(
   setDraft("");
 }
 
-function useNumericInputDefaults({
-  step: stepInput,
-  scrub: scrubInput,
-  showButtons: showButtonsInput,
-  size: sizeInput,
+function TagChip({ tag, readOnly }: { tag: string; readOnly?: boolean }) {
+  return (
+    // kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception
+    <Combobox.Chip className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium">
+      {tag}
+      {!readOnly && (
+        <Combobox.ChipRemove
+          className="flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+          aria-label={`Remove ${tag}`}
+        >
+          <IconX className="h-3 w-3" aria-hidden="true" />
+        </Combobox.ChipRemove>
+      )}
+    </Combobox.Chip>
+  );
+}
+
+function useTagInputState({
+  value,
+  defaultValue,
+  onChange,
+  maxTags,
+  allowDuplicates,
+  locked,
 }: {
-  step?: NumericInputProps["step"];
-  scrub?: NumericInputProps["scrub"];
-  showButtons?: NumericInputProps["showButtons"];
-  size?: NumericInputProps["size"];
+  value?: string[];
+  defaultValue: string[];
+  onChange?: (tags: string[]) => void;
+  maxTags?: number;
+  allowDuplicates: boolean;
+  locked: boolean;
 }) {
-  return React.useMemo(() => {
-    const {
-      step = 1,
-      scrub = false,
-      showButtons = true,
+  const [internal, setInternal] = React.useState<string[]>(defaultValue);
+  const [draft, setDraft] = React.useState("");
+  const tags = value ?? internal;
+
+  const commit = (next: string[]) => {
+    if (locked) return;
+
+    if (value === undefined) setInternal(next);
+    onChange?.(next);
+  };
+
+  const addDraft = () => {
+    if (locked) return;
+    addTagDraft(draft, tags, maxTags, allowDuplicates, commit, setDraft);
+  };
+
+  return { tags, draft, setDraft, commit, addDraft };
+}
+
+const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
+  // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
+  (
+    {
+      value,
+      defaultValue = [],
+      onChange,
+      onKeyDown,
+      onBlur,
       size = "default",
-    } = {
-      step: stepInput,
-      scrub: scrubInput,
-      showButtons: showButtonsInput,
-      size: sizeInput,
+      separators = ["Enter", ","],
+      maxTags,
+      allowDuplicates = false,
+      className,
+      disabled,
+      readOnly,
+      placeholder = "Add tag…",
+      ...props
+    },
+    ref,
+  ) => {
+    const locked = Boolean(disabled || readOnly);
+
+    const { tags, draft, setDraft, commit, addDraft } = useTagInputState({
+      value,
+      defaultValue,
+      onChange,
+      maxTags,
+      allowDuplicates,
+      locked,
+    });
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      onKeyDown?.(e);
+
+      if (e.defaultPrevented || e.nativeEvent.isComposing || locked) return;
+
+      if (separators.includes(e.key)) {
+        e.preventDefault();
+        addDraft();
+      }
     };
 
-    return { step, scrub, showButtons, size };
-  }, [stepInput, scrubInput, showButtonsInput, sizeInput]);
-}
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      onBlur?.(e);
+
+      if (!e.defaultPrevented) addDraft();
+    };
+
+    return (
+      <Combobox.Root
+        multiple
+        value={tags}
+        onValueChange={(next) => commit([...next])}
+        inputValue={draft}
+        onInputValueChange={(next) => {
+          if (!locked) setDraft(next);
+        }}
+        disabled={disabled}
+        open={false}
+      >
+        {/* kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception */}
+        <Combobox.Chips
+          data-slot="tag-input"
+          className={cn(
+            inputVariants({ size }),
+            "flex h-auto flex-wrap items-center gap-1.5 py-1 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-ring has-[>input:focus-visible]:ring-[3px]",
+            TAG_INPUT_MIN_HEIGHT[size || "default"],
+            { "pointer-events-none opacity-50": disabled },
+            className,
+          )}
+        >
+          {keyedTags(tags).map(({ tag, key }) => (
+            <TagChip key={key} tag={tag} readOnly={readOnly} />
+          ))}
+          <Combobox.Input
+            ref={ref}
+            readOnly={readOnly}
+            placeholder={tags.length === 0 ? placeholder : ""}
+            className="h-6 min-w-24 flex-1 bg-transparent text-inherit outline-none placeholder:text-muted-foreground"
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
+            {...props}
+          />
+        </Combobox.Chips>
+      </Combobox.Root>
+    );
+  },
+);
+
+TagInput.displayName = "TagInput";
+
+export {
+  Input,
+  inputVariants,
+  CharacterCounter,
+  NumericInput,
+  InputWithSpinner,
+  CurrencyInput,
+  PercentageInput,
+  DecimalInput,
+  SearchInput,
+  PasswordInput,
+  TagInput,
+};
+
+export type {
+  InputProps,
+  NumericInputProps,
+  InputWithSpinnerProps,
+  CurrencyInputProps,
+  PercentageInputProps,
+  DecimalInputProps,
+  SearchInputProps,
+  PasswordInputProps,
+  TagInputProps,
+};

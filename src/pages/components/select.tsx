@@ -693,7 +693,7 @@ export default function SelectPage() {
     <ComponentPage>
       <PageHeader
         title="Select"
-        version="v3.4.1"
+        version="v3.5.1"
         description="Dropdown selection with a single prop-driven API (KiraSelect) covering multi-select, async loading, autocomplete, and creatable options."
       />
 
@@ -1023,10 +1023,11 @@ const selectPageAPISections = [
           "Standard field states; invalid sets aria-invalid and destructive ring.",
       },
       {
-        prop: "leftIcon / hideChevron / maxDisplayedTags",
-        type: "React.ReactNode / boolean / number",
-        default: "- / false / -",
-        description: "Trigger adornments and multi-select tag overflow cap.",
+        prop: "leftIcon / hideChevron / clearable / maxDisplayedTags",
+        type: "React.ReactNode / boolean / boolean / number",
+        default: "- / false / true / -",
+        description:
+          "Trigger adornments, clear-button visibility, and multi-select tag overflow cap.",
       },
       {
         prop: "emptyMessage / loadingMessage / searchingMessage",
@@ -1085,6 +1086,30 @@ const selectPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const selectPageChangelogEntries = [
+  {
+    version: "3.5.1",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Async, virtualized, creatable, motion, and accessibility fixes",
+        description:
+          "Resolved async selection lookup against active search results, replayed the item stagger reveal when async loading completes (capped at 250ms cascade, with origin-aware overscroll containment), refined multi-select trigger alignment (keeping clear/chevron controls pinned right and aligning the +N more pill with chips) and checkbox indicator styling, wired virtualized mode through filtered items with Base UI item indices, fixed creatable picks when multiple items are already selected, prevented stuck async loading state on cache hits, kept the combobox root consistently controlled, and forwarded aria-label, aria-describedby, and aria-invalid to the combobox input.",
+      },
+    ],
+  },
+  {
+    version: "3.5.0",
+    date: "6 December 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Optional clear button control",
+        description:
+          "Added clearable (default true) to KiraSelect so compact single-value selectors can hide the clear button.",
+      },
+    ],
+  },
   {
     version: "3.4.1",
     date: "27 November 2026",

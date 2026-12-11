@@ -106,7 +106,8 @@ export function loadConfig(cwd: string): ConfigLoadResult {
   let parsedJson: unknown;
 
   try {
-    parsedJson = JSON.parse(readFileSync(configPath, "utf-8"));
+    const raw = readFileSync(configPath, "utf-8").replace(/^\uFEFF/, "");
+    parsedJson = JSON.parse(raw);
   } catch (error) {
     return {
       status: "invalid",
@@ -168,7 +169,8 @@ export function readLegacyConfig(filePath: string): LegacyComponentsConfig {
   let parsed: unknown;
 
   try {
-    parsed = JSON.parse(readFileSync(filePath, "utf-8"));
+    const raw = readFileSync(filePath, "utf-8").replace(/^\uFEFF/, "");
+    parsed = JSON.parse(raw);
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
 
@@ -222,7 +224,7 @@ export function updateConfig(
 
   const next = updater(loaded.config);
 
-  writeConfig(cwd, next);
+  if (next !== loaded.config) writeConfig(cwd, next);
 
   return true;
 }
@@ -255,11 +257,11 @@ export function upsertKiraRegistry(
 /** Resolve the @kira-kit registry base URL (without {name}.json suffix). */
 export function getRegistryUrl(cwd: string): string {
   const config = readConfig(cwd);
-  const url = config?.registries?.[KIRA_NAMESPACE];
 
-  if (!url) return DEFAULT_REGISTRY_URL.replace("/{name}.json", "");
+  const url =
+    config?.registries?.[KIRA_NAMESPACE]?.trim() || DEFAULT_REGISTRY_URL;
 
-  return url.replace("/{name}.json", "");
+  return url.replace("/{name}.json", "").replace(/\/+$/, "");
 }
 
 /** Merge a patch into an existing kira-kit.json's `theme` object, preserving other fields. */

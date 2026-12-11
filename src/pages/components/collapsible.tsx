@@ -395,7 +395,7 @@ export default function CollapsiblePage() {
       <PageHeader
         title="Collapsible"
         description="Reveal supporting details with native disclosure semantics and quiet, reversible motion."
-        version="v2.0.1"
+        version="v2.0.2"
       />
       <FeatureGrid
         features={collapsiblePageFeatureGridFeatures}
@@ -555,6 +555,18 @@ const collapsiblePageUsageNotes = [
 ] satisfies ReactComponentProps<typeof UsageBlock>["notes"];
 
 const collapsiblePageChangelogEntries = [
+  {
+    version: "2.0.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Disabled reason helper and aria-busy preservation",
+        description:
+          "Avoided rendering an empty description element when KiraCollapsible receives disabledReason while enabled, and preserved caller aria-busy on CollapsibleContent when loading is false.",
+      },
+    ],
+  },
   {
     version: "2.0.1",
     date: "10 November 2026",

@@ -784,13 +784,6 @@ interface SortedTimeIndex<T extends ChartTimePoint = ChartTimePoint> {
   readonly bounds: ChartTimeRange | null;
 }
 
-interface InsertTimeGapsOptions {
-  /** Maximum allowed interval (ms) between consecutive points before inserting a gap sentinel. */
-  readonly maxGapMs?: number | null;
-  /** Metric keys to populate as `null` on synthetic gap sentinels. Inferred from adjacent points if omitted. */
-  readonly metricKeys?: readonly string[];
-}
-
 interface ProjectTimeSeriesOptions {
   /** Visible time window `[start, end]`. Defaults to the index's full `bounds`. */
   readonly viewport?: ChartTimeRange | null;
@@ -869,12 +862,6 @@ const DEFAULT_WIDTH_PX = 240;
 const DEFAULT_ROWS_PER_PIXEL = 4;
 const MIN_DATA_ROW_BUDGET = 4;
 const EMPTY_GAP_RAW_ROW: Readonly<Record<string, null>> = Object.freeze({});
-
-function isChartGapPoint<T extends ChartTimePoint>(
-  point: ProjectedChartPoint<T>,
-): point is ChartGapPoint {
-  return "isGap" in point && point.isGap;
-}
 
 function getFiniteTime(point: ChartTimePoint): number | null {
   if (point.timeMs === null || !Number.isFinite(point.timeMs)) {
@@ -1244,85 +1231,6 @@ function findNearestTimePoint<T extends ChartTimePoint>(
   }
 
   return index.points[nearestIdx] ?? null;
-}
-
-function maybeBuildGapSentinel(
-  prev: ChartTimePoint,
-  curr: ChartTimePoint,
-  maxGapMs: number,
-  metricKeys: readonly string[],
-): ChartGapPoint | null {
-  if (isChartGapPoint(prev) || isChartGapPoint(curr)) {
-    return null;
-  }
-
-  const prevTime = getFiniteTime(prev);
-  const currTime = getFiniteTime(curr);
-
-  if (prevTime === null || currTime === null) {
-    return null;
-  }
-
-  const prevEnd = getPointEndTime(prev, prevTime);
-
-  if (currTime - prevEnd <= maxGapMs) {
-    return null;
-  }
-
-  if (
-    !hasAnyFiniteMetric(prev, metricKeys) ||
-    !hasAnyFiniteMetric(curr, metricKeys)
-  ) {
-    return null;
-  }
-
-  return createGapPoint(getGapMidpoint(prevEnd, currTime), metricKeys);
-}
-
-/**
- * Insert synthetic `ChartGapPoint` sentinels wherever consecutive points exceed `maxGapMs`
- * without mutating the input array or its rows.
- */
-function insertTimeGapSentinels<T extends ChartTimePoint>(
-  points: readonly T[],
-  options?: InsertTimeGapsOptions,
-): readonly ProjectedChartPoint<T>[] {
-  const maxGapMs = options?.maxGapMs;
-
-  if (!isPositiveFinite(maxGapMs) || points.length < 2) {
-    return points;
-  }
-
-  const metricKeys = inferMetricKeys(points, options?.metricKeys);
-  const first = points[0];
-
-  if (first === undefined) {
-    return points;
-  }
-
-  const result: ProjectedChartPoint<T>[] = [first];
-  let prev: T = first;
-  let inserted = false;
-
-  for (let i = 1; i < points.length; i += 1) {
-    const curr = points[i];
-
-    if (curr === undefined) {
-      continue;
-    }
-
-    const sentinel = maybeBuildGapSentinel(prev, curr, maxGapMs, metricKeys);
-
-    if (sentinel !== null) {
-      result.push(sentinel);
-      inserted = true;
-    }
-
-    result.push(curr);
-    prev = curr;
-  }
-
-  return inserted ? result : points;
 }
 
 function findBucketGapBoundary(
@@ -3802,43 +3710,6 @@ interface ParsedCandle {
   direction: CandleDirection;
   delta: number;
 }
-
-interface ExtraChartEChartsModuleSpec {
-  readonly charts: readonly string[];
-  readonly components: readonly string[];
-}
-
-/** Lazy ECharts 6 module names required beyond the base `chart.tsx` bundle per extra chart type. */
-const EXTRA_CHART_ECHARTS_MODULES: Readonly<
-  Record<ExtraChartType, ExtraChartEChartsModuleSpec>
-> = {
-  scatter: {
-    charts: ["ScatterChart"],
-    components: [
-      "GridComponent",
-      "TooltipComponent",
-      "DataZoomInsideComponent",
-    ],
-  },
-  candlestick: {
-    charts: ["CandlestickChart"],
-    components: [
-      "GridComponent",
-      "TooltipComponent",
-      "DataZoomInsideComponent",
-      "MarkLineComponent",
-      "MarkAreaComponent",
-    ],
-  },
-  heatmap: {
-    charts: ["HeatmapChart"],
-    components: ["GridComponent", "TooltipComponent", "VisualMapComponent"],
-  },
-  radar: {
-    charts: ["RadarChart"],
-    components: ["RadarComponent", "TooltipComponent"],
-  },
-};
 
 const EXTRA_CHART_TYPE_SET = new Set<string>([
   "scatter",
@@ -7483,50 +7354,34 @@ function ChartSparkline({ data, color, className }: ChartSparklineProps) {
     }
 
     let cancelled = false;
-    let resizeObserver: ResizeObserver | null = null;
-    let resizeFrameId: number | null = null;
+    let disconnectResize = () => {};
 
-    void loadSparklineECharts().then((echarts) => {
-      if (cancelled || !containerRef.current) {
-        return;
-      }
+    void loadSparklineECharts()
+      .then((echarts) => {
+        if (cancelled || !containerRef.current) {
+          return;
+        }
 
-      echartsRef.current = echarts;
+        echartsRef.current = echarts;
 
-      const instance = echarts.init(container, undefined, {
-        renderer: "canvas",
-      });
-
-      instanceRef.current = instance;
-
-      if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(() => {
-          if (resizeFrameId !== null) {
-            window.cancelAnimationFrame(resizeFrameId);
-          }
-
-          resizeFrameId = window.requestAnimationFrame(() => {
-            resizeFrameId = null;
-
-            if (!cancelled) {
-              instance.resize();
-            }
-          });
+        const instance = echarts.init(container, undefined, {
+          renderer: "canvas",
         });
-        resizeObserver.observe(container);
-      }
 
-      setReady(true);
-    });
+        instanceRef.current = instance;
+        disconnectResize = observeCanvasResize(container, () => {
+          if (!cancelled) {
+            instance.resize();
+          }
+        });
+
+        setReady(true);
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
-
-      if (resizeFrameId !== null) {
-        window.cancelAnimationFrame(resizeFrameId);
-      }
-
-      resizeObserver?.disconnect();
+      disconnectResize();
       instanceRef.current?.dispose();
       instanceRef.current = null;
       setReady(false);
@@ -7560,41 +7415,15 @@ function ChartSparkline({ data, color, className }: ChartSparklineProps) {
   );
 }
 
-interface ChartPlotInteraction {
-  brushActive: boolean;
-  wheelZoom: boolean;
-  inspectionIndex: SortedTimeIndex<NormalizedChartPoint> | null;
-  sync?: ChartSync;
-  syncId: symbol;
-  onBrush: (range: ChartRange) => void;
-  onZoomAt: (anchor: number, factor: number) => void;
-}
+type KiraChartController = ReturnType<typeof useKiraChartController>;
 
 interface ChartCanvasProps {
-  display?: ChartDisplayOptions;
-  interaction?: ChartPlotInteraction;
-  type: ChartType;
-  title: string;
-  xType: "category" | "time";
-  points: readonly NormalizedChartPoint[];
-  series: readonly ChartSeries[];
+  chartProps: KiraChartProps;
+  controller: KiraChartController;
   timeZone: string;
-  formatValue?: (value: number) => string;
-  selection: ChartSelection | null;
-  viewportRange: ChartRange | null;
-  categoryWindow: { start: number; end: number } | null;
-  hiddenKeys: ReadonlySet<string>;
-  emphasizedId: string | null;
-  onPointClick: (x: string | number) => void;
-  onTimeZoomChange?: (nextRange: ChartRange) => void;
-  onCategoryZoomChange?: (nextWindow: { start: number; end: number }) => void;
-  onWidthChange?: (width: number) => void;
-  onKeyboardZoomIn: () => void;
-  onKeyboardZoomOut: () => void;
-  onKeyboardPan: (direction: -1 | 1) => void;
-  onKeyboardResetZoom: () => void;
-  onKeyboardClearSelection: () => void;
-  className?: string;
+  display: ChartDisplayOptions;
+  brushActive: boolean;
+  onBrush: (range: ChartRange) => void;
 }
 
 interface EChartsClickEvent {
@@ -7864,6 +7693,7 @@ function useChartCanvasInstance(
           }
         });
 
+        setRendererFailed(false);
         setChartReady(true);
       })
       .catch(() => {
@@ -7964,21 +7794,22 @@ function useChartVisibilityReplay(
   return { replayRevision, revealed };
 }
 
+interface ChartOptionInput {
+  display: ChartDisplayOptions;
+  type: ChartType;
+  xType: "category" | "time";
+  points: readonly NormalizedChartPoint[];
+  series: readonly ChartSeries[];
+  timeZone: string;
+  formatValue?: (value: number) => string;
+  selection: ChartSelection | null;
+  viewportRange: ChartRange | null;
+  categoryWindow: CategoryWindow | null;
+  hiddenKeys: ReadonlySet<string>;
+}
+
 function buildCanvasChartOption(
-  props: Pick<
-    ChartCanvasProps,
-    | "display"
-    | "type"
-    | "xType"
-    | "points"
-    | "series"
-    | "timeZone"
-    | "formatValue"
-    | "selection"
-    | "viewportRange"
-    | "categoryWindow"
-    | "hiddenKeys"
-  >,
+  props: ChartOptionInput,
   container: HTMLDivElement,
   reducedMotion: boolean,
   getExactHoverPoint?: () => NormalizedChartPoint | null,
@@ -7986,7 +7817,7 @@ function buildCanvasChartOption(
   const baseTheme = resolveChartTheme(container);
 
   const theme =
-    props.display?.palette === "colorblind"
+    props.display.palette === "colorblind"
       ? { ...baseTheme, palette: COLORBLIND_PALETTE }
       : baseTheme;
 
@@ -8048,45 +7879,37 @@ function applyChartOption(
   }
 }
 
-function chartLayoutKey(input: ReturnType<typeof useChartOptionInput>): string {
-  const axes = input.display?.axes?.map((axis) => axis.id) ?? [];
-  const layout = input.display?.layout;
+function chartLayoutKey(input: ChartOptionInput): string {
+  const axes = input.display.axes?.map((axis) => axis.id) ?? [];
+  const layout = input.display.layout;
 
   const groupedAreas =
     input.type === "area" && layout === "grouped"
       ? input.series
-          .filter((series) => !input.hiddenKeys?.has(series.key))
+          .filter((series) => !input.hiddenKeys.has(series.key))
           .map((series) => series.key)
       : [];
 
   return JSON.stringify([input.type, input.xType, layout, axes, groupedAreas]);
 }
 
-function useChartOptionInput(props: ChartCanvasProps) {
-  const {
-    display,
-    type,
-    xType,
-    points,
-    series,
-    timeZone,
-    formatValue,
-    selection,
-    viewportRange,
-    categoryWindow,
-    hiddenKeys,
-  } = props;
+function useChartOptionInput(props: ChartCanvasProps): ChartOptionInput {
+  const { display, timeZone, chartProps, controller } = props;
+  const { type, series, formatValue } = chartProps;
+  const { xType, plottedPoints, activeSelection, categoryWindow } = controller;
+  const { viewportRange } = controller.viewport;
+  const { hiddenKeys } = controller.legend;
 
   return React.useMemo(
     () => ({
       display,
       type,
       xType,
-      points,
+      points: plottedPoints,
       series,
       timeZone,
       formatValue,
-      selection,
+      selection: activeSelection,
       viewportRange,
       categoryWindow,
       hiddenKeys,
@@ -8095,11 +7918,11 @@ function useChartOptionInput(props: ChartCanvasProps) {
       display,
       type,
       xType,
-      points,
+      plottedPoints,
       series,
       timeZone,
       formatValue,
-      selection,
+      activeSelection,
       viewportRange,
       categoryWindow,
       hiddenKeys,
@@ -8172,6 +7995,9 @@ function useChartEmphasisSync(
   chartReady: boolean,
   props: ChartCanvasProps,
 ) {
+  const { type, series } = props.chartProps;
+  const { plottedPoints, legend } = props.controller;
+
   React.useEffect(() => {
     const instance = instanceRef.current;
 
@@ -8180,17 +8006,17 @@ function useChartEmphasisSync(
     }
 
     instance.dispatchAction(
-      props.type === "pie"
+      type === "pie"
         ? { type: "downplay", seriesIndex: 0 }
         : { type: "downplay" },
     );
 
     const action = buildLegendEmphasisAction({
-      type: props.type,
-      series: props.series,
-      points: props.points,
-      hiddenKeys: props.hiddenKeys,
-      emphasizedId: props.emphasizedId,
+      type,
+      series,
+      points: plottedPoints,
+      hiddenKeys: legend.hiddenKeys,
+      emphasizedId: legend.emphasizedId,
     });
 
     if (action !== null) {
@@ -8199,48 +8025,50 @@ function useChartEmphasisSync(
   }, [
     instanceRef,
     chartReady,
-    props.type,
-    props.series,
-    props.points,
-    props.hiddenKeys,
-    props.emphasizedId,
+    type,
+    series,
+    plottedPoints,
+    legend.hiddenKeys,
+    legend.emphasizedId,
   ]);
 }
 
 function useChartCanvasRefs(props: ChartCanvasProps) {
-  const pointsRef = React.useRef(props.points);
-  const viewportRangeRef = React.useRef(props.viewportRange);
+  const { controller } = props;
+  const pointsRef = React.useRef(controller.plottedPoints);
+  const viewportRangeRef = React.useRef(controller.viewport.viewportRange);
 
   const callbacksRef = React.useRef<CanvasCallbacks>({
-    onPointClick: props.onPointClick,
-    onTimeZoomChange: props.onTimeZoomChange,
-    onCategoryZoomChange: props.onCategoryZoomChange,
-    onWidthChange: props.onWidthChange,
+    onPointClick: controller.handlePointClick,
+    onTimeZoomChange: controller.viewport.handleTimeZoomChange,
+    onCategoryZoomChange: controller.viewport.setCategoryWindow,
+    onWidthChange: controller.handleWidthChange,
   });
 
   React.useEffect(() => {
-    pointsRef.current = props.points;
-    viewportRangeRef.current = props.viewportRange;
+    pointsRef.current = controller.plottedPoints;
+    viewportRangeRef.current = controller.viewport.viewportRange;
 
     callbacksRef.current = {
-      onPointClick: props.onPointClick,
-      onTimeZoomChange: props.onTimeZoomChange,
-      onCategoryZoomChange: props.onCategoryZoomChange,
-      onWidthChange: props.onWidthChange,
+      onPointClick: controller.handlePointClick,
+      onTimeZoomChange: controller.viewport.handleTimeZoomChange,
+      onCategoryZoomChange: controller.viewport.setCategoryWindow,
+      onWidthChange: controller.handleWidthChange,
     };
   }, [
-    props.points,
-    props.viewportRange,
-    props.onPointClick,
-    props.onTimeZoomChange,
-    props.onCategoryZoomChange,
-    props.onWidthChange,
+    controller.plottedPoints,
+    controller.viewport.viewportRange,
+    controller.handlePointClick,
+    controller.viewport.handleTimeZoomChange,
+    controller.viewport.setCategoryWindow,
+    controller.handleWidthChange,
   ]);
 
   return { pointsRef, viewportRangeRef, callbacksRef };
 }
 
 function ChartCanvas(props: ChartCanvasProps) {
+  const { chartProps, controller, display } = props;
   const containerRef = React.useRef<HTMLDivElement | null>(null);
 
   const { pointsRef, viewportRangeRef, callbacksRef } =
@@ -8248,12 +8076,12 @@ function ChartCanvas(props: ChartCanvasProps) {
 
   const { instanceRef, chartReady, rendererFailed } = useChartCanvasInstance(
     containerRef,
-    props.xType,
+    controller.xType,
     pointsRef,
     viewportRangeRef,
     callbacksRef,
-    props.type,
-    props.display?.brush ?? false,
+    chartProps.type,
+    display.brush ?? false,
   );
 
   const { replayRevision, revealed } = useChartVisibilityReplay(
@@ -8286,18 +8114,18 @@ function ChartCanvas(props: ChartCanvasProps) {
         role="application"
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- Interactive ECharts Canvas widget must be keyboard-focusable for zoom, pan, and reset shortcuts.
         tabIndex={0}
-        aria-label={`${props.title} ${props.type} chart. Use Up and Down to inspect, Left and Right to pan, plus and minus to zoom, or 0 to reset.`}
+        aria-label={`${chartProps.title} ${chartProps.type} chart. Use Up and Down to inspect, Left and Right to pan, plus and minus to zoom, or 0 to reset.`}
         onKeyDown={(event) => {
           if (inspection.handleKeyDown(event)) {
             return;
           }
 
           handleCanvasKeyDown(event, {
-            onKeyboardZoomIn: props.onKeyboardZoomIn,
-            onKeyboardZoomOut: props.onKeyboardZoomOut,
-            onKeyboardPan: props.onKeyboardPan,
-            onKeyboardResetZoom: props.onKeyboardResetZoom,
-            onKeyboardClearSelection: props.onKeyboardClearSelection,
+            onKeyboardZoomIn: controller.viewport.handleZoomIn,
+            onKeyboardZoomOut: controller.viewport.handleZoomOut,
+            onKeyboardPan: controller.viewport.handlePan,
+            onKeyboardResetZoom: controller.viewport.handleResetZoom,
+            onKeyboardClearSelection: controller.handleClearSelection,
           });
         }}
         style={{
@@ -8308,8 +8136,7 @@ function ChartCanvas(props: ChartCanvasProps) {
           revealed
             ? "opacity-100 translate-y-0"
             : "opacity-0 motion-safe:translate-y-1",
-          props.xType === "time" && "touch-pan-y",
-          props.className,
+          controller.xType === "time" && "touch-pan-y",
         )}
       />
       <output className="sr-only" aria-live="polite">
@@ -8354,27 +8181,27 @@ function useInteractiveChartCanvas(
 }
 
 function wantsExactChartHover(props: ChartCanvasProps): boolean {
+  const { chartProps, controller, display } = props;
+
   if (
-    props.xType !== "time" ||
-    props.type === "pie" ||
-    isExtraChartType(props.type)
+    controller.xType !== "time" ||
+    chartProps.type === "pie" ||
+    isExtraChartType(chartProps.type)
   ) {
     return false;
   }
 
-  if (props.type === "area" && props.display?.layout === "grouped") {
+  if (chartProps.type === "area" && display.layout === "grouped") {
     return false;
   }
 
-  const interaction = props.interaction;
-
-  if (!interaction?.inspectionIndex) {
+  if (!controller.inspectionIndex) {
     return false;
   }
 
   return (
-    interaction.sync !== undefined ||
-    interaction.inspectionIndex.points.length > props.points.length
+    controller.viewport.sync !== undefined ||
+    controller.inspectionIndex.points.length > controller.plottedPoints.length
   );
 }
 
@@ -8385,9 +8212,9 @@ function useChartExactHover(
   ready: boolean,
 ) {
   const enabled = wantsExactChartHover(props);
-  const index = props.interaction?.inspectionIndex;
-  const range = props.viewportRange;
-  const brushActive = props.interaction?.brushActive;
+  const index = props.controller.inspectionIndex;
+  const range = props.controller.viewport.viewportRange;
+  const brushActive = props.brushActive;
   const pointRef = React.useRef<NormalizedChartPoint | null>(null);
   const getPoint = React.useCallback(() => pointRef.current, []);
 
@@ -8509,10 +8336,12 @@ function useChartCanvasControls(
   props: ChartCanvasProps,
   onPeerPointer?: (time: number | null) => void,
 ) {
-  const { interaction, viewportRange, xType, onKeyboardResetZoom } = props;
+  const { brushActive, onBrush, chartProps, controller } = props;
+  const wheelZoom = chartProps.wheelZoom ?? false;
+  const { xType } = controller;
 
-  const { brushActive, wheelZoom, onBrush, onZoomAt, sync, syncId } =
-    interaction ?? {};
+  const { viewportRange, handleZoomAt, sync, syncId, handleResetZoom } =
+    controller.viewport;
 
   React.useEffect(() => {
     const chart = instanceRef.current;
@@ -8525,11 +8354,11 @@ function useChartCanvasControls(
     return bindCanvasInteractionControls(chart, element, {
       xType,
       viewportRange,
-      onKeyboardResetZoom,
-      brushActive: brushActive ?? false,
-      wheelZoom: wheelZoom ?? false,
+      onKeyboardResetZoom: handleResetZoom,
+      brushActive,
+      wheelZoom,
       onBrush,
-      onZoomAt,
+      onZoomAt: handleZoomAt,
       sync,
       syncId,
       onPeerPointer,
@@ -8540,11 +8369,11 @@ function useChartCanvasControls(
     ready,
     xType,
     viewportRange,
-    onKeyboardResetZoom,
+    handleResetZoom,
     brushActive,
     wheelZoom,
     onBrush,
-    onZoomAt,
+    handleZoomAt,
     sync,
     syncId,
     onPeerPointer,
@@ -8552,8 +8381,9 @@ function useChartCanvasControls(
 }
 
 function getInspectableWindow(props: ChartCanvasProps) {
-  const index = props.interaction?.inspectionIndex;
-  const range = props.viewportRange;
+  const { controller } = props;
+  const index = controller.inspectionIndex;
+  const range = controller.viewport.viewportRange;
 
   if (index && range) {
     return {
@@ -8563,11 +8393,11 @@ function getInspectableWindow(props: ChartCanvasProps) {
     };
   }
 
-  const window = props.categoryWindow;
-  const end = props.points.length - 1;
+  const window = controller.categoryWindow;
+  const end = controller.plottedPoints.length - 1;
 
   return {
-    points: props.points,
+    points: controller.plottedPoints,
     start: window ? Math.ceil((window.start * end) / 100) : 0,
     end: window ? Math.floor((window.end * end) / 100) : end,
   };
@@ -8577,24 +8407,30 @@ function describeInspectedPoint(
   point: NormalizedChartPoint,
   props: ChartCanvasProps,
 ) {
-  const x = formatXValue(point.x, props.xType, props.timeZone, point.bucketEnd);
+  const { chartProps, controller, display, timeZone } = props;
+  const x = formatXValue(point.x, controller.xType, timeZone, point.bucketEnd);
 
   const y =
-    props.type === "heatmap"
-      ? point.rawRow[props.display?.yKey ?? "y"]
+    chartProps.type === "heatmap"
+      ? point.rawRow[display.yKey ?? "y"]
       : undefined;
 
   const label = y === undefined ? x : `${x}, ${y ?? "missing"}`;
-  const axes = props.display?.axes;
+  const axes = display.axes;
 
-  const values = props.series
-    .filter((series) => !props.hiddenKeys?.has(series.key))
+  const values = chartProps.series
+    .filter((series) => !controller.legend.hiddenKeys.has(series.key))
     .map((series) => {
       const formatter =
         axes?.[getChartAxisIndex(axes, series.axis)]?.formatValue ??
-        props.formatValue;
+        chartProps.formatValue;
 
-      const value = formatTableSeriesCell(point, series, props.type, formatter);
+      const value = formatTableSeriesCell(
+        point,
+        series,
+        chartProps.type,
+        formatter,
+      );
 
       return `${series.label} ${value === "—" ? "missing" : value}`;
     });
@@ -8687,8 +8523,8 @@ function commitPointInspection(
     return false;
   }
 
-  if (!event.shiftKey || !isNumberCell(point.x) || !props.display?.brush) {
-    props.onPointClick(point.x);
+  if (!event.shiftKey || !isNumberCell(point.x) || !props.display.brush) {
+    props.controller.handlePointClick(point.x);
 
     return true;
   }
@@ -8705,7 +8541,7 @@ function commitPointInspection(
   brushStartRef.current = null;
 
   if (first !== point.x) {
-    props.interaction?.onBrush(normalizeRange({ start: first, end: point.x }));
+    props.onBrush(normalizeRange({ start: first, end: point.x }));
     setAnnouncement("Time range selected.");
   }
 
@@ -8761,8 +8597,8 @@ function useChartPointInspection(
     const currentIndex = resolveInspectedIndex(
       points,
       current.current,
-      props.interaction?.inspectionIndex,
-      props.viewportRange,
+      props.controller.inspectionIndex,
+      props.controller.viewport.viewportRange,
     );
 
     const nextIndex = resolveNextInspectionIndex(
@@ -9071,7 +8907,7 @@ function TableBodyRows({
                 aria-pressed={isSelected}
                 onClick={() => onSelectPoint(point.x)}
                 className={cn(
-                  "inline-flex min-h-7 w-full items-center rounded px-2 text-left font-medium outline-none transition-colors hover:text-primary focus-visible:ring-ring focus-visible:ring-[2px]",
+                  "inline-flex min-h-7 w-full items-center rounded px-2 text-left font-medium outline-none transition-colors hover:text-primary focus-visible:ring-ring focus-visible:ring-2",
                   isSelected ? "text-primary" : "text-foreground",
                 )}
               >
@@ -9388,39 +9224,6 @@ interface RemoteLoadState {
 interface CategoryWindow {
   start: number;
   end: number;
-}
-
-interface ChartPlotAreaProps {
-  display?: ChartDisplayOptions;
-  interaction?: ChartPlotInteraction;
-  type: ChartType;
-  title: string;
-  xType: "category" | "time";
-  points: readonly NormalizedChartPoint[];
-  series: readonly ChartSeries[];
-  timeZone: string;
-  formatValue?: (value: number) => string;
-  selection: ChartSelection | null;
-  viewportRange: ChartRange | null;
-  categoryWindow: CategoryWindow | null;
-  hiddenKeys: ReadonlySet<string>;
-  emphasizedId: string | null;
-  allHidden: boolean;
-  loading: boolean;
-  isBusy: boolean;
-  isZoomed: boolean;
-  error: string | null;
-  onPointClick: (x: string | number) => void;
-  onTimeZoomChange: (range: ChartRange) => void;
-  onCategoryZoomChange: (window: CategoryWindow) => void;
-  onWidthChange: (width: number) => void;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onPan: (direction: -1 | 1) => void;
-  onResetZoom: () => void;
-  onClearSelection: () => void;
-  onShowAllSeries: () => void;
-  onRetry: () => void;
 }
 
 function zoomCategoryWindow(
@@ -10276,58 +10079,44 @@ function ChartPlotAllHidden({
   );
 }
 
-function ChartPlotArea(props: ChartPlotAreaProps) {
-  if (props.loading || (props.points.length === 0 && props.isBusy)) {
-    return <ChartPlotSkeleton type={props.type} />;
+function ChartPlotArea(props: ChartCanvasProps) {
+  const { chartProps, controller } = props;
+
+  if (
+    controller.loading ||
+    (controller.plottedPoints.length === 0 && controller.isBusy)
+  ) {
+    return <ChartPlotSkeleton type={chartProps.type} />;
   }
 
-  if (props.points.length === 0) {
-    if (props.error) {
-      return <ChartPlotError error={props.error} onRetry={props.onRetry} />;
+  if (controller.plottedPoints.length === 0) {
+    if (controller.error) {
+      return (
+        <ChartPlotError error={controller.error} onRetry={controller.retry} />
+      );
     }
 
     return (
       <ChartPlotEmpty
-        isZoomed={props.isZoomed}
-        onResetZoom={props.onResetZoom}
+        isZoomed={controller.viewport.isZoomed}
+        onResetZoom={controller.viewport.handleResetZoom}
       />
     );
   }
 
-  if (props.allHidden) {
+  if (controller.legend.allHidden) {
     return (
-      <ChartPlotAllHidden type={props.type} onShowAll={props.onShowAllSeries} />
+      <ChartPlotAllHidden
+        type={chartProps.type}
+        onShowAll={controller.legend.handleShowAll}
+      />
     );
   }
 
   return (
     <>
-      <ChartCanvas
-        display={props.display}
-        interaction={props.interaction}
-        type={props.type}
-        title={props.title}
-        xType={props.xType}
-        points={props.points}
-        series={props.series}
-        timeZone={props.timeZone}
-        formatValue={props.formatValue}
-        selection={props.selection}
-        viewportRange={props.viewportRange}
-        categoryWindow={props.categoryWindow}
-        hiddenKeys={props.hiddenKeys}
-        emphasizedId={props.emphasizedId}
-        onPointClick={props.onPointClick}
-        onTimeZoomChange={props.onTimeZoomChange}
-        onCategoryZoomChange={props.onCategoryZoomChange}
-        onWidthChange={props.onWidthChange}
-        onKeyboardZoomIn={props.onZoomIn}
-        onKeyboardZoomOut={props.onZoomOut}
-        onKeyboardPan={props.onPan}
-        onKeyboardResetZoom={props.onResetZoom}
-        onKeyboardClearSelection={props.onClearSelection}
-      />
-      {props.isBusy ? (
+      <ChartCanvas {...props} />
+      {controller.isBusy ? (
         <output
           aria-live="polite"
           className="pointer-events-none absolute top-2 right-2 inline-flex items-center gap-2 rounded-full border border-border/80 bg-popover/90 px-3 py-1 text-xs font-medium text-popover-foreground shadow-xs"
@@ -10339,17 +10128,17 @@ function ChartPlotArea(props: ChartPlotAreaProps) {
           Updating…
         </output>
       ) : null}
-      {props.error ? (
+      {controller.error ? (
         <div
           role="alert"
           className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <span>{props.error}</span>
+          <span>{controller.error}</span>
           <Button
             type="button"
             variant="outline"
             size="xs"
-            onClick={props.onRetry}
+            onClick={controller.retry}
           >
             Retry
           </Button>
@@ -10436,18 +10225,6 @@ function useSelectionValiditySync({
     loading,
     commitSelection,
   ]);
-}
-
-function resolveChartInput(props: KiraChartProps) {
-  const isRemote = "source" in props && props.source !== undefined;
-  const remoteSource = isRemote ? props.source : undefined;
-  const localData = isRemote ? undefined : props.data;
-
-  const xType: "category" | "time" = isRemote
-    ? "time"
-    : (props.xType ?? "category");
-
-  return { remoteSource, localData, xType };
 }
 
 function useChartSelectionHandlers(
@@ -10596,8 +10373,21 @@ function useChartLegendState(
   };
 }
 
+function resolveChartInput(props: KiraChartProps) {
+  const isRemote = "source" in props && props.source !== undefined;
+  const remoteSource = isRemote ? props.source : undefined;
+  const localData = isRemote ? undefined : props.data;
+
+  const xType: "category" | "time" = isRemote
+    ? "time"
+    : (props.xType ?? "category");
+
+  return { remoteSource, localData, xType };
+}
+
 function useChartViewportData(props: KiraChartProps) {
   const { remoteSource, localData, xType } = resolveChartInput(props);
+
   const [retryToken, setRetryToken] = React.useState(0);
   const [containerWidth, setContainerWidth] = React.useState(480);
 
@@ -10802,75 +10592,6 @@ function useKiraChartController(props: KiraChartProps) {
 }
 
 function ChartHeader({
-  title,
-  description,
-  canZoom,
-  isZoomed,
-  showTable,
-  tableId,
-  onZoomIn,
-  onZoomOut,
-  onPanLeft,
-  onPanRight,
-  onResetZoom,
-  onToggleTable,
-}: {
-  title: string;
-  description?: string;
-  canZoom: boolean;
-  isZoomed: boolean;
-  showTable: boolean;
-  tableId: string;
-  onZoomIn: () => void;
-  onZoomOut: () => void;
-  onPanLeft: () => void;
-  onPanRight: () => void;
-  onResetZoom: () => void;
-  onToggleTable: () => void;
-}) {
-  return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
-      <div className="min-w-0 space-y-1">
-        <h3 className="text-base font-semibold tracking-tight text-foreground">
-          {title}
-        </h3>
-        {description ? (
-          <p className="text-sm text-muted-foreground">{description}</p>
-        ) : null}
-      </div>
-
-      <div
-        data-slot="chart-toolbar"
-        className="flex flex-wrap items-center gap-2"
-      >
-        {canZoom ? (
-          <ChartZoomControls
-            isZoomed={isZoomed}
-            onZoomIn={onZoomIn}
-            onZoomOut={onZoomOut}
-            onPanLeft={onPanLeft}
-            onPanRight={onPanRight}
-            onResetZoom={onResetZoom}
-          />
-        ) : null}
-        <Button
-          type="button"
-          variant={showTable ? "secondary" : "outline"}
-          size="xs"
-          aria-expanded={showTable}
-          className={touchControlClass}
-          aria-controls={tableId}
-          onClick={onToggleTable}
-        >
-          <IconTable aria-hidden="true" />
-          {showTable ? "Hide data" : "View data"}
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function ChartHeaderSection({
   props,
   controller,
   showTable,
@@ -10878,7 +10599,7 @@ function ChartHeaderSection({
   onToggleTable,
 }: {
   props: KiraChartProps;
-  controller: ReturnType<typeof useKiraChartController>;
+  controller: KiraChartController;
   showTable: boolean;
   tableId: string;
   onToggleTable: () => void;
@@ -10889,20 +10610,44 @@ function ChartHeaderSection({
 
   return (
     <>
-      <ChartHeader
-        title={props.title}
-        description={props.description}
-        canZoom={controller.canZoom}
-        isZoomed={controller.viewport.isZoomed}
-        showTable={showTable}
-        tableId={tableId}
-        onZoomIn={controller.viewport.handleZoomIn}
-        onZoomOut={controller.viewport.handleZoomOut}
-        onPanLeft={onPanLeft}
-        onPanRight={onPanRight}
-        onResetZoom={controller.viewport.handleResetZoom}
-        onToggleTable={onToggleTable}
-      />
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0 space-y-1">
+          <h3 className="text-base font-semibold tracking-tight text-foreground">
+            {props.title}
+          </h3>
+          {props.description ? (
+            <p className="text-sm text-muted-foreground">{props.description}</p>
+          ) : null}
+        </div>
+
+        <div
+          data-slot="chart-toolbar"
+          className="flex flex-wrap items-center gap-2"
+        >
+          {controller.canZoom ? (
+            <ChartZoomControls
+              isZoomed={controller.viewport.isZoomed}
+              onZoomIn={controller.viewport.handleZoomIn}
+              onZoomOut={controller.viewport.handleZoomOut}
+              onPanLeft={onPanLeft}
+              onPanRight={onPanRight}
+              onResetZoom={controller.viewport.handleResetZoom}
+            />
+          ) : null}
+          <Button
+            type="button"
+            variant={showTable ? "secondary" : "outline"}
+            size="xs"
+            aria-expanded={showTable}
+            className={touchControlClass}
+            aria-controls={tableId}
+            onClick={onToggleTable}
+          >
+            <IconTable aria-hidden="true" />
+            {showTable ? "Hide data" : "View data"}
+          </Button>
+        </div>
+      </div>
       <ChartLegend
         entries={controller.legend.entries}
         type={props.type}
@@ -11018,7 +10763,7 @@ function ChartPlotSection({
   timeZone,
 }: {
   props: KiraChartProps;
-  controller: ReturnType<typeof useKiraChartController>;
+  controller: KiraChartController;
   timeZone: string;
 }) {
   const [brushActive, setBrushActive] = React.useState(false);
@@ -11054,44 +10799,12 @@ function ChartPlotSection({
       />
       <div className="relative min-h-80">
         <ChartPlotArea
-          display={display}
-          interaction={{
-            brushActive,
-            wheelZoom: props.wheelZoom ?? false,
-            inspectionIndex: controller.inspectionIndex,
-            sync: viewport.sync,
-            syncId: viewport.syncId,
-            onBrush,
-            onZoomAt: viewport.handleZoomAt,
-          }}
-          type={props.type}
-          title={props.title}
-          xType={controller.xType}
-          points={controller.plottedPoints}
-          series={props.series}
+          chartProps={props}
+          controller={controller}
           timeZone={timeZone}
-          formatValue={props.formatValue}
-          selection={controller.activeSelection}
-          viewportRange={viewport.viewportRange}
-          categoryWindow={controller.categoryWindow}
-          hiddenKeys={controller.legend.hiddenKeys}
-          emphasizedId={controller.legend.emphasizedId}
-          allHidden={controller.legend.allHidden}
-          loading={controller.loading}
-          isBusy={controller.isBusy}
-          isZoomed={viewport.isZoomed}
-          error={controller.error}
-          onPointClick={controller.handlePointClick}
-          onTimeZoomChange={viewport.handleTimeZoomChange}
-          onCategoryZoomChange={viewport.setCategoryWindow}
-          onWidthChange={controller.handleWidthChange}
-          onZoomIn={viewport.handleZoomIn}
-          onZoomOut={viewport.handleZoomOut}
-          onPan={viewport.handlePan}
-          onResetZoom={viewport.handleResetZoom}
-          onClearSelection={controller.handleClearSelection}
-          onShowAllSeries={controller.legend.handleShowAll}
-          onRetry={controller.retry}
+          display={display}
+          brushActive={brushActive}
+          onBrush={onBrush}
         />
       </div>
     </div>
@@ -11114,7 +10827,7 @@ export function KiraChart(props: KiraChartProps) {
       aria-busy={controller.isBusy}
       className={cn(chartVariants(), props.className)}
     >
-      <ChartHeaderSection
+      <ChartHeader
         props={props}
         controller={controller}
         showTable={showTable}
@@ -11170,53 +10883,4 @@ export function KiraChart(props: KiraChartProps) {
   );
 }
 
-/** @internal Pure helpers exposed for unit testing without widening the public UI API. */
-const chartInternals = {
-  EXTRA_CHART_ECHARTS_MODULES,
-  MAX_REMOTE_RESOLUTION,
-  buildAnnotationMarkers,
-  buildExtraChartOption,
-  createSortedTimeIndex,
-  escapeExtraTooltipHtml,
-  findNearestTimeIndex,
-  findNearestTimePoint,
-  insertTimeGapSentinels,
-  isChartGapPoint,
-  isExtraChartType,
-  lowerBoundTimeIndex,
-  normalizeStackValues,
-  parseCandleFromPoint,
-  parseNumericCell,
-  projectTimeSeries,
-  resolveDragRange,
-  upperBoundTimeIndex,
-  zoomTimeWindowAt,
-  MIN_REMOTE_RESOLUTION,
-  buildKiraChartOption,
-  buildLegendEmphasisAction,
-  buildPieSliceEntries,
-  clampRangeToBounds,
-  computeRemoteResolution,
-  createStaleRequestGuard,
-  escapeHtml,
-  formatChartValue,
-  formatPieTooltipHtml,
-  formatTimeLabel,
-  formatTimeTooltip,
-  formatTooltipHtml,
-  isRangeZoomed,
-  isSelectionValidForLocalPoints,
-  isSelectionValidForRemoteRange,
-  normalizeMetricValue,
-  normalizeRange,
-  normalizeRows,
-  normalizeSelection,
-  normalizeTimeValue,
-  panRange,
-  resolveChartTheme,
-  toZRenderColor,
-  toggleHiddenKey,
-  zoomRange,
-} as const;
-
-export { ChartSparkline, chartInternals, chartVariants };
+export { ChartSparkline, chartVariants };

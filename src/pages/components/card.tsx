@@ -452,7 +452,7 @@ export default function CardPage() {
       <PageHeader
         title="Card"
         description="A flexible card component with multiple variants, composable sections, and keyboard-operable interactive cards."
-        version="v2.2.0"
+        version="v2.2.1"
       />
 
       <FeatureGrid
@@ -804,6 +804,18 @@ const cardPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const cardPageChangelogEntries = [
+  {
+    version: "2.2.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Reduced-motion gating for interactive Card and CardSkeleton",
+        description:
+          "Disabled hover translate transitions on interactive Card and pulse animation on CardSkeleton when prefers-reduced-motion is active.",
+      },
+    ],
+  },
   {
     version: "2.2.0",
     date: "18 November 2026",

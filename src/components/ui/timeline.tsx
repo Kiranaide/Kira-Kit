@@ -20,10 +20,7 @@ import {
 import { SkeletonRoot, SkeletonListItem } from "@/components/ui/skeleton";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { cn } from "cn";
-import {
-  isFunctionProp,
-  resolveComponentDefaults,
-} from "@/lib/component-utils";
+import { isFunctionProp } from "@/lib/component-utils";
 
 const timelineVariants = cva("relative min-w-0 [--timeline-dot-size:1rem]", {
   variants: {
@@ -223,6 +220,16 @@ interface TimelineProps<T = unknown>
   children?: React.ReactNode;
 }
 
+const groupFormatOptions: Record<
+  "day" | "week" | "month" | "year",
+  Intl.DateTimeFormatOptions
+> = {
+  year: { year: "numeric" },
+  month: { year: "numeric", month: "long" },
+  day: { year: "numeric", month: "short", day: "numeric" },
+  week: { year: "numeric", month: "short", day: "numeric" },
+};
+
 function validDate(value: Date | string) {
   const date = value instanceof Date ? value : new Date(value);
 
@@ -261,12 +268,8 @@ function groupLabel<T>(
         ((calendarDate.getUTCDay() - weekStartsOn + 7) % 7),
     );
 
-  const options: Intl.DateTimeFormatOptions = resolvegroupLabelChoice1({
-    groupBy,
-  });
-
   const label = new Intl.DateTimeFormat(locale, {
-    ...options,
+    ...groupFormatOptions[groupBy],
     timeZone: "UTC",
   }).format(calendarDate);
 
@@ -279,12 +282,14 @@ interface TimelineRow<T> {
 }
 
 function timelineRows<T>(
-  items: TimelineItemData<T>[],
+  items: TimelineItemData<T>[] | undefined,
   props: Pick<
     TimelineProps<T>,
     "groupBy" | "locale" | "timeZone" | "weekStartsOn"
   >,
 ): TimelineRow<T>[] {
+  if (!items) return [];
+
   if (!props.groupBy) return items.map((item) => ({ item }));
   const groups = new Map<string, TimelineItemData<T>[]>();
 
@@ -314,12 +319,12 @@ function timelineRows<T>(
 function TimelineVirtualList<T>({
   rows,
   renderRow,
-  estimateSize,
+  estimateSize = 120,
   horizontal,
 }: {
   rows: TimelineRow<T>[];
   renderRow: (row: TimelineRow<T>, index: number) => React.ReactNode;
-  estimateSize: number;
+  estimateSize?: number;
   horizontal: boolean;
 }) {
   "use no memo";
@@ -354,10 +359,8 @@ function TimelineVirtualList<T>({
     <div
       ref={viewportRef}
       data-slot="timeline-viewport"
-
       // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- The bounded scroll region is keyboard focusable so users can scroll and select its content without a pointer.
       tabIndex={0}
-
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
       role="region"
       aria-label="Scrollable timeline"
@@ -409,28 +412,225 @@ const timelineSizes = {
   xl: "[--timeline-dot-size:2rem]",
 };
 
-function TimelineRoot<T>(input: TimelineProps<T>) {
-  const {
-    items,
-    orientation,
-    layout,
-    variant,
-    connectorVariant,
-    size,
-    collapsible,
-    virtualized,
-    estimateSize,
-    animate,
-    groupBy,
-    locale,
-    timeZone,
-    weekStartsOn,
-    renderItem,
-    className,
-    children,
-    ...props
-  } = resolveComponentDefaults(input, TIMELINE_ROOT_DEFAULTS_1);
+const statusLabels: Record<TimelineStatus, string> = {
+  default: "Event",
+  success: "Completed",
+  warning: "Needs attention",
+  error: "Failed",
+  info: "Information",
+  active: "In progress",
+  pending: "Pending",
+};
 
+function TimelineAutoItem<T>({
+  item,
+  collapsed,
+  onCollapsedChange,
+  locale,
+  timeZone,
+}: {
+  item: TimelineItemData<T>;
+  collapsed: boolean;
+  onCollapsedChange: (next: boolean) => void;
+  locale?: string;
+  timeZone?: string;
+}) {
+  return (
+    <TimelineItem
+      status={item.status}
+      collapsible={item.collapsible}
+      collapsed={collapsed}
+      onCollapsedChange={onCollapsedChange}
+      disabled={item.disabled}
+      disabledReason={item.disabledReason}
+    >
+      <TimelineDot>{item.icon}</TimelineDot>
+      <TimelineConnector />
+      <TimelineContent summary={item.title}>
+        {item.datetime && (
+          <TimelineTime
+            datetime={item.datetime}
+            locale={locale}
+            timeZone={timeZone}
+          />
+        )}
+        {item.status && item.status !== "default" && (
+          <span
+            data-slot="timeline-status"
+            className="block text-xs font-medium"
+          >
+            {item.statusLabel ?? statusLabels[item.status]}
+          </span>
+        )}
+        {item.avatar && <TimelineAvatar {...item.avatar} />}
+        {item.description && (
+          <TimelineDescription>{item.description}</TimelineDescription>
+        )}
+        {item.details}
+        {item.actions && <TimelineActions>{item.actions}</TimelineActions>}
+      </TimelineContent>
+    </TimelineItem>
+  );
+}
+
+function TimelineDataRow<T>({
+  direction,
+  row,
+  count,
+  index,
+  renderItem,
+  collapsedItems,
+  setCollapsedItems,
+  locale,
+  timeZone,
+}: {
+  direction: "vertical" | "horizontal";
+  row: TimelineRow<T>;
+  count: number;
+  index: number;
+  renderItem: TimelineProps<T>["renderItem"];
+  collapsedItems: Record<string, boolean>;
+  setCollapsedItems: React.Dispatch<
+    React.SetStateAction<Record<string, boolean>>
+  >;
+  locale: TimelineProps<T>["locale"];
+  timeZone: TimelineProps<T>["timeZone"];
+}) {
+  const collapsed = Object.hasOwn(collapsedItems, row.item.id)
+    ? collapsedItems[row.item.id]
+    : (row.item.defaultCollapsed ?? false);
+
+  return (
+    <TimelinePositionContext.Provider value={{ index, count }}>
+      <div
+        data-slot="timeline-row"
+        role="presentation"
+        className={cn(direction === "horizontal" && "w-64 shrink-0")}
+      >
+        {row.heading !== undefined && (
+          <div
+            data-slot="timeline-group-heading"
+            className="pb-4 pt-2 text-sm font-semibold wrap-anywhere"
+          >
+            {row.heading}
+          </div>
+        )}
+        {renderItem ? (
+          renderItem(row.item, index)
+        ) : (
+          <TimelineAutoItem
+            item={row.item}
+            collapsed={collapsed}
+            onCollapsedChange={(next) =>
+              setCollapsedItems((current) => ({
+                ...current,
+                [row.item.id]: next,
+              }))
+            }
+            locale={locale}
+            timeZone={timeZone}
+          />
+        )}
+      </div>
+    </TimelinePositionContext.Provider>
+  );
+}
+
+function TimelineList<T>({
+  virtualized,
+  items,
+  rows,
+  direction,
+  renderItem,
+  locale,
+  timeZone,
+  estimateSize,
+  children,
+}: {
+  virtualized?: boolean;
+  items: TimelineItemData<T>[] | undefined;
+  rows: TimelineRow<T>[];
+  direction: "vertical" | "horizontal";
+  renderItem: TimelineProps<T>["renderItem"];
+  locale: TimelineProps<T>["locale"];
+  timeZone: TimelineProps<T>["timeZone"];
+  estimateSize?: number;
+  children: React.ReactNode;
+}) {
+  // Keep disclosure state by event identity when a virtual row leaves the viewport.
+  const [collapsedItems, setCollapsedItems] = React.useState<
+    Record<string, boolean>
+  >({});
+
+  const renderRow = (row: TimelineRow<T>, index: number) => (
+    <TimelineDataRow
+      key={row.item.id}
+      direction={direction}
+      row={row}
+      count={rows.length}
+      index={index}
+      renderItem={renderItem}
+      collapsedItems={collapsedItems}
+      setCollapsedItems={setCollapsedItems}
+      locale={locale}
+      timeZone={timeZone}
+    />
+  );
+
+  if (virtualized && items) {
+    return (
+      <TimelineVirtualList
+        rows={rows}
+        renderRow={renderRow}
+        estimateSize={estimateSize}
+        horizontal={direction === "horizontal"}
+      />
+    );
+  }
+
+  const composed = React.Children.toArray(children);
+
+  return (
+    <div
+      data-slot="timeline-list"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This list uses div roots for virtualization, positioning, or compound layout; ARIA preserves list semantics without changing item DOM contracts.
+      role="list"
+      className={cn(direction === "horizontal" && "flex w-max min-w-full")}
+    >
+      {items
+        ? rows.map(renderRow)
+        : composed.map((child, index) => (
+            <TimelinePositionContext.Provider
+              key={React.isValidElement(child) ? child.key : index}
+              value={{ index, count: composed.length }}
+            >
+              {child}
+            </TimelinePositionContext.Provider>
+          ))}
+    </div>
+  );
+}
+
+function TimelineRoot<T>({
+  items,
+  orientation,
+  layout,
+  variant,
+  connectorVariant = "solid",
+  size = "default",
+  collapsible = false,
+  virtualized,
+  estimateSize,
+  animate = true,
+  groupBy,
+  locale,
+  timeZone,
+  weekStartsOn,
+  renderItem,
+  className,
+  children,
+  ...props
+}: TimelineProps<T>) {
   const reduced = useReducedMotion();
   const direction = orientation ?? "vertical";
 
@@ -447,65 +647,46 @@ function TimelineRoot<T>(input: TimelineProps<T>) {
     animate: animate && !reduced,
   };
 
-  const rows = timelineRows(items ?? [], {
+  const rows = timelineRows(items, {
     groupBy,
     locale,
     timeZone,
     weekStartsOn,
   });
 
-  // Keep disclosure state by event identity when a virtual row leaves the viewport.
-  const [collapsedItems, setCollapsedItems] = React.useState<
-    Record<string, boolean>
-  >({});
-
-  const renderRow = (row: TimelineRow<T>, index: number) => (
-    <TimelinePositionContext.Provider
-      key={row.item.id}
-      value={{ index, count: rows.length }}
-    >
-      {renderTimelineRowPart1({
-        direction,
-        row,
-        renderItem,
-        index,
-        collapsedItems,
-        setCollapsedItems,
-        locale,
-        timeZone,
-      })}
-    </TimelinePositionContext.Provider>
+  return (
+    <TimelineContext.Provider value={context}>
+      <div
+        data-slot="timeline"
+        {...props}
+        data-orientation={direction}
+        data-layout={resolvedLayout}
+        className={cn(
+          timelineVariants({
+            orientation: direction,
+            layout: resolvedLayout,
+            variant,
+          }),
+          timelineSizes[size],
+          className,
+        )}
+      >
+        <TimelineList
+          virtualized={virtualized}
+          items={items}
+          rows={rows}
+          direction={direction}
+          renderItem={renderItem}
+          locale={locale}
+          timeZone={timeZone}
+          estimateSize={estimateSize}
+        >
+          {children}
+        </TimelineList>
+      </div>
+    </TimelineContext.Provider>
   );
-
-  const composed = React.Children.toArray(children);
-
-  return renderTimelineRootView({
-    context,
-    props,
-    direction,
-    resolvedLayout,
-    variant,
-    sizes: timelineSizes,
-    size,
-    className,
-    virtualized,
-    items,
-    rows,
-    renderRow,
-    estimateSize,
-    composed,
-  });
 }
-
-const statusLabels: Record<TimelineStatus, string> = {
-  default: "Event",
-  success: "Completed",
-  warning: "Needs attention",
-  error: "Failed",
-  info: "Information",
-  active: "In progress",
-  pending: "Pending",
-};
 
 interface TimelineItemProps extends React.ComponentProps<"div"> {
   status?: TimelineStatus;
@@ -542,24 +723,18 @@ function useTimelineItemContext() {
   return React.useContext(TimelineItemContext);
 }
 
-function TimelineItem(inputProps: TimelineItemProps) {
-  const {
-    status,
-    collapsible: itemCollapsible,
-    defaultCollapsed,
-    collapsed: controlledCollapsed,
-    onCollapsedChange,
-    disabled,
-    disabledReason,
-    className,
-    children,
-    ...props
-  } = resolveComponentDefaults(inputProps, {
-    status: "default",
-    defaultCollapsed: false,
-    disabled: false,
-  });
-
+function TimelineItem({
+  status = "default",
+  collapsible: itemCollapsible,
+  defaultCollapsed = false,
+  collapsed: controlledCollapsed,
+  onCollapsedChange,
+  disabled = false,
+  disabledReason,
+  className,
+  children,
+  ...props
+}: TimelineItemProps) {
   const root = useTimelineContext();
   const { index, count } = React.useContext(TimelinePositionContext);
   const [localCollapsed, setLocalCollapsed] = React.useState(defaultCollapsed);
@@ -591,7 +766,6 @@ function TimelineItem(inputProps: TimelineItemProps) {
         data-slot="timeline-item"
         data-status={status}
         data-collapsed={collapsed || undefined}
-
         // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This positioned or sortable div retains its public ref and layout while participating in an ARIA list.
         role="listitem"
         aria-setsize={count}
@@ -614,14 +788,20 @@ function TimelineItem(inputProps: TimelineItemProps) {
   );
 }
 
-function railClass(layout: TimelineLayout) {
-  if (layout === "right") return "col-start-2";
+const railClass: Record<TimelineLayout, string> = {
+  left: "col-start-1",
+  right: "col-start-2",
+  alternating: "col-start-1 md:col-start-2",
+  centered: "col-start-1 md:col-start-2",
+};
 
-  if (layout === "alternating" || layout === "centered")
-    return "col-start-1 md:col-start-2";
-
-  return "col-start-1";
-}
+const statusIcons: Partial<Record<TimelineStatus, React.ComponentType>> = {
+  success: IconCheck,
+  warning: IconAlertTriangle,
+  error: IconAlertTriangle,
+  info: IconInfoCircle,
+  pending: IconClock,
+};
 
 interface TimelineDotProps extends React.ComponentProps<"div"> {
   status?: TimelineStatus;
@@ -636,8 +816,7 @@ function TimelineDot({
   const { size, layout } = useTimelineContext();
   const item = useTimelineItemContext();
   const status = statusProp ?? item.status;
-
-  const icon = resolveTimelineDotChoice2({ status });
+  const StatusIcon = statusIcons[status];
 
   return (
     <div
@@ -647,14 +826,21 @@ function TimelineDot({
       className={cn(
         timelineDotVariants({ size, status }),
         "row-start-1",
-        railClass(layout),
+        railClass[layout],
         className,
       )}
     >
-      {children ?? icon}
+      {children ?? (StatusIcon ? <StatusIcon /> : null)}
     </div>
   );
 }
+
+const connectorAlignClass: Record<TimelineLayout, string> = {
+  left: "start-[calc(var(--timeline-dot-size)/2)]",
+  right: "end-[calc(var(--timeline-dot-size)/2)]",
+  alternating: "start-[calc(var(--timeline-dot-size)/2)] md:start-1/2",
+  centered: "start-[calc(var(--timeline-dot-size)/2)] md:start-1/2",
+};
 
 interface TimelineConnectorProps extends React.ComponentProps<"div"> {
   variant?: "solid" | "dashed" | "gradient";
@@ -678,8 +864,7 @@ function TimelineConnector({
           orientation: root.orientation,
           variant: variant ?? root.connectorVariant,
         }),
-        root.orientation === "vertical" &&
-          resolveTimelineConnectorChoice3({ root }),
+        root.orientation === "vertical" && connectorAlignClass[root.layout],
         isLast && "hidden",
         className,
       )}
@@ -689,6 +874,12 @@ function TimelineConnector({
 
 interface TimelineContentProps extends React.ComponentProps<"div"> {
   summary?: React.ReactNode;
+}
+
+function alternatingContentClass(layout: TimelineLayout, opposite: boolean) {
+  if (layout !== "alternating" && layout !== "centered") return undefined;
+
+  return opposite ? "md:col-start-1 md:text-end" : "md:col-start-3";
 }
 
 function TimelineContent({
@@ -705,18 +896,58 @@ function TimelineContent({
   const reasonId = React.useId();
   const opposite = root.layout === "alternating" && item.index % 2 === 0;
 
-  return renderTimelineContentPart3({
-    props,
-    root,
-    opposite,
-    className,
-    item,
-    reasonId,
-    heading,
-    body,
-    summary,
-    children,
-  });
+  return (
+    <div
+      data-slot="timeline-content"
+      {...props}
+      className={cn(
+        timelineContentVariants({
+          orientation: root.orientation,
+          layout: root.layout,
+        }),
+        alternatingContentClass(root.layout, opposite),
+        className,
+      )}
+    >
+      {item.collapsible ? (
+        <>
+          <CollapsibleTrigger
+            data-slot="timeline-trigger"
+            size="sm"
+            variant="ghost"
+            className="-my-1 w-full px-0 py-1 text-inherit"
+            disabled={item.disabled}
+            aria-describedby={item.disabledReason ? reasonId : undefined}
+          >
+            {heading}
+          </CollapsibleTrigger>
+          {item.disabledReason && (
+            <p
+              data-slot="timeline-disabled-reason"
+              id={reasonId}
+              className="text-xs text-muted-foreground"
+            >
+              {item.disabledReason}
+            </p>
+          )}
+          <CollapsibleContent
+            data-slot="timeline-panel"
+            size="none"
+            keepMounted
+            inert={item.collapsed || undefined}
+            className="space-y-2"
+          >
+            {body}
+          </CollapsibleContent>
+        </>
+      ) : (
+        <>
+          {summary !== undefined && <TimelineTitle>{summary}</TimelineTitle>}
+          {children}
+        </>
+      )}
+    </div>
+  );
 }
 
 interface TimelineTimeProps extends Omit<
@@ -732,49 +963,66 @@ interface TimelineTimeProps extends Omit<
   invalidLabel?: string;
 }
 
-function TimelineTime(inputProps: TimelineTimeProps) {
-  const {
-    datetime,
-    format,
-    relative,
-    locale,
-    timeZone,
-    now,
-    invalidLabel,
-    className,
-    ...props
-  } = resolveComponentDefaults(inputProps, {
-    format: { dateStyle: "medium", timeStyle: "short" },
-    relative: false,
-    invalidLabel: "Date unavailable",
-  });
+const DEFAULT_TIME_FORMAT: Intl.DateTimeFormatOptions = {
+  dateStyle: "medium",
+  timeStyle: "short",
+};
 
+const RELATIVE_UNITS: readonly [Intl.RelativeTimeFormatUnit, number, number][] =
+  [
+    ["second", 60, 1],
+    ["minute", 3600, 60],
+    ["hour", 86_400, 3600],
+    ["day", 604_800, 86_400],
+  ];
+
+function formatTimelineTime(
+  date: Date,
+  format: Intl.DateTimeFormatOptions,
+  relative: boolean,
+  locale: string | undefined,
+  timeZone: string | undefined,
+  current: Date | null,
+) {
+  const options: Intl.DateTimeFormatOptions = { ...format };
+
+  if (timeZone) options.timeZone = timeZone;
+  const formatted = new Intl.DateTimeFormat(locale, options).format(date);
+
+  if (!relative || !current) return formatted;
+
+  const seconds = (date.getTime() - current.getTime()) / 1000;
+  const absolute = Math.abs(seconds);
+  const match = RELATIVE_UNITS.find(([, limit]) => absolute < limit);
+
+  if (!match) return formatted;
+
+  const [unit, , divisor] = match;
+
+  return new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
+    Math.round(seconds / divisor),
+    unit,
+  );
+}
+
+function TimelineTime({
+  datetime,
+  format = DEFAULT_TIME_FORMAT,
+  relative = false,
+  locale,
+  timeZone,
+  now,
+  invalidLabel = "Date unavailable",
+  className,
+  ...props
+}: TimelineTimeProps) {
   const [mountedAt] = React.useState(() => new Date());
   const date = validDate(datetime);
   const current = now ? validDate(now) : mountedAt;
-  let text = invalidLabel;
 
-  if (date) {
-    const options: Intl.DateTimeFormatOptions = { ...format };
-
-    if (timeZone) options.timeZone = timeZone;
-    text = new Intl.DateTimeFormat(locale, options).format(date);
-
-    if (relative && current) {
-      const seconds = (date.getTime() - current.getTime()) / 1000;
-      const absolute = Math.abs(seconds);
-
-      const unit = resolveTimelineTimeChoice4({ absolute });
-
-      if (unit)
-        text = new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(
-          Math.round(
-            seconds / { second: 1, minute: 60, hour: 3600, day: 86_400 }[unit],
-          ),
-          unit,
-        );
-    }
-  }
+  const text = date
+    ? formatTimelineTime(date, format, relative, locale, timeZone, current)
+    : invalidLabel;
 
   return (
     <time
@@ -896,7 +1144,13 @@ function useTimelineRequest(onLoadMore: KiraTimelineProps["onLoadMore"]) {
     kind: "idle",
   });
 
+  const loadButton = React.useRef<HTMLButtonElement>(null);
   const request = React.useRef<AbortController | null>(null);
+
+  React.useEffect(() => {
+    if (state.kind === "cancelled") loadButton.current?.focus();
+  }, [state.kind]);
+
   React.useEffect(
     () => () => {
       request.current?.abort();
@@ -936,14 +1190,259 @@ function useTimelineRequest(onLoadMore: KiraTimelineProps["onLoadMore"]) {
     setState({ kind: "cancelled" });
   };
 
-  return { state, load, cancel };
+  return { state, load, cancel, loadButton };
 }
 
-function KiraTimeline<T>(input0: KiraTimelineProps<T>) {
-  const state0 = useTimelineSetup<T>(input0);
-  const state1 = useTimelineActions<T>(state0);
+function timelineStatusMessage(
+  pending: boolean,
+  message: string | undefined,
+  state: TimelineRequestState,
+) {
+  if (pending) return "Loading timeline events";
 
-  return renderTimeline<T>(state1);
+  if (message) return message;
+
+  if (state.kind === "success") return "Older events loaded";
+
+  if (state.kind === "cancelled")
+    return "Loading cancelled. Existing events are unchanged.";
+
+  return "";
+}
+
+function loadMoreLabel(pending: boolean, message: string | undefined) {
+  if (pending) return "Loading older events…";
+
+  if (message) return "Try again";
+
+  return "Load older events";
+}
+
+function TimelineHistory<T>({
+  items = [],
+  empty,
+  loading,
+  ...timelineProps
+}: Pick<
+  TimelineProps<T>,
+  | "items"
+  | "orientation"
+  | "layout"
+  | "variant"
+  | "connectorVariant"
+  | "size"
+  | "collapsible"
+  | "virtualized"
+  | "estimateSize"
+  | "animate"
+  | "groupBy"
+  | "locale"
+  | "timeZone"
+  | "weekStartsOn"
+  | "renderItem"
+> & {
+  empty: React.ReactNode;
+  loading: boolean;
+}) {
+  if (loading && items.length === 0)
+    return (
+      <SkeletonRoot loading announce={false} className="space-y-6">
+        <SkeletonListItem />
+        <SkeletonListItem />
+        <SkeletonListItem />
+      </SkeletonRoot>
+    );
+
+  if (items.length === 0)
+    return (
+      <div
+        data-slot="timeline-empty"
+        className="py-6 text-sm text-muted-foreground"
+      >
+        {empty}
+      </div>
+    );
+
+  return <TimelineRoot items={items} {...timelineProps} />;
+}
+
+function TimelineLoadActions({
+  onLoadMore,
+  hasMore,
+  loadButton,
+  pending,
+  loadMoreDisabledReason,
+  load,
+  message,
+  state,
+  cancel,
+}: {
+  onLoadMore: KiraTimelineProps["onLoadMore"];
+  hasMore: boolean;
+  loadButton: React.RefObject<HTMLButtonElement | null>;
+  pending: boolean;
+  loadMoreDisabledReason: string | undefined;
+  load: () => Promise<void>;
+  message: string | undefined;
+  state: TimelineRequestState;
+  cancel: () => void;
+}) {
+  const reasonId = React.useId();
+
+  if (!onLoadMore || (!hasMore && state.kind !== "pending" && !message))
+    return null;
+
+  return (
+    <div
+      data-slot="timeline-load-actions"
+      className="flex flex-wrap items-center gap-2"
+    >
+      <Button
+        ref={loadButton}
+        focusableWhenDisabled
+        size="sm"
+        variant="outline"
+        disabled={pending || !!loadMoreDisabledReason}
+        aria-describedby={loadMoreDisabledReason ? reasonId : undefined}
+        onClick={() => void load()}
+      >
+        {loadMoreLabel(pending, message)}
+      </Button>
+      {state.kind === "pending" && (
+        <Button size="sm" variant="ghost" onClick={cancel}>
+          Cancel loading
+        </Button>
+      )}
+      {loadMoreDisabledReason && (
+        <p
+          id={reasonId}
+          data-slot="timeline-load-disabled-reason"
+          className="text-xs text-muted-foreground"
+        >
+          {loadMoreDisabledReason}
+        </p>
+      )}
+    </div>
+  );
+}
+
+function TimelineRequestStatus({
+  status,
+  isError,
+}: {
+  status: string;
+  isError: boolean;
+}) {
+  return (
+    <p
+      data-slot="timeline-request-status"
+      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This existing live region preserves its block layout and div ref contract; output introduces form-associated semantics.
+      role="status"
+      aria-atomic="true"
+      className={cn(
+        "text-sm",
+        isError ? "text-destructive" : "text-muted-foreground",
+        !status && "sr-only",
+      )}
+    >
+      {status}
+    </p>
+  );
+}
+
+function timelineRequestMeta(
+  state: TimelineRequestState,
+  loading: boolean,
+  error: string | undefined,
+) {
+  const pending = loading || state.kind === "pending";
+  const message = state.kind === "error" ? state.message : error;
+  const status = timelineStatusMessage(pending, message, state);
+
+  return { pending, message, status };
+}
+
+function KiraTimeline<T>({
+  items,
+  loading = false,
+  label = "Activity history",
+  empty = "No events yet.",
+  error,
+  hasMore = false,
+  onLoadMore,
+  loadMoreDisabledReason,
+  className,
+  orientation,
+  layout,
+  variant,
+  connectorVariant,
+  size,
+  collapsible,
+  virtualized,
+  estimateSize,
+  animate,
+  groupBy,
+  locale,
+  timeZone,
+  weekStartsOn,
+  renderItem,
+  ...props
+}: KiraTimelineProps<T>) {
+  const { state, load, cancel, loadButton } = useTimelineRequest(onLoadMore);
+
+  const { pending, message, status } = timelineRequestMeta(
+    state,
+    loading,
+    error,
+  );
+
+  return (
+    <div
+      {...props}
+      data-slot="kira-timeline"
+      className={cn("min-w-0 space-y-4", className)}
+    >
+      <div
+        data-slot="timeline-history"
+        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
+        role="region"
+        aria-label={label}
+        aria-busy={pending}
+      >
+        <TimelineHistory
+          items={items}
+          empty={empty}
+          loading={loading}
+          orientation={orientation}
+          layout={layout}
+          variant={variant}
+          connectorVariant={connectorVariant}
+          size={size}
+          collapsible={collapsible}
+          virtualized={virtualized}
+          estimateSize={estimateSize}
+          animate={animate}
+          groupBy={groupBy}
+          locale={locale}
+          timeZone={timeZone}
+          weekStartsOn={weekStartsOn}
+          renderItem={renderItem}
+        />
+      </div>
+      <TimelineRequestStatus status={status} isError={!!message} />
+      <TimelineLoadActions
+        onLoadMore={onLoadMore}
+        hasMore={hasMore}
+        loadButton={loadButton}
+        pending={pending}
+        loadMoreDisabledReason={loadMoreDisabledReason}
+        load={load}
+        message={message}
+        state={state}
+        cancel={cancel}
+      />
+    </div>
+  );
 }
 
 const Timeline = Object.assign(TimelineRoot, {
@@ -995,827 +1494,3 @@ export type {
   TimelineStatus,
   KiraTimelineProps,
 };
-
-type resolvegroupLabelChoice1Args<T> = {
-  groupBy: NonNullable<TimelineProps<T>["groupBy"]>;
-};
-
-function resolvegroupLabelChoice1<T>({
-  groupBy,
-}: resolvegroupLabelChoice1Args<T>): Intl.DateTimeFormatOptions {
-  if (groupBy === "year") {
-    return { year: "numeric" };
-  }
-
-  if (groupBy === "month") {
-    return { year: "numeric", month: "long" };
-  }
-
-  return { year: "numeric", month: "short", day: "numeric" };
-}
-
-type resolveTimelineDotChoice2Args = {
-  status: TimelineStatus;
-};
-
-function resolveTimelineDotChoice2({ status }: resolveTimelineDotChoice2Args) {
-  if (status === "success") {
-    return <IconCheck />;
-  }
-
-  if (status === "warning" || status === "error") {
-    return <IconAlertTriangle />;
-  }
-
-  if (status === "info") {
-    return <IconInfoCircle />;
-  }
-
-  if (status === "pending") {
-    return <IconClock />;
-  }
-
-  return null;
-}
-
-type resolveTimelineConnectorChoice3Args = {
-  root: ReturnType<typeof useTimelineContext>;
-};
-
-function resolveTimelineConnectorChoice3({
-  root,
-}: resolveTimelineConnectorChoice3Args) {
-  if (root.layout === "right") {
-    return "end-[calc(var(--timeline-dot-size)/2)]";
-  }
-
-  if (root.layout === "alternating" || root.layout === "centered") {
-    return "start-[calc(var(--timeline-dot-size)/2)] md:start-1/2";
-  }
-
-  return "start-[calc(var(--timeline-dot-size)/2)]";
-}
-
-type resolveTimelineTimeChoice4Args = { absolute: number };
-
-function resolveTimelineTimeChoice4({
-  absolute,
-}: resolveTimelineTimeChoice4Args) {
-  if (absolute < 60) {
-    return "second";
-  }
-
-  if (absolute < 3600) {
-    return "minute";
-  }
-
-  if (absolute < 86_400) {
-    return "hour";
-  }
-
-  if (absolute < 604_800) {
-    return "day";
-  }
-
-  return null;
-}
-
-type resolveKiraTimelineChoice5Args = {
-  pending: boolean;
-  message: string | undefined;
-  state: ReturnType<typeof useTimelineRequest>["state"];
-};
-
-function resolveKiraTimelineChoice5({
-  pending,
-  message,
-  state,
-}: resolveKiraTimelineChoice5Args) {
-  if (pending) {
-    return "Loading timeline events";
-  }
-
-  if (message) {
-    return message;
-  }
-
-  if (state.kind === "success") {
-    return "Older events loaded";
-  }
-
-  if (state.kind === "cancelled") {
-    return "Loading cancelled. Existing events are unchanged.";
-  }
-
-  return "";
-}
-
-type renderTimelineRowPart1Args<T> = {
-  direction: "vertical" | "horizontal";
-  row: TimelineRow<T>;
-  renderItem: TimelineProps<T>["renderItem"];
-  index: number;
-  collapsedItems: Record<string, boolean>;
-  setCollapsedItems: React.Dispatch<
-    React.SetStateAction<Record<string, boolean>>
-  >;
-  locale: TimelineProps<T>["locale"];
-  timeZone: TimelineProps<T>["timeZone"];
-};
-
-// oxlint-disable-next-line eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderTimelineRowPart1<T>({
-  direction,
-  row,
-  renderItem,
-  index,
-  collapsedItems,
-  setCollapsedItems,
-  locale,
-  timeZone,
-}: renderTimelineRowPart1Args<T>) {
-  return (
-    <div
-      data-slot="timeline-row"
-      role="presentation"
-      className={cn(direction === "horizontal" && "w-64 shrink-0")}
-    >
-      {row.heading !== undefined && (
-        <div
-          data-slot="timeline-group-heading"
-          className="pb-4 pt-2 text-sm font-semibold wrap-anywhere"
-        >
-          {row.heading}
-        </div>
-      )}
-      {renderItem ? (
-        renderItem(row.item, index)
-      ) : (
-        <TimelineItem
-          status={row.item.status}
-          collapsible={row.item.collapsible}
-          collapsed={
-            Object.hasOwn(collapsedItems, row.item.id)
-              ? collapsedItems[row.item.id]
-              : (row.item.defaultCollapsed ?? false)
-          }
-          onCollapsedChange={(next) =>
-            setCollapsedItems((current) => ({
-              ...current,
-              [row.item.id]: next,
-            }))
-          }
-          disabled={row.item.disabled}
-          disabledReason={row.item.disabledReason}
-        >
-          <TimelineDot>{row.item.icon}</TimelineDot>
-          <TimelineConnector />
-          <TimelineContent summary={row.item.title}>
-            {row.item.datetime && (
-              <TimelineTime
-                datetime={row.item.datetime}
-                locale={locale}
-                timeZone={timeZone}
-              />
-            )}
-            {row.item.status && row.item.status !== "default" && (
-              <span
-                data-slot="timeline-status"
-                className="block text-xs font-medium"
-              >
-                {row.item.statusLabel ?? statusLabels[row.item.status]}
-              </span>
-            )}
-            {row.item.avatar && <TimelineAvatar {...row.item.avatar} />}
-            {row.item.description && (
-              <TimelineDescription>{row.item.description}</TimelineDescription>
-            )}
-            {row.item.details}
-            {row.item.actions && (
-              <TimelineActions>{row.item.actions}</TimelineActions>
-            )}
-          </TimelineContent>
-        </TimelineItem>
-      )}
-    </div>
-  );
-}
-
-type renderTimelineRootSectionPart2Args<T> = {
-  context: TimelineContextValue;
-  props: Omit<
-    TimelineProps<T>,
-    | "items"
-    | "orientation"
-    | "layout"
-    | "variant"
-    | "connectorVariant"
-    | "size"
-    | "collapsible"
-    | "virtualized"
-    | "estimateSize"
-    | "animate"
-    | "groupBy"
-    | "locale"
-    | "timeZone"
-    | "weekStartsOn"
-    | "renderItem"
-    | "className"
-    | "children"
-  >;
-  direction: "vertical" | "horizontal";
-  resolvedLayout: "left" | "right" | "alternating" | "centered";
-  variant: "default" | "compact" | "minimal" | null;
-  sizes: { sm: string; default: string; lg: string; xl: string };
-  size: "default" | "sm" | "lg" | "xl";
-  className: TimelineProps<T>["className"];
-  virtualized: boolean;
-  items: TimelineProps<T>["items"];
-  rows: TimelineRow<T>[];
-  renderRow: (row: TimelineRow<T>, index: number) => React.JSX.Element;
-  estimateSize: number;
-  composed: React.ReactNode[];
-};
-
-function renderTimelineRootSectionPart2<T>({
-  context,
-  props,
-  direction,
-  resolvedLayout,
-  variant,
-  sizes,
-  size,
-  className,
-  virtualized,
-  items,
-  rows,
-  renderRow,
-  estimateSize,
-  composed,
-}: renderTimelineRootSectionPart2Args<T>) {
-  return (
-    <TimelineContext.Provider value={context}>
-      <div
-        data-slot="timeline"
-        {...props}
-        data-orientation={direction}
-        data-layout={resolvedLayout}
-        className={cn(
-          timelineVariants({
-            orientation: direction,
-            layout: resolvedLayout,
-            variant,
-          }),
-          sizes[size],
-          className,
-        )}
-      >
-        {virtualized && items ? (
-          <TimelineVirtualList
-            rows={rows}
-            renderRow={renderRow}
-            estimateSize={estimateSize}
-            horizontal={direction === "horizontal"}
-          />
-        ) : (
-          <div
-            data-slot="timeline-list"
-
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This list uses div roots for virtualization, positioning, or compound layout; ARIA preserves list semantics without changing item DOM contracts.
-            role="list"
-            className={cn(
-              direction === "horizontal" && "flex w-max min-w-full",
-            )}
-          >
-            {items
-              ? rows.map(renderRow)
-              : composed.map((child, index) => (
-                  <TimelinePositionContext.Provider
-                    key={React.isValidElement(child) ? child.key : index}
-                    value={{ index, count: composed.length }}
-                  >
-                    {child}
-                  </TimelinePositionContext.Provider>
-                ))}
-          </div>
-        )}
-      </div>
-    </TimelineContext.Provider>
-  );
-}
-
-type renderTimelineContentPart3Args = {
-  props: Omit<TimelineContentProps, "summary" | "className" | "children">;
-  root: ReturnType<typeof useTimelineContext>;
-  opposite: boolean;
-  className: TimelineContentProps["className"];
-  item: ReturnType<typeof useTimelineItemContext>;
-  reasonId: string;
-  heading: React.ReactNode;
-  body: React.ReactNode;
-  summary: TimelineContentProps["summary"];
-  children: TimelineContentProps["children"];
-};
-
-function renderTimelineContentPart3({
-  props,
-  root,
-  opposite,
-  className,
-  item,
-  reasonId,
-  heading,
-  body,
-  summary,
-  children,
-}: renderTimelineContentPart3Args) {
-  return (
-    <div
-      data-slot="timeline-content"
-      {...props}
-      className={cn(
-        timelineContentVariants({
-          orientation: root.orientation,
-          layout: root.layout,
-        }),
-        (root.layout === "alternating" || root.layout === "centered") &&
-          (opposite ? "md:col-start-1 md:text-end" : "md:col-start-3"),
-        className,
-      )}
-    >
-      {item.collapsible ? (
-        <>
-          <CollapsibleTrigger
-            data-slot="timeline-trigger"
-            size="sm"
-            variant="ghost"
-            className="-my-1 w-full px-0 py-1 text-inherit"
-            disabled={item.disabled}
-            aria-describedby={item.disabledReason ? reasonId : undefined}
-          >
-            {heading}
-          </CollapsibleTrigger>
-          {item.disabledReason && (
-            <p
-              data-slot="timeline-disabled-reason"
-              id={reasonId}
-              className="text-xs text-muted-foreground"
-            >
-              {item.disabledReason}
-            </p>
-          )}
-          <CollapsibleContent
-            data-slot="timeline-panel"
-            size="none"
-            keepMounted
-            inert={item.collapsed || undefined}
-            className="space-y-2"
-          >
-            {body}
-          </CollapsibleContent>
-        </>
-      ) : (
-        <>
-          {summary !== undefined && <TimelineTitle>{summary}</TimelineTitle>}
-          {children}
-        </>
-      )}
-    </div>
-  );
-}
-
-type renderTimelineLoadActionsPart4Args<T> = {
-  loadButton: React.RefObject<HTMLButtonElement | null>;
-  pending: boolean;
-  loadMoreDisabledReason: KiraTimelineProps<T>["loadMoreDisabledReason"];
-  reasonId: string;
-  load: ReturnType<typeof useTimelineRequest>["load"];
-  message: string | undefined;
-  state: ReturnType<typeof useTimelineRequest>["state"];
-  cancel: ReturnType<typeof useTimelineRequest>["cancel"];
-};
-
-function renderTimelineLoadActionsPart4<T>({
-  loadButton,
-  pending,
-  loadMoreDisabledReason,
-  reasonId,
-  load,
-  message,
-  state,
-  cancel,
-}: renderTimelineLoadActionsPart4Args<T>) {
-  return (
-    <div
-      data-slot="timeline-load-actions"
-      className="flex flex-wrap items-center gap-2"
-    >
-      <Button
-        ref={loadButton}
-        focusableWhenDisabled
-        size="sm"
-        variant="outline"
-        disabled={pending || !!loadMoreDisabledReason}
-        aria-describedby={loadMoreDisabledReason ? reasonId : undefined}
-        onClick={() => void load()}
-      >
-        {resolverenderTimelineLoadActionsPart4Choice1({ pending, message })}
-      </Button>
-      {state.kind === "pending" && (
-        <Button size="sm" variant="ghost" onClick={cancel}>
-          Cancel loading
-        </Button>
-      )}
-      {loadMoreDisabledReason && (
-        <p
-          id={reasonId}
-          data-slot="timeline-load-disabled-reason"
-          className="text-xs text-muted-foreground"
-        >
-          {loadMoreDisabledReason}
-        </p>
-      )}
-    </div>
-  );
-}
-
-type renderKiraTimelinePart5Args<T> = {
-  props: Omit<
-    KiraTimelineProps<T>,
-    | "items"
-    | "loading"
-    | "label"
-    | "empty"
-    | "error"
-    | "hasMore"
-    | "onLoadMore"
-    | "loadMoreDisabledReason"
-    | "className"
-    | "orientation"
-    | "layout"
-    | "variant"
-    | "connectorVariant"
-    | "size"
-    | "collapsible"
-    | "virtualized"
-    | "estimateSize"
-    | "animate"
-    | "groupBy"
-    | "locale"
-    | "timeZone"
-    | "weekStartsOn"
-    | "renderItem"
-  >;
-  className: KiraTimelineProps<T>["className"];
-  label: string;
-  pending: boolean;
-  buildHistory: () => React.JSX.Element;
-  message: string | undefined;
-  status: ReturnType<typeof resolveKiraTimelineChoice5>;
-  buildActions: () => React.JSX.Element | null;
-};
-
-function RenderKiraTimelinePart5<T>({
-  props,
-  className,
-  label,
-  pending,
-  buildHistory,
-  message,
-  status,
-  buildActions,
-}: renderKiraTimelinePart5Args<T>) {
-  return (
-    <div
-      {...props}
-      data-slot="kira-timeline"
-      className={cn("min-w-0 space-y-4", className)}
-    >
-      <div
-        data-slot="timeline-history"
-
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
-        role="region"
-        aria-label={label}
-        aria-busy={pending}
-      >
-        {buildHistory()}
-      </div>
-      <p
-        data-slot="timeline-request-status"
-
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This existing live region preserves its block layout and div ref contract; output introduces form-associated semantics.
-        role="status"
-        aria-atomic="true"
-        className={cn(
-          "text-sm",
-          message ? "text-destructive" : "text-muted-foreground",
-          !status && "sr-only",
-        )}
-      >
-        {status}
-      </p>
-      {buildActions()}
-    </div>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const TIMELINE_ROOT_DEFAULTS_1 = {
-  orientation: "vertical",
-  layout: "left",
-  variant: "default",
-  connectorVariant: "solid",
-  size: "default",
-  collapsible: false,
-  virtualized: false,
-  estimateSize: 120,
-  animate: true,
-  weekStartsOn: 0,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_TIMELINE_DEFAULTS_2 = {
-  loading: false,
-  label: "Activity history",
-  empty: "No events yet.",
-  hasMore: false,
-} as const;
-
-type resolverenderTimelineLoadActionsPart4Choice1Args = {
-  pending: boolean;
-  message: string | undefined;
-};
-
-function resolverenderTimelineLoadActionsPart4Choice1({
-  pending,
-  message,
-}: resolverenderTimelineLoadActionsPart4Choice1Args) {
-  if (pending) {
-    return "Loading older events…";
-  }
-
-  if (message) {
-    return "Try again";
-  }
-
-  return "Load older events";
-}
-
-function useTimelineSetup<T>(input: KiraTimelineProps<T>) {
-  const {
-    items,
-    loading,
-    label,
-    empty,
-    error,
-    hasMore,
-    onLoadMore,
-    loadMoreDisabledReason,
-    className,
-    orientation,
-    layout,
-    variant,
-    connectorVariant,
-    size,
-    collapsible,
-    virtualized,
-    estimateSize,
-    animate,
-    groupBy,
-    locale,
-    timeZone,
-    weekStartsOn,
-    renderItem,
-    ...props
-  } = resolveComponentDefaults(input, KIRA_TIMELINE_DEFAULTS_2);
-
-  const { state, load, cancel } = useTimelineRequest(onLoadMore);
-
-  const pending = loading || state.kind === "pending";
-
-  const message = state.kind === "error" ? state.message : error;
-
-  const reasonId = React.useId();
-
-  const loadButton = React.useRef<HTMLButtonElement>(null);
-
-  React.useEffect(() => {
-    if (state.kind === "cancelled") loadButton.current?.focus();
-  }, [state.kind]);
-
-  const buildHistory = () =>
-    renderTimelineHistory({
-      items,
-      empty,
-      loading,
-      orientation,
-      layout,
-      variant,
-      connectorVariant,
-      size,
-      collapsible,
-      virtualized,
-      estimateSize,
-      animate,
-      groupBy,
-      locale,
-      timeZone,
-      weekStartsOn,
-      renderItem,
-    });
-
-  return {
-    label,
-    hasMore,
-    onLoadMore,
-    loadMoreDisabledReason,
-    className,
-    props,
-    state,
-    load,
-    cancel,
-    pending,
-    message,
-    reasonId,
-    loadButton,
-    buildHistory,
-  };
-}
-
-function renderTimelineHistory<T>({
-  items = [],
-  empty,
-  loading,
-  ...timelineProps
-}: Pick<
-  TimelineProps<T>,
-  | "items"
-  | "orientation"
-  | "layout"
-  | "variant"
-  | "connectorVariant"
-  | "size"
-  | "collapsible"
-  | "virtualized"
-  | "estimateSize"
-  | "animate"
-  | "groupBy"
-  | "locale"
-  | "timeZone"
-  | "weekStartsOn"
-  | "renderItem"
-> & {
-  empty: React.ReactNode;
-  loading: boolean;
-}) {
-  if (loading && items.length === 0)
-    return (
-      <SkeletonRoot loading announce={false} className="space-y-6">
-        <SkeletonListItem />
-        <SkeletonListItem />
-        <SkeletonListItem />
-      </SkeletonRoot>
-    );
-
-  if (items.length === 0)
-    return (
-      <div
-        data-slot="timeline-empty"
-        className="py-6 text-sm text-muted-foreground"
-      >
-        {empty}
-      </div>
-    );
-
-  return <TimelineRoot items={items} {...timelineProps} />;
-}
-
-function useTimelineActions<T>(setup: ReturnType<typeof useTimelineSetup<T>>) {
-  const {
-    hasMore,
-    onLoadMore,
-    loadMoreDisabledReason,
-    state,
-    load,
-    cancel,
-    pending,
-    message,
-    reasonId,
-    loadButton,
-  } = setup;
-
-  const buildActions = () =>
-    onLoadMore && (hasMore || state.kind === "pending" || message)
-      ? renderTimelineLoadActionsPart4({
-          loadButton,
-          pending,
-          loadMoreDisabledReason,
-          reasonId,
-          load,
-          message,
-          state,
-          cancel,
-        })
-      : null;
-
-  const status = resolveKiraTimelineChoice5({ pending, message, state });
-
-  return { ...setup, buildActions, status };
-}
-
-function renderTimeline<T>({
-  label,
-  className,
-  props,
-  pending,
-  message,
-  buildHistory,
-  buildActions,
-  status,
-}: ReturnType<typeof useTimelineActions<T>>) {
-  return (
-    <RenderKiraTimelinePart5
-      {...{
-        props,
-        className,
-        label,
-        pending,
-        buildHistory,
-        message,
-        status,
-        buildActions,
-      }}
-    />
-  );
-}
-
-type renderTimelineRootViewArgs<T> = {
-  context: TimelineContextValue;
-  props: Omit<
-    TimelineProps<T>,
-    | "items"
-    | "orientation"
-    | "layout"
-    | "variant"
-    | "connectorVariant"
-    | "size"
-    | "collapsible"
-    | "virtualized"
-    | "estimateSize"
-    | "animate"
-    | "groupBy"
-    | "locale"
-    | "timeZone"
-    | "weekStartsOn"
-    | "renderItem"
-    | "className"
-    | "children"
-  >;
-  direction: "vertical" | "horizontal";
-  resolvedLayout: "left" | "right" | "alternating" | "centered";
-  variant: Exclude<TimelineProps<T>["variant"], undefined>;
-  sizes: { sm: string; default: string; lg: string; xl: string };
-  size: NonNullable<TimelineProps<T>["size"]>;
-  className: TimelineProps<T>["className"];
-  virtualized: NonNullable<TimelineProps<T>["virtualized"]>;
-  items: TimelineProps<T>["items"];
-  rows: TimelineRow<T>[];
-  renderRow: (row: TimelineRow<T>, index: number) => React.JSX.Element;
-  estimateSize: NonNullable<TimelineProps<T>["estimateSize"]>;
-  composed: React.ReactNode[];
-};
-
-function renderTimelineRootView<T>({
-  context,
-  props,
-  direction,
-  resolvedLayout,
-  variant,
-  sizes,
-  size,
-  className,
-  virtualized,
-  items,
-  rows,
-  renderRow,
-  estimateSize,
-  composed,
-}: renderTimelineRootViewArgs<T>) {
-  return renderTimelineRootSectionPart2({
-    context,
-    props,
-    direction,
-    resolvedLayout,
-    variant,
-    sizes,
-    size,
-    className,
-    virtualized,
-    items,
-    rows,
-    renderRow,
-    estimateSize,
-    composed,
-  });
-}

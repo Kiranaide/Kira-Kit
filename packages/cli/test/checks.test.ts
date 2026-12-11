@@ -23,6 +23,7 @@ import { registryMetadata } from "../src/core/checks/registry-metadata";
 import { baseUiOnly } from "../src/core/checks/base-ui-only";
 import { cnSource } from "../src/core/checks/cn-source";
 import { libResolution } from "../src/core/checks/lib-resolution";
+import { motionLibrary } from "../src/core/checks/motion-library";
 import { checkRegistryGraph } from "../src/core/checks/registry-graph";
 import {
   isSuppressed,
@@ -1013,5 +1014,28 @@ describe("registry-graph (collisions & strict loading)", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("motion-library", () => {
+  it("flags framer-motion and motion/react imports as errors", () => {
+    const framer = motionLibrary(
+      file(`import { motion } from "framer-motion";`),
+      ctx(),
+    );
+
+    const motionReact = motionLibrary(
+      file(`import { AnimatePresence } from "motion/react";`),
+      ctx(),
+    );
+
+    const gsap = motionLibrary(file(`import gsap from "gsap";`), ctx());
+
+    expect(framer).toHaveLength(1);
+    expect(framer[0]?.checkId).toBe("motion-library");
+    expect(framer[0]?.severity).toBe("error");
+    expect(motionReact).toHaveLength(1);
+    expect(motionReact[0]?.severity).toBe("error");
+    expect(gsap).toHaveLength(0);
   });
 });

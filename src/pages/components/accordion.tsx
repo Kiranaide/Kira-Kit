@@ -1118,7 +1118,7 @@ export default function AccordionPage() {
       <PageHeader
         title="Accordion"
         description="Collapsible content panels for organizing information. Supports icons, semantic header variants, sizes, nested accordions, drag reorder, search, deep linking, and async loading."
-        version="v2.3.1"
+        version="v2.3.2"
       />
 
       <FeatureGrid
@@ -1861,6 +1861,19 @@ const accordionPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const accordionPageChangelogEntries = [
+  {
+    version: "2.3.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Storage/hash safety, defaultValue, disabled triggers, and search placeholder",
+        description:
+          "Validated persisted localStorage JSON as string[], escaped CSS selectors in scrollTriggerIntoView, caught malformed URL hashes in useHashDeepLink, honored defaultValue and deepLink sync on expand/collapse-all in KiraAccordion, forwarded disabled to AccordionPrimitive.Trigger, added type='button' and aria-hidden on control buttons/icons, and fixed the search placeholder ellipsis.",
+      },
+    ],
+  },
   {
     version: "2.3.1",
     date: "27 November 2026",

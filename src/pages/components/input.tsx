@@ -1306,7 +1306,7 @@ export default function InputPage() {
     <ComponentPage>
       <PageHeader
         title="Input"
-        version="v3.0.2"
+        version="v3.0.3"
         description="A comprehensive collection of input components for forms and data entry. Includes basic inputs, numeric inputs, formatted inputs, OTP, ratings, password fields, tag inputs, and composable patterns."
       />
 
@@ -2083,6 +2083,19 @@ const inputPageAPISections = [
 
 // Static demo metadata stays co-located and follows its source constants.
 const inputPageChangelogEntries = [
+  {
+    version: "3.0.3",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Unified NumericInput focus shell, state handling, and keyboard a11y",
+        description:
+          "Lifted NumericInput's border, rounded corners, and focus/invalid rings onto the outer NumberField.Group shell with tabular-nums and hairline stepper dividers; fixed uncontrolled mode in NumericInput and OTPInput, controlled null resets in Currency/Percentage/Decimal inputs, debounced clear and key composition in SearchInput, uncontrolled strength scoring and aria-describedby merging in PasswordInput, duplicate Backspace commits and readOnly guards in TagInput, default step leakage in Input, and keyboard navigation, roving tabIndex, ARIA radio semantics, RTL half-star selection, and prop leakage in Rating/RatingDisplay.",
+      },
+    ],
+  },
   {
     version: "3.0.2",
     date: "02 December 2026",

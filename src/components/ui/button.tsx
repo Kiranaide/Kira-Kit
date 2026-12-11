@@ -9,7 +9,7 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { isFunctionProp, isObjectProp } from "@/lib/component-utils";
 
 const buttonVariants = cva(
-  "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-[3px] aria-invalid:ring-[3px] [&_svg:not([class*='size-'])]:size-4 inline-flex items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none shrink-0 [&_svg]:shrink-0 outline-none group/button select-none cursor-pointer",
+  "focus-visible:border-ring focus-visible:ring-ring aria-invalid:ring-destructive/20 dark:aria-invalid:ring-destructive/40 aria-invalid:border-destructive dark:aria-invalid:border-destructive/50 rounded-lg border border-transparent bg-clip-padding text-sm font-medium focus-visible:ring-[3px] aria-invalid:ring-[3px] [&_svg:not([class*='size-'])]:size-4 inline-flex items-center justify-center whitespace-nowrap transition-[color,background-color,border-color,box-shadow,opacity,transform] duration-150 active:scale-[0.96] motion-reduce:transition-none motion-reduce:active:scale-100 disabled:pointer-events-none disabled:opacity-50 data-[disabled]:opacity-50 data-[disabled]:active:scale-100 [&_svg]:pointer-events-none shrink-0 [&_svg]:shrink-0 outline-none group/button select-none cursor-pointer",
   {
     variants: {
       variant: {
@@ -187,6 +187,10 @@ function useButtonHoldProgress({
 
   React.useEffect(() => clearTimer, [clearTimer]);
 
+  React.useEffect(() => {
+    if (disabled || !onHoldComplete) clearTimer();
+  }, [disabled, onHoldComplete, clearTimer]);
+
   const startHold = React.useCallback(() => {
     if (disabled || !onHoldComplete) return;
 
@@ -199,7 +203,13 @@ function useButtonHoldProgress({
     }, holdDuration);
   }, [disabled, onHoldComplete, holdDuration, clearTimer]);
 
-  return { buttonRef, holding, holdDuration, startHold, resetProgress };
+  return {
+    buttonRef,
+    holding: holding && !disabled && Boolean(onHoldComplete),
+    holdDuration,
+    startHold,
+    resetProgress,
+  };
 }
 
 function ButtonIconContent({
@@ -251,6 +261,8 @@ function useButtonInteractionHandlers({
   onPointerDown,
   onPointerUp,
   onPointerLeave,
+  onPointerCancel,
+  onBlur,
   onKeyDown,
   onKeyUp,
 }: {
@@ -263,12 +275,14 @@ function useButtonInteractionHandlers({
   onPointerDown?: ButtonProps["onPointerDown"];
   onPointerUp?: ButtonProps["onPointerUp"];
   onPointerLeave?: ButtonProps["onPointerLeave"];
+  onPointerCancel?: ButtonProps["onPointerCancel"];
+  onBlur?: ButtonProps["onBlur"];
   onKeyDown?: ButtonProps["onKeyDown"];
   onKeyUp?: ButtonProps["onKeyUp"];
 }) {
   return {
     onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-      if (!disabled) {
+      if (!disabled && e.button === 0) {
         spawnRipple(e, disabled, reducedMotion, buttonRef);
 
         if (isHoldButton) startHold();
@@ -283,6 +297,14 @@ function useButtonInteractionHandlers({
     onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => {
       if (isHoldButton) resetProgress();
       onPointerLeave?.(e);
+    },
+    onPointerCancel: (e: React.PointerEvent<HTMLButtonElement>) => {
+      if (isHoldButton) resetProgress();
+      onPointerCancel?.(e);
+    },
+    onBlur: (e: React.FocusEvent<HTMLButtonElement>) => {
+      if (isHoldButton) resetProgress();
+      onBlur?.(e);
     },
     onKeyDown: (e: React.KeyboardEvent<HTMLButtonElement>) => {
       if (isHoldButton && !e.repeat && (e.key === "Enter" || e.key === " ")) {
@@ -316,6 +338,8 @@ function Button({
   onPointerDown,
   onPointerUp,
   onPointerLeave,
+  onPointerCancel,
+  onBlur,
   onKeyDown,
   onKeyUp,
   ref,
@@ -342,13 +366,20 @@ function Button({
     onPointerDown,
     onPointerUp,
     onPointerLeave,
+    onPointerCancel,
+    onBlur,
     onKeyDown,
     onKeyUp,
   });
 
+  const handleRef = React.useCallback(
+    (node: HTMLElement | null) => assignButtonRef(node, buttonRef, ref),
+    [buttonRef, ref],
+  );
+
   return (
     <ButtonPrimitive
-      ref={(node) => assignButtonRef(node, buttonRef, ref)}
+      ref={handleRef}
       data-slot="button"
       className={cn(
         buttonVariants({ variant, size, fullWidth, className }),
@@ -399,7 +430,7 @@ function ExpandableIconButton({
       variant={variant}
       className={cn(
         "group/expandable h-8 min-w-8 w-auto px-2 gap-0 [&>span]:gap-0",
-        { "flex-row-reverse": expandDirection === "left" },
+        { "[&>span]:flex-row-reverse": expandDirection === "left" },
         className,
       )}
       aria-label={label}
@@ -469,23 +500,17 @@ function LoadingButtonContent({
   isLoading,
   loadingText,
   children,
-}: {
-  isLoading: boolean;
-  loadingText?: string;
-  children: React.ReactNode;
-}) {
+}: Pick<LoadingButtonProps, "isLoading" | "loadingText" | "children">) {
   if (!isLoading) return children;
 
-  if (loadingText || children) {
-    return (
-      <>
-        <span className="sr-only">{loadingText || "Loading"}</span>
-        {loadingText ?? children}
-      </>
-    );
-  }
+  if (loadingText) return loadingText;
 
-  return loadingText ?? children;
+  return (
+    <>
+      <span className="sr-only">Loading</span>
+      {children}
+    </>
+  );
 }
 
 function LoadingButton({
@@ -499,23 +524,20 @@ function LoadingButton({
   rightIcon,
   ...props
 }: LoadingButtonProps) {
-  const effectiveLeftIcon = isLoading ? (
-    <LoadingSpinner size={size} />
-  ) : (
-    leftIcon
-  );
+  const isDisabled = disabled || isLoading;
 
-  const effectiveRightIcon = isLoading ? undefined : rightIcon;
+  const icons = isLoading
+    ? { leftIcon: <LoadingSpinner size={size} />, rightIcon: undefined }
+    : { leftIcon, rightIcon };
 
   return (
     <Button
       className={cn({ "cursor-wait": isLoading }, className)}
-      disabled={disabled || isLoading}
+      disabled={isDisabled}
       aria-busy={isLoading}
-      aria-disabled={disabled || isLoading}
+      aria-disabled={isDisabled}
       size={size}
-      leftIcon={effectiveLeftIcon}
-      rightIcon={effectiveRightIcon}
+      {...icons}
       {...props}
     >
       <LoadingButtonContent isLoading={isLoading} loadingText={loadingText}>
@@ -550,16 +572,16 @@ function KiraButtonContent({
   loadingText?: string;
   children: React.ReactNode;
 }) {
-  if (isLoading && loadingText) {
-    return (
-      <>
-        <span className="sr-only">{loadingText}</span>
-        {loadingText}
-      </>
-    );
-  }
+  if (!isLoading) return children;
 
-  return children;
+  if (loadingText) return loadingText;
+
+  return (
+    <>
+      <span className="sr-only">Loading</span>
+      {children}
+    </>
+  );
 }
 
 // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
@@ -596,6 +618,7 @@ function KiraButton({
     },
     onError: onToggleError,
     errorTitle: toggleErrorMessage,
+    singleFlight: true,
   });
 
   const isLoading = Boolean(loading);
@@ -613,7 +636,8 @@ function KiraButton({
   if (isLoading) {
     effectiveLeftIcon = <LoadingSpinner size={size} />;
   } else if (toggle) {
-    effectiveLeftIcon = optimisticPressed ? pressedIcon : unpressedIcon;
+    effectiveLeftIcon =
+      (optimisticPressed ? pressedIcon : unpressedIcon) ?? leftIcon;
   }
 
   return (

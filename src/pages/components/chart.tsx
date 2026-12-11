@@ -364,7 +364,7 @@ export default function ChartPage() {
       <PageHeader
         title="Chart"
         description="Bounded time-series, categorical, and multi-axis charts (line, bar, area, pie, range, combo, scatter, candlestick, heatmap, and radar) with interactive legends, annotations, brush and wheel zoom, synced viewports, streaming follow-latest, and keyboard inspection."
-        version="v1.3.0"
+        version="v1.3.1"
       />
 
       <FeatureGrid
@@ -1706,6 +1706,19 @@ const chartPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const chartPageChangelogEntries = [
+  {
+    version: "1.3.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Renderer recovery, sparkline load error guard, and single-module cleanup",
+        description:
+          "Cleared rendererFailed when a subsequent ECharts module load succeeds, guarded ChartSparkline dynamic import rejections, and removed internal test-only chart exports and unit test files.",
+      },
+    ],
+  },
   {
     version: "1.3.0",
     date: "4 December 2026",

@@ -28,6 +28,50 @@ const COMMIT_HISTORY_URL = "https://github.com/Kiranaide/Kira-Kit/commits/main";
 
 const RELEASES: readonly Release[] = [
   {
+    version: "0.10.0",
+    date: "December 11, 2026",
+    changes: [
+      {
+        type: "added",
+        title:
+          "Clearable Select, locked ColorPicker formats, Avatar typing badges, and expanded Carousel lightbox",
+        description:
+          "KiraSelect adds a clearable prop across single and multi-select modes, ColorPicker supports locked color formats, Avatar adds typing indicator badges and refined group controls, and CarouselLightbox expands fullscreen, slideshow, and thumbnail navigation controls.",
+      },
+      {
+        type: "added",
+        title: "CLI motion-library check and demo contract enforcement",
+        description:
+          "kira-kit check flags framer-motion and motion imports in favor of tw-animate-css or GSAP, and CI enforces component demo page contracts.",
+      },
+      {
+        type: "changed",
+        title: "Repository-wide UI component and hook simplification sweep",
+        description:
+          "Collapsed redundant render wrappers and option layers across the UI component registry and hooks while preserving public APIs.",
+      },
+      {
+        type: "fixed",
+        title:
+          "CLI cross-platform paths, config BOMs, prompts, and dark-mode CSS sync",
+        description:
+          "Preserved Windows item paths, recognized nested dotted scan roots, handled UTF-8 BOMs and skipped redundant kira-kit.json writes, normalized CI=false/0 case-insensitively for interactive prompts, scoped @media (prefers-color-scheme: dark) token merging to blocks with :root so .dark themes stay intact, mapped the carousel exit-fullscreen Lucide icon, and bundled table-reveal CSS tokens on @kira-kit/table.",
+      },
+      {
+        type: "fixed",
+        title: "Hook lifecycle, concurrency, and SSR stability",
+        description:
+          "Fixed useOptimisticCommit async transition retention and overlapping rollback tracking, useMenuAction failure/success separation, useCamera gesture retention, autoStart listener cleanup, continuous voice closures, and isVoiceSupported hydration parity, plus useAnnounce, useVisibilityPause, and usePressBounce fixes.",
+      },
+      {
+        type: "fixed",
+        title: "Component accessibility, keyboard navigation, and edge cases",
+        description:
+          "Resolved nested interactive controls and async close-guard races in Tabs; hourCycle={12} display/input, time-bounds deadlocks, and roving listbox navigation in TimePicker; async option retention, creatable matching, and 24x24 chip-remove hit targets in Select; lightbox shortcuts, dialog naming, inert hidden chrome, and reduced-motion guards in Carousel; Cmd/Ctrl+K close toggle in Spotlight; controlled expand/collapse and ref/persistKey handling in Accordion; controlled confirm-mode sync in DatePicker; discard-guard focus restoration in Popover; and mobile 16px input floors and reduced-motion/tabular-nums polish across forms and overlays.",
+      },
+    ],
+  },
+  {
     version: "0.9.0",
     date: "December 4, 2026",
     changes: [
@@ -832,10 +876,10 @@ function ChangeRowList({ changes }: { changes: readonly Change[] }) {
             key={`${change.type}-${change.title}`}
             className="flex flex-col gap-1.5 py-3.5 sm:flex-row sm:items-start sm:gap-3"
           >
-            <div className="flex shrink-0 sm:w-[100px]">
+            <div className="flex shrink-0 sm:w-25">
               <span
                 className={cn(
-                  "inline-flex h-[23px] items-center rounded-[4px] px-2 text-xs font-semibold leading-[1.42]",
+                  "inline-flex h-5.75 items-center rounded-lg px-2 text-xs font-semibold leading-[1.42]",
                   badge.className,
                 )}
               >
@@ -947,7 +991,7 @@ function EarlierReleaseRow({
       className="scroll-mt-20"
     >
       <CollapsiblePrimitive.Trigger className="docs-focus-ring flex min-h-11 w-full items-center gap-2.5 py-2.5 text-left transition-colors duration-150 hover:bg-muted/30">
-        <span className="w-[87px] shrink-0 font-mono text-[13px] font-semibold leading-[1.42] docs-accent sm:w-[110px]">
+        <span className="w-21.75 shrink-0 font-mono text-[13px] font-semibold leading-[1.42] docs-accent sm:w-27.5">
           {release.version}
         </span>
         <span className="min-w-0 flex-1 text-[13px] leading-[1.53] text-muted-foreground">
@@ -961,7 +1005,7 @@ function EarlierReleaseRow({
         <IconChevronDown
           aria-hidden="true"
           className={cn(
-            "size-[15px] shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
+            "size-3.75 shrink-0 text-muted-foreground transition-transform duration-150 motion-reduce:transition-none",
             open && "rotate-180",
           )}
         />
@@ -1029,7 +1073,7 @@ function HowWeVersionSection() {
         className="docs-focus-ring inline-flex min-h-11 w-fit items-center gap-1.5 rounded-[6px] text-sm font-semibold leading-[1.42] docs-accent underline-offset-4 hover:underline"
       >
         <span>Browse full commit history on GitHub</span>
-        <IconArrowUpRight aria-hidden="true" className="size-[15px]" />
+        <IconArrowUpRight aria-hidden="true" className="size-3.75" />
       </a>
     </DocSection>
   );

@@ -565,7 +565,7 @@ export default function DatePickerPage() {
       <PageHeader
         title="Date Picker"
         description="A date picker built on the enhanced Calendar: native Popover API popup with CSS anchor positioning, typed entry, form integration, booking rules and responsive presets."
-        version="v2.1.3"
+        version="v2.1.4"
       />
 
       <FeatureGrid features={datePickerPageFeatureGridFeatures} />
@@ -1075,6 +1075,19 @@ const datePickerPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const datePickerPageChangelogEntries = [
+  {
+    version: "2.1.4",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Preserve typed time in datetime mode and skip unused hidden formatting",
+        description:
+          "Editable datetime inputs now retain and emit explicitly typed times on both same-day and cross-day edits, unnamed pickers skip hidden-input formatting, and media query subscriptions stay stable across renders.",
+      },
+    ],
+  },
   {
     version: "2.1.3",
     date: "26 November 2026",

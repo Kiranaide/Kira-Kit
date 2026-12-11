@@ -17,8 +17,6 @@ import {
 import { IconChevronDown, IconMenu2 } from "@tabler/icons-react";
 import { isFunctionProp } from "@/lib/component-utils";
 
-/*                                  Variants                                  */
-
 /**
  * Trigger and link row styling. Active page is marked with weight +
  * underline (never colour alone, §9).
@@ -72,8 +70,6 @@ export const navigationMenuContentVariants = cva(
     defaultVariants: { megaMenu: false },
   },
 );
-
-/*                                    Types                                   */
 
 type NavigationMenuProps<Value = string> = Omit<
   NavigationMenuPrimitive.Root.Props<Value>,
@@ -149,8 +145,6 @@ type NavigationMenuBackdropProps = Omit<
   "className"
 > & { className?: string };
 
-/*                                Components                                  */
-
 /**
  * Website disclosure navigation built on the Base UI primitive (50ms
  * hover/close defaults, popup with `Viewport` for content transitions).
@@ -158,7 +152,6 @@ type NavigationMenuBackdropProps = Omit<
  */
 function NavigationMenu<Value = string>({
   className,
-  children,
   ...props
 }: NavigationMenuProps<Value>) {
   return (
@@ -166,9 +159,7 @@ function NavigationMenu<Value = string>({
       data-slot="navigation-menu"
       className={cn("relative z-10 flex items-center gap-1", className)}
       {...props}
-    >
-      {children}
-    </NavigationMenuPrimitive.Root>
+    />
   );
 }
 
@@ -246,7 +237,6 @@ function NavigationMenuContent({
 function NavigationMenuLink({
   className,
   active,
-  children,
   ...props
 }: NavigationMenuLinkProps) {
   return (
@@ -260,9 +250,7 @@ function NavigationMenuLink({
         className,
       )}
       {...props}
-    >
-      {children}
-    </NavigationMenuPrimitive.Link>
+    />
   );
 }
 
@@ -281,22 +269,13 @@ function NavigationMenuPortal(props: NavigationMenuPortalProps) {
  */
 function NavigationMenuPositioner({
   className,
-  side: sideInput,
-  align: alignInput,
-  sideOffset: sideOffsetInput,
-  alignOffset: alignOffsetInput,
-  collisionPadding: collisionPaddingInput,
+  side = "bottom",
+  align = "start",
+  sideOffset = 4,
+  alignOffset = 0,
+  collisionPadding = 8,
   ...props
 }: NavigationMenuPositionerProps) {
-  const { side, align, sideOffset, alignOffset, collisionPadding } =
-    useNavigationMenuPositionerOptions({
-      side: sideInput,
-      align: alignInput,
-      sideOffset: sideOffsetInput,
-      alignOffset: alignOffsetInput,
-      collisionPadding: collisionPaddingInput,
-    });
-
   return (
     <NavigationMenuPrimitive.Positioner
       data-slot="navigation-menu-positioner"
@@ -616,8 +595,17 @@ export interface KiraNavigationMenuProps {
 function assertNavigationIds(items: readonly NavigationItemData[]): void {
   const ids = new Set<string>();
 
-  const walk = (list: readonly NavigationItemData[]) =>
-    navigationMenuWalk(list, ids, walk);
+  const walk = (list: readonly NavigationItemData[]) => {
+    for (const item of list) {
+      if (ids.has(item.id)) {
+        throw new Error(`Navigation item IDs must be unique: ${item.id}`);
+      }
+
+      ids.add(item.id);
+
+      if (item.type === "group") walk(item.items);
+    }
+  };
 
   walk(items);
 }
@@ -701,22 +689,17 @@ function NavigationAnchor({
 
   // SAFETY: ReturnValue<undefined> is ReactElement | null; enabled defaults
   // to true here so the result is always a rendered element.
-  const rendered = useRender({
+  return useRender({
     defaultTagName: "a",
     render,
     props: mergeProps(merged, {
       className: cn(navigationLinkCardVariants(), className),
     }),
   }) as React.ReactElement;
-
-  return rendered;
 }
 
 /** Title+description card body shared by desktop links and anchors. */
-function navCardChildren(
-  item: NavigationLinkData,
-  children?: React.ReactNode,
-): React.ReactNode {
+function navCardChildren(item: NavigationLinkData): React.ReactNode {
   return (
     <>
       {item.icon && (
@@ -731,9 +714,9 @@ function navCardChildren(
         <span className="block text-sm font-medium leading-5 wrap-anywhere">
           {item.label}
         </span>
-        {(children || item.description) && (
+        {item.description && (
           <span className="mt-1 block text-xs leading-5 text-muted-foreground">
-            {children ?? item.description}
+            {item.description}
           </span>
         )}
       </span>
@@ -787,10 +770,9 @@ interface MobileNavDrawerProps {
   renderLink?: (item: NavigationLinkData) => React.ReactElement;
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  emptyRoot: boolean;
 }
 
-/** Mobile link row: ≥44px hit target, closes on unmodified activation. */
+/** Mobile link row, rendered when its drawer content mounts. */
 function MobileNavLink({
   item,
   activeHref,
@@ -799,17 +781,15 @@ function MobileNavLink({
 }: {
   item: NavigationLinkData;
   activeHref?: string;
-  renderLink?: (item: NavigationLinkData) => React.ReactElement;
+  renderLink?: MobileNavDrawerProps["renderLink"];
   onNavigate: (event: React.MouseEvent<HTMLAnchorElement>) => void;
 }) {
-  const active = activeHref === item.href;
-
   return (
     <NavigationAnchor
       href={item.href}
       target={item.target}
       rel={item.rel}
-      active={active}
+      active={activeHref === item.href}
       render={renderLink?.(item)}
       onClick={onNavigate}
       className={cn(
@@ -835,12 +815,11 @@ function MobileNavDrawer({
   renderLink,
   open,
   onOpenChange,
-  emptyRoot,
 }: MobileNavDrawerProps) {
   // Close only on unmodified primary same-window activation not prevented
   // by the consumer router; modifier/new-tab clicks keep native behavior.
   const handleNavigate = (event: React.MouseEvent<HTMLAnchorElement>) =>
-    navigationMenuHandleNavigate(event, onOpenChange);
+    handleDrawerNavigate(event, onOpenChange);
 
   const renderItems = (list: readonly NavigationItemData[]) =>
     list.map((item) =>
@@ -863,15 +842,41 @@ function MobileNavDrawer({
     );
 
   return (
-    <KiraNavigationMobileTriggerView
-      open={open}
-      onOpenChange={onOpenChange}
-      mobileLabel={mobileLabel}
-      label={label}
-      emptyRoot={emptyRoot}
-      renderItems={renderItems}
-      items={items}
-    />
+    <Drawer open={open} onOpenChange={onOpenChange} side="right">
+      <DrawerTrigger
+        render={
+          <button
+            type="button"
+            data-slot="kira-navigation-mobile-trigger"
+            aria-label={mobileLabel}
+            className={cn(
+              "inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm font-medium",
+              "hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none",
+              "motion-reduce:transition-none",
+            )}
+          >
+            <IconMenu2 aria-hidden="true" className="h-5 w-5" />
+            {label}
+          </button>
+        }
+      />
+      <DrawerContent>
+        <DrawerHeader>
+          <DrawerTitle>{label}</DrawerTitle>
+        </DrawerHeader>
+        <DrawerBody>
+          <nav aria-label={label} data-slot="kira-navigation-mobile">
+            {items.length === 0 ? (
+              <p className="px-3 py-2 text-sm text-muted-foreground">
+                No navigation links available.
+              </p>
+            ) : (
+              <ul className="space-y-1">{renderItems(items)}</ul>
+            )}
+          </nav>
+        </DrawerBody>
+      </DrawerContent>
+    </Drawer>
   );
 }
 
@@ -911,15 +916,27 @@ export function KiraNavigationMenu(
     if (drawerOpen) setDrawerOpen(false);
   }
 
-  const emptyRoot = items.length === 0;
+  if (!isDesktop && mobileMode !== "inline") {
+    return (
+      <MobileNavDrawer
+        label={label}
+        mobileLabel={mobileLabel}
+        items={items}
+        activeHref={activeHref}
+        renderLink={renderLink}
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+      />
+    );
+  }
 
-  const buildDesktopTree = () => (
+  return (
     <NavigationMenu<string>
       {...rootProps}
       aria-label={label}
       className={cn("max-w-full", className, rootProps?.className)}
     >
-      {emptyRoot ? (
+      {items.length === 0 ? (
         <span className="px-2 text-sm text-muted-foreground">
           No navigation links available.
         </span>
@@ -939,41 +956,6 @@ export function KiraNavigationMenu(
       </NavigationMenuPortal>
     </NavigationMenu>
   );
-
-  return (
-    <>
-      {isDesktop || mobileMode === "inline" ? (
-        buildDesktopTree()
-      ) : (
-        <MobileNavDrawer
-          label={label}
-          mobileLabel={mobileLabel}
-          items={items}
-          activeHref={activeHref}
-          renderLink={renderLink}
-          open={drawerOpen}
-          onOpenChange={setDrawerOpen}
-          emptyRoot={emptyRoot}
-        />
-      )}
-    </>
-  );
-}
-
-function resolveNavigationMenuPositionerOptions({
-  side = "bottom",
-  align = "start",
-  sideOffset = 4,
-  alignOffset = 0,
-  collisionPadding = 8,
-}: {
-  side?: NavigationMenuPositionerProps["side"];
-  align?: NavigationMenuPositionerProps["align"];
-  sideOffset?: NavigationMenuPositionerProps["sideOffset"];
-  alignOffset?: NavigationMenuPositionerProps["alignOffset"];
-  collisionPadding?: NavigationMenuPositionerProps["collisionPadding"];
-}) {
-  return { side, align, sideOffset, alignOffset, collisionPadding };
 }
 
 function NavigationMobileGroupView({
@@ -984,7 +966,7 @@ function NavigationMobileGroupView({
   renderItems: (list: readonly NavigationItemData[]) => React.JSX.Element[];
 }) {
   return (
-    <li key={item.id}>
+    <li>
       <CollapsiblePrimitive.Root data-slot="navigation-mobile-group">
         <CollapsiblePrimitive.Trigger
           data-slot="navigation-mobile-group-trigger"
@@ -1016,62 +998,6 @@ function NavigationMobileGroupView({
         </CollapsiblePrimitive.Panel>
       </CollapsiblePrimitive.Root>
     </li>
-  );
-}
-
-function KiraNavigationMobileTriggerView({
-  open,
-  onOpenChange,
-  mobileLabel,
-  label,
-  emptyRoot,
-  renderItems,
-  items,
-}: {
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  mobileLabel: string;
-  label: string;
-  emptyRoot: boolean;
-  renderItems: (list: readonly NavigationItemData[]) => React.JSX.Element[];
-  items: readonly NavigationItemData[];
-}) {
-  return (
-    <Drawer open={open} onOpenChange={onOpenChange} side="right">
-      <DrawerTrigger
-        render={
-          <button
-            type="button"
-            data-slot="kira-navigation-mobile-trigger"
-            aria-label={mobileLabel}
-            className={cn(
-              "inline-flex min-h-11 items-center gap-2 rounded-md px-3 text-sm font-medium",
-              "hover:bg-muted focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-none",
-              "motion-reduce:transition-none",
-            )}
-          >
-            <IconMenu2 aria-hidden="true" className="h-5 w-5" />
-            {label}
-          </button>
-        }
-      />
-      <DrawerContent>
-        <DrawerHeader>
-          <DrawerTitle>{label}</DrawerTitle>
-        </DrawerHeader>
-        <DrawerBody>
-          <nav aria-label={label} data-slot="kira-navigation-mobile">
-            {emptyRoot ? (
-              <p className="px-3 py-2 text-sm text-muted-foreground">
-                No navigation links available.
-              </p>
-            ) : (
-              <ul className="space-y-1">{renderItems(items)}</ul>
-            )}
-          </nav>
-        </DrawerBody>
-      </DrawerContent>
-    </Drawer>
   );
 }
 
@@ -1142,60 +1068,21 @@ function NavigationMenuContentView({
   );
 }
 
-function useNavigationMenuPositionerOptions({
-  side: sideInput,
-  align: alignInput,
-  sideOffset: sideOffsetInput,
-  alignOffset: alignOffsetInput,
-  collisionPadding: collisionPaddingInput,
-}: Parameters<typeof resolveNavigationMenuPositionerOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveNavigationMenuPositionerOptions({
-        side: sideInput,
-        align: alignInput,
-        sideOffset: sideOffsetInput,
-        alignOffset: alignOffsetInput,
-        collisionPadding: collisionPaddingInput,
-      }),
-    [
-      sideInput,
-      alignInput,
-      sideOffsetInput,
-      alignOffsetInput,
-      collisionPaddingInput,
-    ],
-  );
-}
-
-function navigationMenuWalk(
-  list: readonly NavigationItemData[],
-  ids: Set<string>,
-  walk: (list: readonly NavigationItemData[]) => void,
-) {
-  for (const item of list) {
-    if (ids.has(item.id)) {
-      throw new Error(`Navigation item IDs must be unique: ${item.id}`);
-    }
-
-    ids.add(item.id);
-
-    if (item.type === "group") walk(item.items);
-  }
-}
-
-function navigationMenuHandleNavigate(
-  event: React.MouseEvent<HTMLAnchorElement, MouseEvent>,
+function handleDrawerNavigate(
+  event: React.MouseEvent<HTMLAnchorElement>,
   onOpenChange: (open: boolean) => void,
 ) {
-  if (event.defaultPrevented) return;
-
-  if (event.button !== 0) return;
-
-  if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-
-  if (event.currentTarget.target && event.currentTarget.target !== "_self")
+  if (
+    event.defaultPrevented ||
+    event.button !== 0 ||
+    event.metaKey ||
+    event.ctrlKey ||
+    event.shiftKey ||
+    event.altKey ||
+    (event.currentTarget.target && event.currentTarget.target !== "_self")
+  ) {
     return;
+  }
 
   onOpenChange(false);
 }

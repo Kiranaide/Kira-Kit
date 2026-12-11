@@ -45,8 +45,17 @@ import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import {
   isFunctionProp,
   isObjectProp,
+  isStringProp,
   resolveComponentDefaults,
 } from "@/lib/component-utils";
+
+type AccordionTriggerVariant = VariantProps<
+  typeof accordionTriggerVariants
+>["variant"];
+
+type AccordionTriggerSize = VariantProps<
+  typeof accordionTriggerVariants
+>["size"];
 
 interface AccordionItemData {
   value: string;
@@ -56,8 +65,8 @@ interface AccordionItemData {
   /** Shown as a tooltip on the disabled trigger (Â§9: never unexplained). */
   disabledReason?: string;
   icon?: React.ReactNode;
-  variant?: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size?: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant?: AccordionTriggerVariant;
+  size?: AccordionTriggerSize;
   showArrow?: boolean;
   chevronIcon?: React.ReactNode;
   chevronPosition?: "start" | "end";
@@ -78,8 +87,8 @@ interface KiraAccordionProps extends Omit<
   "children"
 > {
   items: AccordionItemData[];
-  variant?: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size?: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant?: AccordionTriggerVariant;
+  size?: AccordionTriggerSize;
   scrollIntoView?: boolean;
   draggable?: boolean;
   onReorder?: (items: AccordionItemData[]) => void;
@@ -94,9 +103,9 @@ interface KiraAccordionProps extends Omit<
   searchPlaceholder?: string;
   /** Persist open state (and reorder) to storage under this key. */
   persistKey?: string;
-  /** Register panels for browser find-in-page: âŒ˜F/Ctrl-F auto-expands matches. */
+  /** Register panels for browser find-in-page so Cmd+F and Ctrl+F auto-expand matches. */
   hiddenUntilFound?: boolean;
-  /** Sync open state with the URL hash: open an item to share `#value` links. */
+  /** Sync open state with the URL hash so opening an item shares `#value` links. */
   deepLink?: boolean;
 }
 
@@ -114,9 +123,17 @@ function flattenItems(items: AccordionItemData[]): AccordionItemData[] {
   return flat;
 }
 
-/** ReactNode title decoder: only plain string titles are searchable/highlightable. */
-function isStringTitle(title: React.ReactNode): title is string {
-  return Object.prototype.toString.call(title) === "[object String]";
+function scrollTriggerIntoView(value: string, reducedMotion: boolean) {
+  const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
+
+  const escaped =
+    globalThis.CSS?.escape?.(value) ?? value.replace(/["\\]/g, "\\$&");
+
+  document
+    .querySelector<HTMLElement>(
+      `[data-accordion-item-value="${escaped}"] [data-slot="accordion-trigger"]`,
+    )
+    ?.scrollIntoView({ behavior, block: "nearest" });
 }
 
 /** Resolve the trigger title, wrapping matched substrings while searching. */
@@ -126,7 +143,7 @@ function resolveTitleContent(
 ): React.ReactNode {
   if (highlightQuery === undefined) return item.title;
 
-  if (!isStringTitle(item.title)) return item.title;
+  if (!isStringProp(item.title)) return item.title;
 
   return <HighlightMatch text={item.title} query={highlightQuery} />;
 }
@@ -150,7 +167,7 @@ function makeItemOpenHandler(
 function itemSearchText(item: AccordionItemData): string {
   if (item.searchText) return item.searchText;
 
-  if (isStringTitle(item.title)) return item.title;
+  if (isStringProp(item.title)) return item.title;
 
   return "";
 }
@@ -285,19 +302,7 @@ function Accordion({
     onValueChange?.(value, ...args);
 
     if (scrollIntoView && value.length > 0) {
-      const lastOpened = value[value.length - 1];
-
-      const trigger = document.querySelector<HTMLElement>(
-        `[data-accordion-item-value="${lastOpened}"] [data-slot="accordion-trigger"]`,
-      );
-
-      let behavior: ScrollBehavior = "smooth";
-
-      if (reducedMotion) {
-        behavior = "auto";
-      }
-
-      trigger?.scrollIntoView({ behavior, block: "nearest" });
+      scrollTriggerIntoView(String(value[value.length - 1]), reducedMotion);
     }
   };
 
@@ -317,9 +322,9 @@ function Accordion({
 
 /**
  * Base UI 1.9's AccordionItem never calls the consumer's onOpenChange (it wires
- * its own internal handler), so open/close transitions are observed from the
- * item's data-open attribute instead â€” the same technique usePanelOpened uses
- * for panels. The initial state never fires; only transitions do.
+ * its own internal handler), so this component observes open and close
+ * transitions from the item's data-open attribute, matching usePanelOpened.
+ * The initial state never fires; only transitions do.
  */
 function AccordionItem({
   className,
@@ -401,8 +406,8 @@ type AccordionTriggerProps = Omit<
   "children"
 > & {
   children?: React.ReactNode;
-  variant?: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size?: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant?: AccordionTriggerVariant;
+  size?: AccordionTriggerSize;
   showArrow?: boolean;
   chevronIcon?: React.ReactNode;
   chevronPosition?: "start" | "end";
@@ -416,6 +421,25 @@ type AccordionTriggerProps = Omit<
   /** Tooltip shown on a disabled trigger (Â§9: never leave a disabled control unexplained). */
   disabledReason?: string;
 };
+
+type AccordionTriggerNativeProps = Omit<
+  AccordionTriggerProps,
+  | "className"
+  | "children"
+  | "variant"
+  | "size"
+  | "showArrow"
+  | "chevronIcon"
+  | "chevronPosition"
+  | "icon"
+  | "loading"
+  | "error"
+  | "onRetry"
+  | "dragHandle"
+  | "dragHandlePosition"
+  | "disabled"
+  | "disabledReason"
+>;
 
 function TriggerChevron({
   icon,
@@ -432,7 +456,9 @@ function TriggerChevron({
 }): React.ReactNode {
   if (!show || position !== side) return null;
 
-  const chevronElement = icon || <IconChevronDown className="h-4 w-4" />;
+  const chevronElement = icon || (
+    <IconChevronDown aria-hidden="true" className="h-4 w-4" />
+  );
 
   return (
     <span
@@ -527,7 +553,7 @@ function TriggerRetry({
       className="mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-destructive/20 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-label="Retry loading content"
     >
-      <IconRefresh className="h-4 w-4" />
+      <IconRefresh aria-hidden="true" className="h-4 w-4" />
     </button>
   );
 }
@@ -538,7 +564,7 @@ function TriggerIcon({ icon }: { icon?: React.ReactNode }): React.ReactNode {
   return <span className="shrink-0 flex items-center">{icon}</span>;
 }
 
-/** Success flash state: rising edge of `loading` (without error) shows a checkmark briefly. */
+/** Show a brief checkmark when `loading` transitions from true to false without error. */
 function useLoadingSuccessFlash(
   loading: boolean,
   error: Error | null,
@@ -577,9 +603,9 @@ function DisabledReasonWrapper({
   children: React.ReactNode;
 }) {
   // Focus proxy for a native-disabled trigger (Base UI's documented pattern
-  // for tooltips on disabled controls): the span is hit-tested where the
+  // for tooltips on disabled controls). The span is hit-tested where the
   // disabled button is not, and Tab reaches it so keyboard users can read the
-  // reason. `role="button"` is avoided — aria-disabled already announces it.
+  // reason. Omit `role="button"` because aria-disabled already announces it.
   const anchorProps = {
     // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- focus proxy required for disabled-control tooltip reachability (WCAG 2.2 Â§9)
     tabIndex: 0,
@@ -617,6 +643,97 @@ function dragHandlePadding(
   return "pr-10";
 }
 
+interface AccordionTriggerHeaderProps {
+  variant: AccordionTriggerVariant;
+  size: AccordionTriggerSize;
+  className: AccordionTriggerProps["className"];
+  handlePadding: string;
+  props: AccordionTriggerNativeProps;
+  dragHandle: React.ReactNode;
+  dragHandlePosition: "start" | "end";
+  chevronIcon: React.ReactNode;
+  chevronPosition: "start" | "end";
+  showArrow: boolean;
+  reducedMotion: boolean;
+  icon: React.ReactNode;
+  children: React.ReactNode;
+  loading: boolean;
+  showSuccess: boolean;
+  error: Error | null;
+  onRetry?: () => void;
+  disabled: boolean;
+}
+
+function AccordionTriggerHeader({
+  variant,
+  size,
+  className,
+  handlePadding,
+  props,
+  dragHandle,
+  dragHandlePosition,
+  chevronIcon,
+  chevronPosition,
+  showArrow,
+  reducedMotion,
+  icon,
+  children,
+  loading,
+  showSuccess,
+  error,
+  onRetry,
+  disabled,
+}: AccordionTriggerHeaderProps) {
+  return (
+    <AccordionPrimitive.Header
+      data-slot="accordion-header"
+      className="relative flex items-center"
+    >
+      <TriggerDragHandleSlot
+        handle={dragHandle}
+        position={dragHandlePosition}
+        side="start"
+      />
+      <AccordionPrimitive.Trigger
+        data-slot="accordion-trigger"
+        disabled={disabled || undefined}
+        className={cn(
+          accordionTriggerVariants({ variant, size, className }),
+          handlePadding,
+        )}
+        {...props}
+      >
+        <span className="flex items-center gap-2 flex-1 min-w-0">
+          <TriggerChevron
+            icon={chevronIcon}
+            position={chevronPosition}
+            side="start"
+            show={showArrow}
+            reducedMotion={reducedMotion}
+          />
+          <TriggerIcon icon={icon} />
+          <span className="flex-1 min-w-0 truncate">{children}</span>
+          <TriggerLoading loading={loading} reducedMotion={reducedMotion} />
+          <TriggerSuccess active={showSuccess} />
+          <TriggerChevron
+            icon={chevronIcon}
+            position={chevronPosition}
+            side="end"
+            show={showArrow}
+            reducedMotion={reducedMotion}
+          />
+        </span>
+      </AccordionPrimitive.Trigger>
+      <TriggerRetry error={error} loading={loading} onRetry={onRetry} />
+      <TriggerDragHandleSlot
+        handle={dragHandle}
+        position={dragHandlePosition}
+        side="end"
+      />
+    </AccordionPrimitive.Header>
+  );
+}
+
 function AccordionTrigger(input: AccordionTriggerProps) {
   const {
     className,
@@ -635,31 +752,35 @@ function AccordionTrigger(input: AccordionTriggerProps) {
     disabled,
     disabledReason,
     ...props
-  } = resolveComponentDefaults(input, ACCORDION_TRIGGER_DEFAULTS_1);
+  } = resolveComponentDefaults(input, ACCORDION_TRIGGER_DEFAULTS);
 
   const reducedMotion = useReducedMotion();
   const showSuccess = useLoadingSuccessFlash(loading, error);
   const handlePadding = dragHandlePadding(!!dragHandle, dragHandlePosition);
 
-  const trigger = renderAccordionHeaderPart1({
-    variant,
-    size,
-    className,
-    handlePadding,
-    props,
-    dragHandle,
-    dragHandlePosition,
-    chevronIcon,
-    chevronPosition,
-    showArrow,
-    reducedMotion,
-    icon,
-    children,
-    loading,
-    showSuccess,
-    error,
-    onRetry,
-  });
+  const trigger = (
+    <AccordionTriggerHeader
+      variant={variant}
+      size={size}
+      className={className}
+      handlePadding={handlePadding}
+      props={props}
+      dragHandle={dragHandle}
+      dragHandlePosition={dragHandlePosition}
+      chevronIcon={chevronIcon}
+      chevronPosition={chevronPosition}
+      showArrow={showArrow}
+      reducedMotion={reducedMotion}
+      icon={icon}
+      loading={loading}
+      showSuccess={showSuccess}
+      error={error}
+      onRetry={onRetry}
+      disabled={disabled}
+    >
+      {children}
+    </AccordionTriggerHeader>
+  );
 
   if (disabled && disabledReason) {
     return (
@@ -752,7 +873,11 @@ function AccordionContentBody({
 }: AccordionContentBodyProps) {
   const widths = ["75%", "85%", "60%", "90%", "70%"];
 
-  const skeletonRows = Array.from({ length: skeletonLines }, (_, row) => ({
+  const safeLines = Number.isFinite(skeletonLines)
+    ? Math.max(0, Math.floor(skeletonLines))
+    : 0;
+
+  const skeletonRows = Array.from({ length: safeLines }, (_, row) => ({
     id: row,
     width: widths[row % widths.length],
   }));
@@ -789,7 +914,7 @@ function AccordionContentBody({
             onClick={onRetry}
             className="mt-2 text-xs flex items-center gap-1 hover:underline"
           >
-            <IconRefresh className="h-3 w-3" />
+            <IconRefresh aria-hidden="true" className="h-3 w-3" />
             Retry
           </button>
         )}
@@ -808,8 +933,21 @@ function AccordionContentBody({
   );
 }
 
+function mergeElementRefs<T>(...refs: Array<React.Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (isFunctionProp(ref)) {
+        ref(node);
+      } else if (ref && "current" in ref) {
+        ref.current = node;
+      }
+    }
+  };
+}
+
 function AccordionContent(input: AccordionContentProps) {
   const {
+    ref,
     className,
     children,
     size,
@@ -822,7 +960,7 @@ function AccordionContent(input: AccordionContentProps) {
     error,
     onRetry,
     ...props
-  } = resolveComponentDefaults(input, ACCORDION_CONTENT_DEFAULTS_2);
+  } = resolveComponentDefaults(input, ACCORDION_CONTENT_DEFAULTS);
 
   const panelRef = React.useRef<HTMLDivElement>(null);
   const hasBeenOpened = usePanelOpened(panelRef);
@@ -830,7 +968,7 @@ function AccordionContent(input: AccordionContentProps) {
 
   return (
     <AccordionPrimitive.Panel
-      ref={panelRef}
+      ref={mergeElementRefs(panelRef, ref)}
       data-slot="accordion-panel"
       keepMounted
       className={cn(
@@ -858,20 +996,6 @@ function AccordionContent(input: AccordionContentProps) {
       </AccordionContentBody>
     </AccordionPrimitive.Panel>
   );
-}
-
-interface SortableAccordionItemProps {
-  item: AccordionItemData;
-  defaultVariant: VariantProps<typeof accordionTriggerVariants>["variant"];
-  defaultSize: VariantProps<typeof accordionTriggerVariants>["size"];
-  level: number;
-  dragHandlePosition: "start" | "end";
-  nested?: boolean;
-  onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
-  onItemClose?: (item: AccordionItemData) => void;
-  asyncLoading?: boolean;
-  highlightQuery?: string;
-  forceMounted?: boolean;
 }
 
 /** Wire one accordion item into dnd-kit sortable drag state. */
@@ -912,11 +1036,11 @@ function useSortableAccordionDrag(item: AccordionItemData) {
   return { setNodeRef, style, dragHandle };
 }
 
-/** Common trigger/content props shared by both item renderers. */
+/** Common trigger/content props shared by sortable and non-sortable item renderers. */
 function triggerVariantProps(
   item: AccordionItemData,
-  defaultVariant: VariantProps<typeof accordionTriggerVariants>["variant"],
-  defaultSize: VariantProps<typeof accordionTriggerVariants>["size"],
+  defaultVariant: AccordionTriggerVariant,
+  defaultSize: AccordionTriggerSize,
 ) {
   return {
     variant: item.variant ?? defaultVariant,
@@ -933,109 +1057,216 @@ function triggerVariantProps(
   } as const;
 }
 
-function SortableAccordionItem({
-  item,
+interface AccordionTreeItemProps {
+  item: AccordionItemData;
+  defaultVariant: AccordionTriggerVariant;
+  defaultSize: AccordionTriggerSize;
+  level: number;
+  dragHandlePosition?: "start" | "end";
+  draggable?: boolean;
+  dragHandle?: React.ReactNode;
+  nested?: boolean;
+  onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
+  onItemClose?: (item: AccordionItemData) => void;
+  asyncLoading?: boolean;
+  highlightQuery?: string;
+  forceMounted?: boolean;
+}
+
+interface NestedAccordionChildrenProps {
+  children?: AccordionItemData[];
+  defaultVariant: AccordionTriggerVariant;
+  defaultSize: AccordionTriggerSize;
+  level: number;
+  dragHandlePosition: "start" | "end";
+  draggable: boolean;
+  nested?: boolean;
+  onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
+  onItemClose?: (item: AccordionItemData) => void;
+  asyncLoading: boolean;
+  highlightQuery?: string;
+  forceMounted?: boolean;
+}
+
+function NestedAccordionChildren({
+  children,
   defaultVariant,
   defaultSize,
   level,
   dragHandlePosition,
+  draggable,
+  nested,
+  onItemOpen,
+  onItemClose,
+  asyncLoading,
+  highlightQuery,
+  forceMounted,
+}: NestedAccordionChildrenProps) {
+  if (!nested || !children || children.length === 0) return null;
+
+  const ItemComponent = draggable ? SortableAccordionItem : AccordionTreeItem;
+
+  return (
+    <div className={cn("mt-2 space-y-1", level > 0 && "ml-4")}>
+      {children.map((child) => (
+        <ItemComponent
+          key={child.value}
+          item={child}
+          defaultVariant={defaultVariant}
+          defaultSize={defaultSize}
+          level={level + 1}
+          dragHandlePosition={dragHandlePosition}
+          nested={nested}
+          onItemOpen={onItemOpen}
+          onItemClose={onItemClose}
+          asyncLoading={asyncLoading}
+          highlightQuery={highlightQuery}
+          forceMounted={forceMounted}
+        />
+      ))}
+    </div>
+  );
+}
+
+function AccordionTreeItem({
+  item,
+  defaultVariant,
+  defaultSize,
+  level,
+  dragHandlePosition = "start",
+  draggable = false,
+  dragHandle,
   nested,
   onItemOpen,
   onItemClose,
   asyncLoading = false,
   highlightQuery,
   forceMounted,
-}: SortableAccordionItemProps) {
-  const { setNodeRef, style, dragHandle } = useSortableAccordionDrag(item);
-
+}: AccordionTreeItemProps) {
   const handleOpen = makeItemOpenHandler(item, asyncLoading, onItemOpen);
 
   const handleClose = React.useCallback(() => {
     onItemClose?.(item);
   }, [onItemClose, item]);
 
-  const hasChildren = nested && item.children && item.children.length > 0;
   const titleContent = resolveTitleContent(item, highlightQuery);
-  const childLevel = level + 1;
 
-  const nestedChildren: React.ReactNode[] = [];
+  return (
+    <AccordionItem
+      value={item.value}
+      disabled={item.disabled}
+      onOpen={handleOpen}
+      onClose={handleClose}
+    >
+      <AccordionTrigger
+        {...triggerVariantProps(item, defaultVariant, defaultSize)}
+        dragHandle={dragHandle}
+        dragHandlePosition={dragHandlePosition}
+      >
+        {titleContent}
+      </AccordionTrigger>
+      <AccordionContent
+        size={item.size ?? defaultSize}
+        inset={item.inset ?? level > 0}
+        lazyMount={item.lazyMount}
+        forceMounted={forceMounted}
+        showSkeleton={item.showSkeleton}
+        skeletonLines={item.skeletonLines}
+        loading={item.loading}
+        error={item.error}
+        onRetry={item.onRetry}
+      >
+        {item.content}
+        <NestedAccordionChildren
+          defaultVariant={defaultVariant}
+          defaultSize={defaultSize}
+          level={level}
+          dragHandlePosition={dragHandlePosition}
+          draggable={draggable}
+          nested={nested}
+          onItemOpen={onItemOpen}
+          onItemClose={onItemClose}
+          asyncLoading={asyncLoading}
+          highlightQuery={highlightQuery}
+          forceMounted={forceMounted}
+        >
+          {item.children}
+        </NestedAccordionChildren>
+      </AccordionContent>
+    </AccordionItem>
+  );
+}
 
-  if (hasChildren) {
-    nestedChildren.push(
-      <div key="nested" className={cn("mt-2 space-y-1", level > 0 && "ml-4")}>
-        {item.children?.map((child) => (
-          <SortableAccordionItem
-            key={child.value}
-            item={child}
-            defaultVariant={defaultVariant}
-            defaultSize={defaultSize}
-            level={childLevel}
-            dragHandlePosition={dragHandlePosition}
-            nested={nested}
-            onItemOpen={onItemOpen}
-            onItemClose={onItemClose}
-            asyncLoading={asyncLoading}
-            highlightQuery={highlightQuery}
-            forceMounted={forceMounted}
-          />
-        ))}
-      </div>,
-    );
-  }
+function SortableAccordionItem({
+  item,
+  ...rest
+}: Omit<AccordionTreeItemProps, "dragHandle" | "draggable">) {
+  const { setNodeRef, style, dragHandle } = useSortableAccordionDrag(item);
 
   return (
     <div ref={setNodeRef} style={style}>
-      <AccordionItem
-        value={item.value}
-        disabled={item.disabled}
-        onOpen={handleOpen}
-        onClose={handleClose}
-      >
-        <AccordionTrigger
-          {...triggerVariantProps(item, defaultVariant, defaultSize)}
-          dragHandle={dragHandle}
-          dragHandlePosition={dragHandlePosition}
-        >
-          {titleContent}
-        </AccordionTrigger>
-        <AccordionContent
-          size={item.size ?? defaultSize}
-          inset={item.inset ?? level > 0}
-          lazyMount={item.lazyMount}
-          forceMounted={forceMounted}
-          showSkeleton={item.showSkeleton}
-          skeletonLines={item.skeletonLines}
-          loading={item.loading}
-          error={item.error}
-          onRetry={item.onRetry}
-        >
-          {item.content}
-          {nestedChildren}
-        </AccordionContent>
-      </AccordionItem>
+      <AccordionTreeItem
+        item={item}
+        draggable
+        dragHandle={dragHandle}
+        {...rest}
+      />
     </div>
   );
 }
 
-/** Restore + persist the open-value set under a localStorage key. */
-function usePersistedOpenValues(persistKey?: string) {
-  const [openValues, setOpenValues] = React.useState<string[]>(() => {
-    if (!persistKey || typeof window === "undefined") return [];
+function normalizeStringValues(
+  values?: AccordionPrimitive.Root.Props["defaultValue"],
+): string[] {
+  if (!Array.isArray(values)) return [];
 
-    try {
-      const stored = localStorage.getItem(`accordion-open-${persistKey}`);
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Accordion value arrays can hold arbitrary Base UI values; filter to string ids.
+  return values.filter(isStringProp);
+}
 
-      if (!stored) return [];
+function readPersistedOpenValues(
+  persistKey: string | undefined,
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"],
+): string[] {
+  const fallback = normalizeStringValues(defaultValue);
 
-      // SAFETY: the persist effect writes JSON.stringify(string[]) under this
-      // exact key; any foreign value is swallowed by the surrounding catch.
-      return JSON.parse(stored) as string[];
-    } catch {
-      return [];
-    }
-  });
+  if (!persistKey || typeof window === "undefined") return fallback;
+
+  try {
+    const stored = localStorage.getItem(`accordion-open-${persistKey}`);
+
+    if (!stored) return fallback;
+
+    const parsed: unknown = JSON.parse(stored);
+
+    if (!Array.isArray(parsed)) return fallback;
+
+    // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored JSON is untrusted I/O; keep only string item values.
+    return parsed.filter(isStringProp);
+  } catch {
+    return fallback;
+  }
+}
+
+/** Restore and persist the open-value set under a localStorage key. */
+function usePersistedOpenValues(
+  persistKey?: string,
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"],
+) {
+  const [openValues, setOpenValues] = React.useState<string[]>(() =>
+    readPersistedOpenValues(persistKey, defaultValue),
+  );
+
+  const hydratedKeyRef = React.useRef<string | undefined>(persistKey);
 
   React.useEffect(() => {
+    if (hydratedKeyRef.current !== persistKey) {
+      hydratedKeyRef.current = persistKey;
+      setOpenValues(readPersistedOpenValues(persistKey, defaultValue));
+
+      return;
+    }
+
     if (!persistKey || typeof window === "undefined") return;
 
     try {
@@ -1046,26 +1277,39 @@ function usePersistedOpenValues(persistKey?: string) {
     } catch {
       // ignore storage failures (private mode / quota)
     }
-  }, [persistKey, openValues]);
+  }, [persistKey, openValues, defaultValue]);
 
   return { openValues, setOpenValues };
 }
 
-/** Deep link: on mount, open + scroll to the item named in the URL hash. */
+/** Open and scroll to the item named in the URL hash on mount. */
 function useHashDeepLink(
   deepLink: boolean,
   initialItems: AccordionItemData[],
   reducedMotion: boolean,
-  setOpenValues: React.Dispatch<React.SetStateAction<string[]>>,
+  openValues: string[],
+  onOpenValuesChange: (next: string[]) => void,
 ) {
   const initialItemsRef = React.useRef(initialItems);
+
+  const openHashTarget = React.useEffectEvent((target: string) => {
+    if (!openValues.includes(target)) {
+      onOpenValuesChange([...openValues, target]);
+    }
+  });
 
   React.useEffect(() => {
     if (!deepLink || typeof window === "undefined") return;
 
     if (!window.location.hash || window.location.hash === "#") return;
 
-    const target = decodeURIComponent(window.location.hash.slice(1));
+    let target: string;
+
+    try {
+      target = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return;
+    }
 
     const exists = flattenItems(initialItemsRef.current).some(
       (item) => item.value === target,
@@ -1073,24 +1317,9 @@ function useHashDeepLink(
 
     if (!exists) return;
 
-    setOpenValues((prev) => {
-      if (prev.includes(target)) return prev;
-
-      return [...prev, target];
-    });
-
-    let behavior: ScrollBehavior = "smooth";
-
-    if (reducedMotion) {
-      behavior = "auto";
-    }
-
-    document
-      .querySelector<HTMLElement>(
-        `[data-accordion-item-value="${target}"] [data-slot="accordion-trigger"]`,
-      )
-      ?.scrollIntoView({ behavior, block: "nearest" });
-  }, [deepLink, reducedMotion, setOpenValues]);
+    openHashTarget(target);
+    scrollTriggerIntoView(target, reducedMotion);
+  }, [deepLink, reducedMotion]);
 }
 
 /** dnd-kit wiring for the draggable accordion mode. */
@@ -1165,7 +1394,10 @@ function AccordionSearchHeader({
   return (
     <>
       <div className="relative">
-        <IconSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <IconSearch
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+        />
         <input
           data-slot="accordion-search"
           type="text"
@@ -1173,7 +1405,7 @@ function AccordionSearchHeader({
           onChange={(e) => onQueryChange(e.target.value)}
           placeholder={searchPlaceholder}
           aria-label="Search accordion items"
-          className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
+          className="w-full rounded-lg border border-border bg-background py-2 pl-9 pr-3 text-base md:text-sm outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring"
         />
       </div>
       {visibleCount === 0 && (
@@ -1211,25 +1443,34 @@ function ExpandAllHeader({
   return (
     <div className="flex gap-2 justify-end">
       <button
+        type="button"
         onClick={onExpandAll}
         className={buttonClasses}
         aria-label="Expand all accordion items"
       >
         {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-        <IconChevronsDown className="h-3.5 w-3.5" />
+        <IconChevronsDown aria-hidden="true" className="h-3.5 w-3.5" />
         Expand all
       </button>
       <button
+        type="button"
         onClick={onCollapseAll}
         className={buttonClasses}
         aria-label="Collapse all accordion items"
       >
         {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-        <IconChevronsUp className="h-3.5 w-3.5" />
+        <IconChevronsUp aria-hidden="true" className="h-3.5 w-3.5" />
         Collapse all
       </button>
     </div>
   );
+}
+
+function applyItemsUpdater(
+  initialItems: AccordionItemData[],
+  updater: React.SetStateAction<AccordionItemData[]>,
+): AccordionItemData[] {
+  return isFunctionProp(updater) ? updater(initialItems) : updater;
 }
 
 /** Controlled vs local item list, with a unified setItems updater. */
@@ -1242,8 +1483,8 @@ function useAccordionItems(
   const [adoptedItems, setAdoptedItems] = React.useState(initialItems);
 
   // Uncontrolled mode still honors parent-driven item updates (loading flags,
-  // content, errors): when the items prop identity changes, adopt it â€”
-  // render-time adjust per playbook Â§4. Internal reorder keeps the local copy.
+  // content, errors). When the items prop identity changes, adopt it during
+  // render per playbook section 4. Internal reorder keeps the local copy.
   if (initialItems !== adoptedItems) {
     setAdoptedItems(initialItems);
     setLocalItems(initialItems);
@@ -1296,8 +1537,8 @@ interface AccordionItemsRootProps {
   draggable: boolean;
   visibleItems: AccordionItemData[];
   items: AccordionItemData[];
-  variant: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant: AccordionTriggerVariant;
+  size: AccordionTriggerSize;
   dragHandlePosition: "start" | "end";
   nested: boolean;
   onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
@@ -1308,368 +1549,14 @@ interface AccordionItemsRootProps {
   drag: AccordionDragWiring;
 }
 
-function AccordionItemsRoot({
-  draggable,
-  visibleItems,
-  items,
-  variant,
-  size,
-  dragHandlePosition,
-  nested,
-  onItemOpen,
-  onItemClose,
-  asyncLoading,
-  highlightQuery,
-  forceMounted,
-  drag,
-}: AccordionItemsRootProps) {
-  if (!draggable) {
-    return (
-      <>
-        {visibleItems.map((item) =>
-          renderAccordionItem({
-            item,
-            defaultVariant: variant,
-            defaultSize: size,
-            level: 0,
-            nested,
-            onItemOpen,
-            onItemClose,
-            asyncLoading,
-            highlightQuery,
-            forceMounted,
-          }),
-        )}
-      </>
-    );
-  }
-
-  return renderAccordionItems({
-    drag,
-    visibleItems,
-    variant,
-    size,
-    dragHandlePosition,
-    nested,
-    onItemOpen,
-    onItemClose,
-    asyncLoading,
-    highlightQuery,
-    forceMounted,
-    items,
-  });
-}
-
-/** Filter + highlight query derived from the search box state. */
-function useAccordionSearch(
-  searchable: boolean,
-  items: AccordionItemData[],
-  query: string,
-) {
-  const visibleItems = React.useMemo(() => {
-    if (!searchable) return items;
-
-    return filterItems(items, query);
-  }, [searchable, items, query]);
-
-  const highlightQuery = React.useMemo(() => {
-    if (!searchable) return undefined;
-
-    if (query.trim() === "") return undefined;
-
-    return query;
-  }, [searchable, query]);
-
-  return { visibleItems, highlightQuery };
-}
-
-/** Expand/collapse-all handlers over the flattened item list. */
-function useExpandCollapseAll(
-  items: AccordionItemData[],
-  setOpenValues: React.Dispatch<React.SetStateAction<string[]>>,
-) {
-  const handleExpandAll = React.useCallback(() => {
-    const allValues = flattenItems(items).map((item) => item.value);
-    setOpenValues(allValues);
-  }, [items, setOpenValues]);
-
-  const handleCollapseAll = React.useCallback(() => {
-    setOpenValues([]);
-  }, [setOpenValues]);
-
-  return { handleExpandAll, handleCollapseAll };
-}
-
-interface KiraAccordionChromeProps {
-  showExpandAll: boolean;
-  searchable: boolean;
-  query: string;
-  searchPlaceholder: string;
-  visibleCount: number;
-  buttonClasses: string;
-  onExpandAll: () => void;
-  onCollapseAll: () => void;
-  onQueryChange: (query: string) => void;
-}
-
-/** Expand/collapse + search controls rendered above the item list. */
-function KiraAccordionChrome({
-  showExpandAll,
-  searchable,
-  query,
-  searchPlaceholder,
-  visibleCount,
-  buttonClasses,
-  onExpandAll,
-  onCollapseAll,
-  onQueryChange,
-}: KiraAccordionChromeProps) {
-  let header: React.ReactNode = null;
-
-  if (showExpandAll) {
-    header = (
-      <ExpandAllHeader
-        onExpandAll={onExpandAll}
-        onCollapseAll={onCollapseAll}
-        buttonClasses={buttonClasses}
-      />
-    );
-  }
-
-  return (
-    <>
-      {header}
-      {searchable && (
-        <AccordionSearchHeader
-          query={query}
-          onQueryChange={onQueryChange}
-          searchPlaceholder={searchPlaceholder}
-          visibleCount={visibleCount}
-          expandedButtonClasses={buttonClasses}
-          onClearQuery={() => onQueryChange("")}
-        />
-      )}
-    </>
-  );
-}
-
-/** Open-set state + deep-link hash sync on every change. */
-function useOpenValues(
-  persistKey: string | undefined,
-  deepLink: boolean,
-  onValueChange?: AccordionPrimitive.Root.Props["onValueChange"],
-) {
-  const { openValues, setOpenValues } = usePersistedOpenValues(persistKey);
-
-  const handleValueChange: AccordionPrimitive.Root.Props["onValueChange"] = (
-    value,
-    ...args
-  ) => {
-    // SAFETY: KiraAccordion only renders items with string values, so the
-    // Base UI open set is always a string[] here.
-    setOpenValues(value as string[]);
-    onValueChange?.(value, ...args);
-
-    syncHashToOpenValue(deepLink, value);
-  };
-
-  return { openValues, setOpenValues, handleValueChange };
-}
-
-interface KiraAccordionCoreProps {
-  items: AccordionItemData[];
-  variant?: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size?: VariantProps<typeof accordionTriggerVariants>["size"];
-  scrollIntoView?: boolean;
-  draggable?: boolean;
-  onReorder?: (items: AccordionItemData[]) => void;
-  asyncLoading?: boolean;
-  onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
-  onItemClose?: (item: AccordionItemData) => void;
-  nested?: boolean;
-  showExpandAll?: boolean;
-  dragHandlePosition?: "start" | "end";
-  searchable?: boolean;
-  searchPlaceholder?: string;
-  persistKey?: string;
-  hiddenUntilFound?: boolean;
-  deepLink?: boolean;
-  onValueChange?: AccordionPrimitive.Root.Props["onValueChange"];
-  className?: React.ComponentProps<typeof AccordionPrimitive.Root>["className"];
-}
-
-/** Shared expand/collapse button styling; motion transitions gated by reduced motion. */
-function useExpandedButtonClasses(reducedMotion: boolean): string {
-  return cn(
-    "inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-muted hover:bg-muted/80",
-    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
-    !reducedMotion && "transition-colors",
-  );
-}
-
-/** Drag wiring bundle consumed by AccordionItemsRoot. */
-function useAccordionDragWiring(
-  setItems: (updater: React.SetStateAction<AccordionItemData[]>) => void,
-): AccordionDragWiring {
-  const { activeId, sensors, handleDragStart, handleDragEnd } =
-    useAccordionDrag(setItems);
-
-  return { activeId, sensors, handleDragStart, handleDragEnd };
-}
-
-// Core is internal; KiraAccordion applies the public defaults, but the shared
-// item renderers below require booleans, so normalize undefined once here.
-const CORE_DEFAULTS = {
-  variant: "default",
-  size: "default",
-  scrollIntoView: false,
-  draggable: false,
-  asyncLoading: false,
-  nested: false,
-  showExpandAll: false,
-  dragHandlePosition: "start",
-  searchable: false,
-  searchPlaceholder: "Searchâ€¦",
-  hiddenUntilFound: false,
-  deepLink: false,
-} as const;
-
-function KiraAccordionCore({
-  items: initialItems,
-  onReorder,
-  onItemOpen,
-  onItemClose,
-  persistKey,
-  onValueChange,
-  className,
-  ...props
-}: Omit<KiraAccordionCoreProps, "reducedMotion">) {
-  const {
-    variant,
-    size,
-    scrollIntoView,
-    draggable,
-    asyncLoading,
-    nested,
-    showExpandAll,
-    dragHandlePosition,
-    searchable,
-    searchPlaceholder,
-    hiddenUntilFound,
-    deepLink,
-    ...accordionProps
-  } = { ...CORE_DEFAULTS, ...props };
-
-  const reducedMotion = useReducedMotion();
-  const { items, setItems } = useAccordionItems(initialItems, onReorder);
-
-  const [query, setQuery] = React.useState("");
-
-  const { openValues, setOpenValues, handleValueChange } = useOpenValues(
-    persistKey,
-    deepLink,
-    onValueChange,
-  );
-
-  useHashDeepLink(deepLink, initialItems, reducedMotion, setOpenValues);
-
-  const { visibleItems, highlightQuery } = useAccordionSearch(
-    searchable,
-    items,
-    query,
-  );
-
-  // Find-in-page needs the content mounted; lazyMount would unmount exactly
-  // what the browser is looking for, so it is ignored while the feature is on.
-  const forceMounted = hiddenUntilFound;
-
-  const drag = useAccordionDragWiring(setItems);
-
-  const { handleExpandAll, handleCollapseAll } = useExpandCollapseAll(
-    items,
-    setOpenValues,
-  );
-
-  const expandedButtonClasses = useExpandedButtonClasses(reducedMotion);
-
-  return renderKiraAccordion({
-    showExpandAll,
-    searchable,
-    query,
-    searchPlaceholder,
-    visibleItems,
-    expandedButtonClasses,
-    handleExpandAll,
-    handleCollapseAll,
-    setQuery,
-    scrollIntoView,
-    className,
-    openValues,
-    handleValueChange,
-    hiddenUntilFound,
-    props: accordionProps,
-    draggable,
-    items,
-    variant,
-    size,
-    dragHandlePosition,
-    nested,
-    onItemOpen,
-    onItemClose,
-    asyncLoading,
-    highlightQuery,
-    forceMounted,
-    drag,
-  });
-}
-
-function KiraAccordion(input: KiraAccordionProps) {
-  const {
-    items,
-    draggable,
-    asyncLoading,
-    nested,
-    showExpandAll,
-    searchable,
-    deepLink,
-    ...props
-  } = resolveComponentDefaults(input, KIRA_ACCORDION_DEFAULTS_3);
-
-  return (
-    <KiraAccordionCore
-      items={items}
-      draggable={draggable}
-      asyncLoading={asyncLoading}
-      nested={nested}
-      showExpandAll={showExpandAll}
-      searchable={searchable}
-      deepLink={deepLink}
-      {...props}
-    />
-  );
-}
-
-interface RenderAccordionItemOptions {
-  item: AccordionItemData;
-  defaultVariant: VariantProps<typeof accordionTriggerVariants>["variant"];
-  defaultSize: VariantProps<typeof accordionTriggerVariants>["size"];
-  level: number;
-  nested: boolean;
-  onItemOpen?: (item: AccordionItemData) => void | Promise<void>;
-  onItemClose?: (item: AccordionItemData) => void;
-  asyncLoading: boolean;
-  highlightQuery?: string;
-  forceMounted: boolean;
-}
-
 function DragOverlayItem({
   item,
   variant,
   size,
 }: {
   item: AccordionItemData;
-  variant: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant: AccordionTriggerVariant;
+  size: AccordionTriggerSize;
 }) {
   return (
     <div
@@ -1694,21 +1581,6 @@ function DragOverlayItem({
   );
 }
 
-function applyItemsUpdater(
-  initialItems: AccordionItemData[],
-  updater: React.SetStateAction<AccordionItemData[]>,
-): AccordionItemData[] {
-  if (Array.isArray(updater)) {
-    return updater;
-  }
-
-  // SAFETY: SetStateAction<AccordionItemData[]> minus the array branch is
-  // exactly (prev: AccordionItemData[]) => AccordionItemData[].
-  return (updater as (prev: AccordionItemData[]) => AccordionItemData[])(
-    initialItems,
-  );
-}
-
 function DragOverlayContent({
   activeId,
   items,
@@ -1717,8 +1589,8 @@ function DragOverlayContent({
 }: {
   activeId: string | null;
   items: AccordionItemData[];
-  variant: VariantProps<typeof accordionTriggerVariants>["variant"];
-  size: VariantProps<typeof accordionTriggerVariants>["size"];
+  variant: AccordionTriggerVariant;
+  size: AccordionTriggerSize;
 }) {
   if (!activeId) return null;
 
@@ -1729,100 +1601,7 @@ function DragOverlayContent({
   return <DragOverlayItem item={item} variant={variant} size={size} />;
 }
 
-function renderAccordionItem({
-  item,
-  defaultVariant,
-  defaultSize,
-  level,
-  nested,
-  onItemOpen,
-  onItemClose,
-  asyncLoading,
-  highlightQuery,
-  forceMounted,
-}: RenderAccordionItemOptions): React.ReactElement {
-  const hasChildren = nested && item.children && item.children.length > 0;
-
-  const handleOpen = makeItemOpenHandler(item, asyncLoading, onItemOpen);
-
-  const handleClose = () => {
-    onItemClose?.(item);
-  };
-
-  const titleContent = resolveTitleContent(item, highlightQuery);
-
-  let nestedChildren: React.ReactNode = null;
-
-  if (hasChildren) {
-    nestedChildren = (
-      <div className={cn("mt-2 space-y-1", level > 0 && "ml-4")}>
-        {item.children?.map((child) =>
-          renderAccordionItem({
-            item: child,
-            defaultVariant,
-            defaultSize,
-            level: level + 1,
-            nested,
-            onItemOpen,
-            onItemClose,
-            asyncLoading,
-            highlightQuery,
-            forceMounted,
-          }),
-        )}
-      </div>
-    );
-  }
-
-  return (
-    <AccordionItem
-      key={item.value}
-      value={item.value}
-      disabled={item.disabled}
-      onOpen={handleOpen}
-      onClose={handleClose}
-    >
-      <AccordionTrigger
-        {...triggerVariantProps(item, defaultVariant, defaultSize)}
-      >
-        {titleContent}
-      </AccordionTrigger>
-      <AccordionContent
-        size={item.size ?? defaultSize}
-        inset={item.inset ?? level > 0}
-        lazyMount={item.lazyMount}
-        forceMounted={forceMounted}
-        showSkeleton={item.showSkeleton}
-        skeletonLines={item.skeletonLines}
-        loading={item.loading}
-        error={item.error}
-        onRetry={item.onRetry}
-      >
-        {item.content}
-        {nestedChildren}
-      </AccordionContent>
-    </AccordionItem>
-  );
-}
-
-export {
-  Accordion,
-  AccordionItem,
-  AccordionTrigger,
-  AccordionContent,
-  KiraAccordion,
-  accordionTriggerVariants,
-  accordionContentVariants,
-};
-
-export type {
-  AccordionItemData,
-  AccordionTriggerProps,
-  AccordionContentProps,
-  KiraAccordionProps,
-};
-
-function renderAccordionItems({
+function DraggableAccordionItems({
   drag,
   visibleItems,
   variant,
@@ -1835,449 +1614,7 @@ function renderAccordionItems({
   highlightQuery,
   forceMounted,
   items,
-}: {
-  drag: AccordionDragWiring;
-  visibleItems: AccordionItemData[];
-  variant:
-    | "default"
-    | "info"
-    | "success"
-    | "warning"
-    | "destructive"
-    | "ghost"
-    | "outline"
-    | null
-    | undefined;
-  size: "default" | "xs" | "sm" | "lg" | null | undefined;
-  dragHandlePosition: "start" | "end";
-  nested: boolean;
-  onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-  onItemClose: ((item: AccordionItemData) => void) | undefined;
-  asyncLoading: boolean;
-  highlightQuery: string | undefined;
-  forceMounted: boolean;
-  items: AccordionItemData[];
-}) {
-  return renderRenderAccordionItemsSectionPart2({
-    drag,
-    visibleItems,
-    variant,
-    size,
-    dragHandlePosition,
-    nested,
-    onItemOpen,
-    onItemClose,
-    asyncLoading,
-    highlightQuery,
-    forceMounted,
-    items,
-  });
-}
-
-function renderKiraAccordion(
-  args: Parameters<typeof renderKiraAccordionPart3>[0],
-) {
-  return renderKiraAccordionPart3(args);
-}
-
-type renderAccordionHeaderPart1Args = {
-  variant: AccordionTriggerProps["variant"];
-  size: AccordionTriggerProps["size"];
-  className: AccordionTriggerProps["className"];
-  handlePadding: ReturnType<typeof dragHandlePadding>;
-  props: Omit<
-    AccordionTriggerProps,
-    | "className"
-    | "children"
-    | "variant"
-    | "size"
-    | "showArrow"
-    | "chevronIcon"
-    | "chevronPosition"
-    | "icon"
-    | "loading"
-    | "error"
-    | "onRetry"
-    | "dragHandle"
-    | "dragHandlePosition"
-    | "disabled"
-    | "disabledReason"
-  >;
-  dragHandle: AccordionTriggerProps["dragHandle"];
-  dragHandlePosition: "start" | "end";
-  chevronIcon: AccordionTriggerProps["chevronIcon"];
-  chevronPosition: "start" | "end";
-  showArrow: boolean;
-  reducedMotion: ReturnType<typeof useReducedMotion>;
-  icon: AccordionTriggerProps["icon"];
-  children: AccordionTriggerProps["children"];
-  loading: boolean;
-  showSuccess: ReturnType<typeof useLoadingSuccessFlash>;
-  error: Error | null;
-  onRetry: AccordionTriggerProps["onRetry"];
-};
-
-function renderAccordionHeaderPart1({
-  variant,
-  size,
-  className,
-  handlePadding,
-  props,
-  dragHandle,
-  dragHandlePosition,
-  chevronIcon,
-  chevronPosition,
-  showArrow,
-  reducedMotion,
-  icon,
-  children,
-  loading,
-  showSuccess,
-  error,
-  onRetry,
-}: renderAccordionHeaderPart1Args) {
-  return (
-    <AccordionPrimitive.Header
-      data-slot="accordion-header"
-      className="relative flex items-center"
-    >
-      <TriggerDragHandleSlot
-        handle={dragHandle}
-        position={dragHandlePosition}
-        side="start"
-      />
-      <AccordionPrimitive.Trigger
-        data-slot="accordion-trigger"
-        className={cn(
-          accordionTriggerVariants({ variant, size, className }),
-          handlePadding,
-        )}
-        {...props}
-      >
-        <span className="flex items-center gap-2 flex-1 min-w-0">
-          <TriggerChevron
-            icon={chevronIcon}
-            position={chevronPosition}
-            side="start"
-            show={showArrow}
-            reducedMotion={reducedMotion}
-          />
-          <TriggerIcon icon={icon} />
-          <span className="flex-1 min-w-0 truncate">{children}</span>
-          <TriggerLoading loading={loading} reducedMotion={reducedMotion} />
-          <TriggerSuccess active={showSuccess} />
-          <TriggerChevron
-            icon={chevronIcon}
-            position={chevronPosition}
-            side="end"
-            show={showArrow}
-            reducedMotion={reducedMotion}
-          />
-        </span>
-      </AccordionPrimitive.Trigger>
-      <TriggerRetry error={error} loading={loading} onRetry={onRetry} />
-      <TriggerDragHandleSlot
-        handle={dragHandle}
-        position={dragHandlePosition}
-        side="end"
-      />
-    </AccordionPrimitive.Header>
-  );
-}
-
-type renderRenderAccordionItemsSectionPart2Args = {
-  drag: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["drag"];
-  visibleItems: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["visibleItems"];
-  variant: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["variant"];
-  size: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["size"];
-  dragHandlePosition: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["dragHandlePosition"];
-  nested: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["nested"];
-  onItemOpen: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["onItemOpen"];
-  onItemClose: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["onItemClose"];
-  asyncLoading: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["asyncLoading"];
-  highlightQuery: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["highlightQuery"];
-  forceMounted: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["forceMounted"];
-  items: {
-    drag: AccordionDragWiring;
-    visibleItems: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null
-      | undefined;
-    size: "default" | "xs" | "sm" | "lg" | null | undefined;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    items: AccordionItemData[];
-  }["items"];
-};
-
-function renderRenderAccordionItemsSectionPart2({
-  drag,
-  visibleItems,
-  variant,
-  size,
-  dragHandlePosition,
-  nested,
-  onItemOpen,
-  onItemClose,
-  asyncLoading,
-  highlightQuery,
-  forceMounted,
-  items,
-}: renderRenderAccordionItemsSectionPart2Args) {
+}: Omit<AccordionItemsRootProps, "draggable">) {
   return (
     <DndContext
       sensors={drag.sensors}
@@ -2326,1754 +1663,9 @@ function renderRenderAccordionItemsSectionPart2({
   );
 }
 
-type renderKiraAccordionPart3Args = {
-  showExpandAll: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["showExpandAll"];
-  searchable: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["searchable"];
-  query: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["query"];
-  searchPlaceholder: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["searchPlaceholder"];
-  visibleItems: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["visibleItems"];
-  expandedButtonClasses: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["expandedButtonClasses"];
-  handleExpandAll: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["handleExpandAll"];
-  handleCollapseAll: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["handleCollapseAll"];
-  setQuery: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["setQuery"];
-  scrollIntoView: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["scrollIntoView"];
-  className: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["className"];
-  openValues: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["openValues"];
-  handleValueChange: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["handleValueChange"];
-  hiddenUntilFound: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["hiddenUntilFound"];
-  props: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["props"];
-  draggable: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["draggable"];
-  items: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["items"];
-  variant: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["variant"];
-  size: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["size"];
-  dragHandlePosition: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["dragHandlePosition"];
-  nested: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["nested"];
-  onItemOpen: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["onItemOpen"];
-  onItemClose: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["onItemClose"];
-  asyncLoading: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["asyncLoading"];
-  highlightQuery: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["highlightQuery"];
-  forceMounted: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["forceMounted"];
-  drag: {
-    showExpandAll: boolean;
-    searchable: boolean;
-    query: string;
-    searchPlaceholder: string;
-    visibleItems: AccordionItemData[];
-    expandedButtonClasses: string;
-    handleExpandAll: () => void;
-    handleCollapseAll: () => void;
-    setQuery: React.Dispatch<React.SetStateAction<string>>;
-    scrollIntoView: boolean;
-    className:
-      | string
-      | ((state: AccordionPrimitive.Root.State<unknown>) => string | undefined)
-      | undefined;
-    openValues: string[];
-    handleValueChange: NonNullable<
-      React.ComponentProps<typeof Accordion>["onValueChange"]
-    >;
-    hiddenUntilFound: boolean;
-    props: {
-      variant?:
-        | "default"
-        | "info"
-        | "success"
-        | "warning"
-        | "destructive"
-        | "ghost"
-        | "outline"
-        | null
-        | undefined;
-      size?: "default" | "xs" | "sm" | "lg" | null | undefined;
-      scrollIntoView?: boolean | undefined;
-      draggable?: boolean | undefined;
-      asyncLoading?: boolean | undefined;
-      nested?: boolean | undefined;
-      showExpandAll?: boolean | undefined;
-      dragHandlePosition?: "start" | "end" | undefined;
-      searchable?: boolean | undefined;
-      searchPlaceholder?: string | undefined;
-      hiddenUntilFound?: boolean | undefined;
-      deepLink?: boolean | undefined;
-    };
-    draggable: boolean;
-    items: AccordionItemData[];
-    variant:
-      | "default"
-      | "info"
-      | "success"
-      | "warning"
-      | "destructive"
-      | "ghost"
-      | "outline"
-      | null;
-    size: "default" | "xs" | "sm" | "lg" | null;
-    dragHandlePosition: "start" | "end";
-    nested: boolean;
-    onItemOpen: ((item: AccordionItemData) => void | Promise<void>) | undefined;
-    onItemClose: ((item: AccordionItemData) => void) | undefined;
-    asyncLoading: boolean;
-    highlightQuery: string | undefined;
-    forceMounted: boolean;
-    drag: AccordionDragWiring;
-  }["drag"];
-};
-
-function renderKiraAccordionPart3({
-  showExpandAll,
-  searchable,
-  query,
-  searchPlaceholder,
-  visibleItems,
-  expandedButtonClasses,
-  handleExpandAll,
-  handleCollapseAll,
-  setQuery,
-  scrollIntoView,
-  className,
-  openValues,
-  handleValueChange,
-  hiddenUntilFound,
-  props,
+function AccordionItemsRoot({
   draggable,
+  visibleItems,
   items,
   variant,
   size,
@@ -4085,32 +1677,336 @@ function renderKiraAccordionPart3({
   highlightQuery,
   forceMounted,
   drag,
-}: renderKiraAccordionPart3Args) {
+}: AccordionItemsRootProps) {
+  if (!draggable) {
+    return (
+      <>
+        {visibleItems.map((item) => (
+          <AccordionTreeItem
+            key={item.value}
+            item={item}
+            defaultVariant={variant}
+            defaultSize={size}
+            level={0}
+            nested={nested}
+            onItemOpen={onItemOpen}
+            onItemClose={onItemClose}
+            asyncLoading={asyncLoading}
+            highlightQuery={highlightQuery}
+            forceMounted={forceMounted}
+          />
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <DraggableAccordionItems
+      drag={drag}
+      visibleItems={visibleItems}
+      variant={variant}
+      size={size}
+      dragHandlePosition={dragHandlePosition}
+      nested={nested}
+      onItemOpen={onItemOpen}
+      onItemClose={onItemClose}
+      asyncLoading={asyncLoading}
+      highlightQuery={highlightQuery}
+      forceMounted={forceMounted}
+      items={items}
+    />
+  );
+}
+
+/** Derive filtered items and highlight query from the search box state. */
+function useAccordionSearch(
+  searchable: boolean,
+  items: AccordionItemData[],
+  query: string,
+) {
+  const visibleItems = React.useMemo(() => {
+    if (!searchable) return items;
+
+    return filterItems(items, query);
+  }, [searchable, items, query]);
+
+  const highlightQuery = React.useMemo(() => {
+    if (!searchable) return undefined;
+
+    if (query.trim() === "") return undefined;
+
+    return query;
+  }, [searchable, query]);
+
+  return { visibleItems, highlightQuery };
+}
+
+/** Expand/collapse-all handlers over the flattened item list. */
+function useExpandCollapseAll(
+  items: AccordionItemData[],
+  onOpenValuesChange: (next: string[]) => void,
+) {
+  const handleExpandAll = React.useCallback(() => {
+    const allValues = flattenItems(items).map((item) => item.value);
+    onOpenValuesChange(allValues);
+  }, [items, onOpenValuesChange]);
+
+  const handleCollapseAll = React.useCallback(() => {
+    onOpenValuesChange([]);
+  }, [onOpenValuesChange]);
+
+  return { handleExpandAll, handleCollapseAll };
+}
+
+interface KiraAccordionChromeProps {
+  showExpandAll: boolean;
+  searchable: boolean;
+  query: string;
+  searchPlaceholder: string;
+  visibleCount: number;
+  buttonClasses: string;
+  onExpandAll: () => void;
+  onCollapseAll: () => void;
+  onQueryChange: (query: string) => void;
+}
+
+/** Render expand/collapse and search controls above the item list. */
+function KiraAccordionChrome({
+  showExpandAll,
+  searchable,
+  query,
+  searchPlaceholder,
+  visibleCount,
+  buttonClasses,
+  onExpandAll,
+  onCollapseAll,
+  onQueryChange,
+}: KiraAccordionChromeProps) {
+  let header: React.ReactNode = null;
+
+  if (showExpandAll) {
+    header = (
+      <ExpandAllHeader
+        onExpandAll={onExpandAll}
+        onCollapseAll={onCollapseAll}
+        buttonClasses={buttonClasses}
+      />
+    );
+  }
+
+  return (
+    <>
+      {header}
+      {searchable && (
+        <AccordionSearchHeader
+          query={query}
+          onQueryChange={onQueryChange}
+          searchPlaceholder={searchPlaceholder}
+          visibleCount={visibleCount}
+          expandedButtonClasses={buttonClasses}
+          onClearQuery={() => onQueryChange("")}
+        />
+      )}
+    </>
+  );
+}
+
+/** Manage open-set state and sync the URL hash on each change. */
+function useOpenValues(
+  persistKey: string | undefined,
+  valueProp: AccordionPrimitive.Root.Props["value"],
+  defaultValue: AccordionPrimitive.Root.Props["defaultValue"],
+  deepLink: boolean,
+  onValueChange?: AccordionPrimitive.Root.Props["onValueChange"],
+) {
+  const {
+    openValues: internalOpenValues,
+    setOpenValues: setInternalOpenValues,
+  } = usePersistedOpenValues(persistKey, defaultValue);
+
+  const isControlled = valueProp !== undefined;
+
+  const openValues = React.useMemo(
+    () =>
+      isControlled ? normalizeStringValues(valueProp) : internalOpenValues,
+    [isControlled, valueProp, internalOpenValues],
+  );
+
+  const updateOpenValues = React.useCallback(
+    (next: string[]) => {
+      if (!isControlled) setInternalOpenValues(next);
+
+      // SAFETY: programmatic updates (Expand/Collapse All, hash deep-link) have no Base UI DOM eventDetails.
+      (onValueChange as ((value: unknown[]) => void) | undefined)?.(next);
+      syncHashToOpenValue(deepLink, next);
+    },
+    [isControlled, setInternalOpenValues, onValueChange, deepLink],
+  );
+
+  const handleValueChange: AccordionPrimitive.Root.Props["onValueChange"] = (
+    value,
+    ...args
+  ) => {
+    const normalized = normalizeStringValues(value);
+
+    if (!isControlled) setInternalOpenValues(normalized);
+
+    onValueChange?.(value, ...args);
+
+    syncHashToOpenValue(deepLink, normalized);
+  };
+
+  return { openValues, updateOpenValues, handleValueChange };
+}
+
+/** Shared expand/collapse button styling; motion transitions gated by reduced motion. */
+function useExpandedButtonClasses(reducedMotion: boolean): string {
+  return cn(
+    "inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium rounded-md bg-muted hover:bg-muted/80",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
+    !reducedMotion && "transition-colors",
+  );
+}
+
+interface UseKiraAccordionStateOptions {
+  initialItems: AccordionItemData[];
+  onReorder?: (items: AccordionItemData[]) => void;
+  persistKey?: string;
+  value?: AccordionPrimitive.Root.Props["value"];
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"];
+  deepLink: boolean;
+  onValueChange?: AccordionPrimitive.Root.Props["onValueChange"];
+  searchable: boolean;
+  reducedMotion: boolean;
+}
+
+function useKiraAccordionState({
+  initialItems,
+  onReorder,
+  persistKey,
+  value,
+  defaultValue,
+  deepLink,
+  onValueChange,
+  searchable,
+  reducedMotion,
+}: UseKiraAccordionStateOptions) {
+  const { items, setItems } = useAccordionItems(initialItems, onReorder);
+  const [query, setQuery] = React.useState("");
+
+  const { openValues, updateOpenValues, handleValueChange } = useOpenValues(
+    persistKey,
+    value,
+    defaultValue,
+    deepLink,
+    onValueChange,
+  );
+
+  useHashDeepLink(
+    deepLink,
+    initialItems,
+    reducedMotion,
+    openValues,
+    updateOpenValues,
+  );
+
+  const { visibleItems, highlightQuery } = useAccordionSearch(
+    searchable,
+    items,
+    query,
+  );
+
+  const drag = useAccordionDrag(setItems);
+
+  const { handleExpandAll, handleCollapseAll } = useExpandCollapseAll(
+    items,
+    updateOpenValues,
+  );
+
+  return {
+    items,
+    query,
+    setQuery,
+    openValues,
+    handleValueChange,
+    visibleItems,
+    highlightQuery,
+    drag,
+    handleExpandAll,
+    handleCollapseAll,
+  };
+}
+
+function KiraAccordion(input: KiraAccordionProps) {
+  const {
+    items: initialItems,
+    onReorder,
+    onItemOpen,
+    onItemClose,
+    persistKey,
+    onValueChange,
+    className,
+    variant,
+    size,
+    scrollIntoView,
+    draggable,
+    asyncLoading,
+    nested,
+    showExpandAll,
+    dragHandlePosition,
+    searchable,
+    searchPlaceholder,
+    hiddenUntilFound,
+    deepLink,
+    value,
+    defaultValue,
+    ...accordionProps
+  } = resolveComponentDefaults(input, KIRA_ACCORDION_ALL_DEFAULTS);
+
+  const reducedMotion = useReducedMotion();
+
+  const state = useKiraAccordionState({
+    initialItems,
+    onReorder,
+    persistKey,
+    value,
+    defaultValue,
+    deepLink,
+    onValueChange,
+    searchable,
+    reducedMotion,
+  });
+
+  // Find-in-page needs the content mounted; lazyMount would unmount exactly
+  // what the browser is looking for, so it is ignored while the feature is on.
+  const forceMounted = hiddenUntilFound;
+  const expandedButtonClasses = useExpandedButtonClasses(reducedMotion);
+
   return (
     <div data-slot="kira-accordion" className="space-y-2">
       <KiraAccordionChrome
         showExpandAll={showExpandAll}
         searchable={searchable}
-        query={query}
+        query={state.query}
         searchPlaceholder={searchPlaceholder}
-        visibleCount={visibleItems.length}
+        visibleCount={state.visibleItems.length}
         buttonClasses={expandedButtonClasses}
-        onExpandAll={handleExpandAll}
-        onCollapseAll={handleCollapseAll}
-        onQueryChange={setQuery}
+        onExpandAll={state.handleExpandAll}
+        onCollapseAll={state.handleCollapseAll}
+        onQueryChange={state.setQuery}
       />
       <Accordion
         scrollIntoView={scrollIntoView}
         className={className}
-        value={openValues}
-        onValueChange={handleValueChange}
+        value={state.openValues}
+        onValueChange={state.handleValueChange}
         hiddenUntilFound={hiddenUntilFound}
-        {...props}
+        {...accordionProps}
       >
         <AccordionItemsRoot
           draggable={draggable}
-          visibleItems={visibleItems}
-          items={items}
+          visibleItems={state.visibleItems}
+          items={state.items}
           variant={variant}
           size={size}
           dragHandlePosition={dragHandlePosition}
@@ -4118,9 +2014,9 @@ function renderKiraAccordionPart3({
           onItemOpen={onItemOpen}
           onItemClose={onItemClose}
           asyncLoading={asyncLoading}
-          highlightQuery={highlightQuery}
+          highlightQuery={state.highlightQuery}
           forceMounted={forceMounted}
-          drag={drag}
+          drag={state.drag}
         />
       </Accordion>
     </div>
@@ -4128,7 +2024,7 @@ function renderKiraAccordionPart3({
 }
 
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const ACCORDION_TRIGGER_DEFAULTS_1 = {
+const ACCORDION_TRIGGER_DEFAULTS = {
   showArrow: true,
   chevronPosition: "end",
   loading: false,
@@ -4138,7 +2034,7 @@ const ACCORDION_TRIGGER_DEFAULTS_1 = {
 } as const;
 
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const ACCORDION_CONTENT_DEFAULTS_2 = {
+const ACCORDION_CONTENT_DEFAULTS = {
   inset: false,
   lazyMount: false,
   forceMounted: false,
@@ -4149,7 +2045,7 @@ const ACCORDION_CONTENT_DEFAULTS_2 = {
 } as const;
 
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_ACCORDION_DEFAULTS_3 = {
+const KIRA_ACCORDION_DEFAULTS = {
   draggable: false,
   asyncLoading: false,
   nested: false,
@@ -4157,3 +2053,34 @@ const KIRA_ACCORDION_DEFAULTS_3 = {
   searchable: false,
   deepLink: false,
 } as const;
+
+const KIRA_ACCORDION_CORE_DEFAULTS = {
+  variant: "default",
+  size: "default",
+  scrollIntoView: false,
+  dragHandlePosition: "start",
+  searchPlaceholder: "Search…",
+  hiddenUntilFound: false,
+} as const;
+
+const KIRA_ACCORDION_ALL_DEFAULTS = {
+  ...KIRA_ACCORDION_CORE_DEFAULTS,
+  ...KIRA_ACCORDION_DEFAULTS,
+} as const;
+
+export {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+  KiraAccordion,
+  accordionTriggerVariants,
+  accordionContentVariants,
+};
+
+export type {
+  AccordionItemData,
+  AccordionTriggerProps,
+  AccordionContentProps,
+  KiraAccordionProps,
+};

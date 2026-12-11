@@ -2,7 +2,11 @@
 "use client";
 
 import * as React from "react";
-import { withOccurrenceKeys } from "@/lib/component-utils";
+import {
+  omitComponentProps,
+  resolveComponentDefaults,
+  withOccurrenceKeys,
+} from "@/lib/component-utils";
 import { IconClock, IconSearch, IconX } from "@tabler/icons-react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "cn";
@@ -122,35 +126,31 @@ function uniqueItems<T>(items: SpotlightItemType<T>[]) {
   );
 }
 
+const SPOTLIGHT_DEFAULTS = {
+  defaultOpen: false,
+  defaultQuery: "",
+  groups: [],
+  items: [],
+  recentItems: [],
+  closeOnSelect: true,
+  filter: matchesItem,
+  disableFilter: false,
+  loading: false,
+  placeholder: "Search your workspace…",
+  title: "Search workspace",
+  showShortcutHint: true,
+} as const;
+
 function useSpotlightRootModel<T>(input: SpotlightProps<T>) {
-  const settings = spotlightRootOptions(input);
-
-  const {
-    open: controlledOpen,
-    defaultOpen,
-    onOpenChange,
-    query: controlledQuery,
-    defaultQuery,
-    onQueryChange,
-    groups,
-    items,
-    recentItems,
-    onSearch,
-    onSelect,
-    closeOnSelect,
-    loading,
-    filter,
-    disableFilter,
-  } = settings;
-
-  const [localOpen, setLocalOpen] = React.useState(defaultOpen);
-  const [localQuery, setLocalQuery] = React.useState(defaultQuery);
+  const settings = resolveComponentDefaults(input, SPOTLIGHT_DEFAULTS);
+  const [localOpen, setLocalOpen] = React.useState(settings.defaultOpen);
+  const [localQuery, setLocalQuery] = React.useState(settings.defaultQuery);
   const [selectedId, setSelectedId] = React.useState("");
   const inputRef = React.useRef<HTMLInputElement>(null);
   const labelRef = React.useRef<HTMLLabelElement>(null);
   const searchInputId = React.useId();
-  const open = controlledOpen ?? localOpen;
-  const query = controlledQuery ?? localQuery;
+  const open = settings.open ?? localOpen;
+  const query = settings.query ?? localQuery;
   const [previousOpen, setPreviousOpen] = React.useState(open);
 
   if (previousOpen !== open) {
@@ -163,37 +163,37 @@ function useSpotlightRootModel<T>(input: SpotlightProps<T>) {
   const reducedMotion = useReducedMotion();
 
   const setQuery = (next: string) => {
-    if (controlledQuery === undefined) setLocalQuery(next);
-    onQueryChange?.(next);
-    onSearch?.(next);
+    if (settings.query === undefined) setLocalQuery(next);
+    settings.onQueryChange?.(next);
+    settings.onSearch?.(next);
   };
 
   const setOpen = (next: boolean) => {
-    if (controlledOpen === undefined) setLocalOpen(next);
-    onOpenChange?.(next);
+    if (settings.open === undefined) setLocalOpen(next);
+    settings.onOpenChange?.(next);
 
     if (!next) setQuery("");
   };
 
   const { recent, filtered, sections } = spotlightSections({
-    groups,
-    items,
-    recentItems,
+    groups: settings.groups,
+    items: settings.items,
+    recentItems: settings.recentItems,
     query,
-    disableFilter,
-    filter,
+    disableFilter: settings.disableFilter,
+    filter: settings.filter,
   });
 
-  const selected = loading
+  const selected = settings.loading
     ? undefined
     : filtered.find((item) => item.id === selectedId && !item.disabled);
 
   const select = (item: SpotlightItemType<T>) => {
-    if (item.disabled || loading) return;
+    if (item.disabled || settings.loading) return;
     item.onSelect?.();
-    onSelect?.(item);
+    settings.onSelect?.(item);
 
-    if (closeOnSelect) setOpen(false);
+    if (settings.closeOnSelect) setOpen(false);
   };
 
   return {
@@ -219,63 +219,49 @@ function useSpotlightRootModel<T>(input: SpotlightProps<T>) {
 function SpotlightRoot<T = unknown>(input: SpotlightProps<T>) {
   const model = useSpotlightRootModel(input);
 
-  const {
-    open,
-    setOpen,
-    selectedId,
-    setSelectedId,
-    inputRef,
-    title,
-    trigger,
-    size,
-    className,
-    select,
-    loading,
-    header,
-    selected,
-    renderPreview,
-  } = model;
-
   return (
     <CommandDialog
-      open={open}
-      onOpenChange={setOpen}
-      trigger={trigger}
-      title={title}
+      open={model.open}
+      onOpenChange={model.setOpen}
+      trigger={model.trigger}
+      title={model.title}
       description="Search your workspace. Use arrow keys to choose a result and Enter to open it."
       showCloseButton={false}
-      className={cn(spotlightContentVariants({ size }), className)}
-      contentProps={{ initialFocus: inputRef }}
+      className={cn(
+        spotlightContentVariants({ size: model.size }),
+        model.className,
+      )}
+      contentProps={{ initialFocus: model.inputRef }}
     >
       <div data-slot="spotlight" className="flex min-h-0 flex-col">
         <SpotlightContext.Provider
           value={{
             select: (item) => {
               // SAFETY: this provider owns the T-typed catalog and its Item children.
-              select(item as SpotlightItemType<T>);
+              model.select(item as SpotlightItemType<T>);
             },
-            loading,
+            loading: model.loading,
           }}
         >
           <Command
-            label={title}
+            label={model.title}
             shouldFilter={false}
             loop
             vimBindings={false}
-            value={selectedId}
-            onValueChange={setSelectedId}
+            value={model.selectedId}
+            onValueChange={model.setSelectedId}
             className="max-h-[calc(100dvh-4rem)] rounded-none border-0 sm:max-h-[calc(100dvh-8rem)]"
             onKeyDownCapture={(event) => spotlightCallback(event)}
           >
             <SpotlightSearchField model={model} />
-            {header}
+            {model.header}
             <SpotlightSearchResults model={model} />
-            {selected && renderPreview && (
+            {model.selected && model.renderPreview && (
               <div
                 data-slot="spotlight-preview"
                 className="max-h-40 overflow-auto border-t px-4 py-3 text-sm [overflow-wrap:anywhere]"
               >
-                {renderPreview(selected)}
+                {model.renderPreview(model.selected)}
               </div>
             )}
             <SpotlightResultFooter model={model} />
@@ -574,116 +560,100 @@ interface KiraSpotlightProps<T = unknown> extends Omit<
   shortcutInEditable?: boolean;
 }
 
-function kiraSpotlightParts<T>(input: KiraSpotlightProps<T>) {
-  const {
-    open: controlledOpen,
-    defaultOpen,
-    onOpenChange,
-    query: controlledQuery,
-    defaultQuery,
-    onQueryChange,
-    scopes,
-    scope: controlledScope,
-    defaultScope,
-    onScopeChange,
-    search,
-    debounceMs,
-    minQueryLength,
-    recentItems: controlledRecent,
-    rememberRecent,
-    maxRecent,
-    onRecentItemsChange,
-    enableShortcut,
-    shortcutInEditable,
-    items,
-    groups,
-    loading: externalLoading,
-    onSelect,
-    emptyContent,
-    onClearRecent,
-    ...props
-  } = kiraSpotlightOptions(input);
-
-  return {
-    session: {
-      controlledOpen,
-      defaultOpen,
-      onOpenChange,
-      controlledQuery,
-      defaultQuery,
-      onQueryChange,
-      controlledScope,
-      defaultScope,
-    },
-    remote: { search, debounceMs, minQueryLength },
-    recents: {
-      controlledRecent,
-      rememberRecent,
-      maxRecent,
-      onRecentItemsChange,
-      onSelect,
-      onClearRecent,
-    },
-    view: {
-      props,
-      scopes,
-      controlledScope,
-      onScopeChange,
-      rememberRecent,
-      onRecentItemsChange,
-      onClearRecent,
-      emptyContent,
-      minQueryLength,
-    },
-    enableShortcut,
-    shortcutInEditable,
-    items,
-    groups,
-    externalLoading,
-  };
-}
+const KIRA_SPOTLIGHT_DEFAULTS = {
+  defaultOpen: false,
+  defaultQuery: "",
+  scopes: [],
+  defaultScope: "all",
+  rememberRecent: false,
+  maxRecent: 5,
+  enableShortcut: false,
+  shortcutInEditable: false,
+  debounceMs: 200,
+  minQueryLength: 1,
+  items: [],
+  groups: [],
+  loading: false,
+} as const;
 
 function useKiraSpotlightModel<T>(input: KiraSpotlightProps<T>) {
-  const parts = kiraSpotlightParts(input);
-  const session = useKiraSpotlightSession(parts.session);
-  const { open, scope, setOpen, setQuery } = session;
-  const remote = useSpotlightRemoteSearch({ ...parts.remote, ...session });
-  const { hasSearch, activeSearch, snapshot, key } = remote;
-  const { enableShortcut, shortcutInEditable } = parts;
+  const options = resolveComponentDefaults(input, KIRA_SPOTLIGHT_DEFAULTS);
+
+  const rootProps = omitComponentProps(options, [
+    "open",
+    "defaultOpen",
+    "onOpenChange",
+    "query",
+    "defaultQuery",
+    "onQueryChange",
+    "scopes",
+    "scope",
+    "defaultScope",
+    "onScopeChange",
+    "search",
+    "debounceMs",
+    "minQueryLength",
+    "recentItems",
+    "rememberRecent",
+    "maxRecent",
+    "onRecentItemsChange",
+    "enableShortcut",
+    "shortcutInEditable",
+    "items",
+    "groups",
+    "loading",
+    "onSelect",
+    "emptyContent",
+    "onClearRecent",
+  ]);
+
+  const session = useKiraSpotlightSession(options);
+  const remote = useSpotlightRemoteSearch({ ...options, ...session });
   React.useEffect(
     () =>
       spotlightUseEffect(
-        enableShortcut,
-        shortcutInEditable,
-        open,
-        setQuery,
-        setOpen,
+        options.enableShortcut,
+        options.shortcutInEditable,
+        session.open,
+        session.setQuery,
+        session.setOpen,
       ),
-    [enableShortcut, shortcutInEditable, open, setOpen, setQuery],
+    [
+      options.enableShortcut,
+      options.shortcutInEditable,
+      session.open,
+      session.setOpen,
+      session.setQuery,
+    ],
   );
 
-  const { localRecent, select, clearRecent } = useSpotlightRecents(
-    parts.recents,
-  );
+  const { localRecent, select, clearRecent } = useSpotlightRecents(options);
 
   const recentItems =
-    parts.recents.controlledRecent ??
-    (parts.recents.rememberRecent ? localRecent : []);
+    options.recentItems ?? (options.rememberRecent ? localRecent : []);
 
   const catalog = spotlightScopedItems(
-    scope,
-    parts.items,
-    parts.groups,
+    session.scope,
+    options.items,
+    options.groups,
     recentItems,
   );
 
   const loading =
-    parts.externalLoading || (activeSearch && snapshot.key !== key);
+    options.loading ||
+    (remote.activeSearch && remote.snapshot.key !== remote.key);
 
-  const remoteItems = snapshot.key === key ? snapshot.items : [];
+  const remoteItems =
+    remote.snapshot.key === remote.key ? remote.snapshot.items : [];
 
   return {
-    ...parts.view,
+    rootProps,
+    scopes: options.scopes,
+    rememberRecent: options.rememberRecent,
+    onRecentItemsChange: options.onRecentItemsChange,
+    onClearRecent: options.onClearRecent,
+    emptyContent: options.emptyContent,
+    minQueryLength: options.minQueryLength,
     ...session,
     ...remote,
     ...catalog,
@@ -691,65 +661,39 @@ function useKiraSpotlightModel<T>(input: KiraSpotlightProps<T>) {
     remoteItems,
     select,
     clearRecent,
-    hasSearch,
   };
 }
 
 function KiraSpotlight<T = unknown>(input: KiraSpotlightProps<T>) {
   const model = useKiraSpotlightModel(input);
 
-  const {
-    props,
-    open,
-    setOpen,
-    query,
-    setQuery,
-    activeSearch,
-    remoteItems,
-    localItems,
-    localGroups,
-    recent,
-    rememberRecent,
-    onRecentItemsChange,
-    onClearRecent,
-    clearRecent,
-    hasSearch,
-    loading,
-    select,
-    scopes,
-    scope,
-    controlledScope,
-    setLocalScope,
-    onScopeChange,
-  } = model;
-
   return (
     <SpotlightRoot
-      {...props}
-      open={open}
-      onOpenChange={setOpen}
-      query={query}
-      onQueryChange={setQuery}
-      items={activeSearch ? remoteItems : localItems}
-      groups={activeSearch ? [] : localGroups}
-      recentItems={recent}
+      {...model.rootProps}
+      open={model.open}
+      onOpenChange={model.setOpen}
+      query={model.query}
+      onQueryChange={model.setQuery}
+      items={model.activeSearch ? model.remoteItems : model.localItems}
+      groups={model.activeSearch ? [] : model.localGroups}
+      recentItems={model.recent}
       onClearRecent={
-        rememberRecent || onRecentItemsChange || onClearRecent
-          ? clearRecent
+        model.rememberRecent || model.onRecentItemsChange || model.onClearRecent
+          ? model.clearRecent
           : undefined
       }
-      disableFilter={(hasSearch && activeSearch) || props.disableFilter}
-      loading={loading}
-      onSelect={select}
+      disableFilter={
+        (model.hasSearch && model.activeSearch) || model.rootProps.disableFilter
+      }
+      loading={model.loading}
+      onSelect={model.select}
       emptyContent={<SpotlightRemoteEmpty model={model} />}
       header={
-        scopes.length ? (
+        model.scopes.length ? (
           <SpotlightScopesView
-            scopes={scopes}
-            scope={scope}
-            controlledScope={controlledScope}
-            setLocalScope={setLocalScope}
-            onScopeChange={onScopeChange}
+            scopes={model.scopes}
+            scope={model.scope}
+            setScope={model.setScope}
           />
         ) : null
       }
@@ -793,15 +737,11 @@ export type {
 function SpotlightScopesView({
   scopes,
   scope,
-  controlledScope,
-  setLocalScope,
-  onScopeChange,
+  setScope,
 }: {
   scopes: SpotlightScope[];
   scope: string;
-  controlledScope: string | undefined;
-  setLocalScope: React.Dispatch<React.SetStateAction<string>>;
-  onScopeChange: ((scope: string) => void) | undefined;
+  setScope: (scope: string) => void;
 }) {
   return (
     <div
@@ -822,8 +762,7 @@ function SpotlightScopesView({
             aria-pressed={scope === candidate.id}
             disabled={candidate.disabled}
             onClick={(event) => {
-              if (controlledScope === undefined) setLocalScope(candidate.id);
-              onScopeChange?.(candidate.id);
+              setScope(candidate.id);
               event.currentTarget
                 .closest('[data-slot="spotlight"]')
                 ?.querySelector<HTMLInputElement>("input")
@@ -880,45 +819,6 @@ function spotlightUseEffect(
   return () => document.removeEventListener("keydown", handleKeyDown);
 }
 
-function spotlightRootOptions<T>(input: SpotlightProps<T>) {
-  return {
-    ...input,
-    ...spotlightCatalogOptions(input),
-    ...spotlightPresentationOptions(input),
-  };
-}
-
-function spotlightCatalogOptions<T>({
-  defaultOpen = false,
-  defaultQuery = "",
-  groups = [],
-  items = [],
-  recentItems = [],
-  closeOnSelect = true,
-  filter = matchesItem,
-  disableFilter = false,
-}: SpotlightProps<T>) {
-  return {
-    defaultOpen,
-    defaultQuery,
-    groups,
-    items,
-    recentItems,
-    closeOnSelect,
-    filter,
-    disableFilter,
-  };
-}
-
-function spotlightPresentationOptions<T>({
-  loading = false,
-  placeholder = "Search your workspace…",
-  title = "Search workspace",
-  showShortcutHint = true,
-}: SpotlightProps<T>) {
-  return { loading, placeholder, title, showShortcutHint };
-}
-
 function spotlightSections<T>({
   groups,
   items,
@@ -926,10 +826,14 @@ function spotlightSections<T>({
   query,
   disableFilter,
   filter,
-}: Pick<
-  ReturnType<typeof spotlightRootOptions<T>>,
-  "groups" | "items" | "recentItems" | "disableFilter" | "filter"
-> & { query: string }) {
+}: {
+  groups: SpotlightGroupType<T>[];
+  items: SpotlightItemType<T>[];
+  recentItems: SpotlightItemType<T>[];
+  query: string;
+  disableFilter: boolean;
+  filter: (item: SpotlightItemType<T>, query: string) => boolean;
+}) {
   const catalog = uniqueItems([
     ...groups.flatMap((group) => group.items),
     ...items,
@@ -952,7 +856,7 @@ function spotlightSections<T>({
     label: string,
     candidates: SpotlightItemType<T>[],
   ) => {
-    const sectionItems = candidates.filter(
+    const sectionItems = uniqueItems(candidates).filter(
       (item) => contains(item.id) && !usedIds.includes(item.id),
     );
 
@@ -975,30 +879,19 @@ function SpotlightSearchResults<T>({
 }: {
   model: ReturnType<typeof useSpotlightRootModel<T>>;
 }) {
-  const {
-    loading,
-    children,
-    filtered,
-    sections,
-    emptyContent,
-    query,
-    setQuery,
-    inputRef,
-  } = model;
-
   return (
     <>
       <CommandList
         label="Search results"
         className="max-h-80"
-        aria-busy={loading}
+        aria-busy={model.loading}
       >
-        {loading ? (
+        {model.loading ? (
           <CommandLoading>Searching your workspace…</CommandLoading>
         ) : (
-          (children ??
-          (filtered.length
-            ? sections.map((section) => (
+          (model.children ??
+          (model.filtered.length
+            ? model.sections.map((section) => (
                 <SpotlightGroup key={section.id} label={section.label}>
                   {section.items.map((item) => (
                     <SpotlightItem key={item.id} item={item} />
@@ -1008,24 +901,24 @@ function SpotlightSearchResults<T>({
             : null))
         )}
       </CommandList>
-      {!loading && children == null && !filtered.length && (
+      {!model.loading && model.children == null && !model.filtered.length && (
         <div data-slot="spotlight-empty">
-          {emptyContent ?? (
+          {model.emptyContent ?? (
             <EmptySearch
               size="sm"
               description={
-                query
+                model.query
                   ? "Try another phrase or clear your search."
                   : "Add a resource to make it searchable."
               }
               action={
-                query ? (
+                model.query ? (
                   <Button
                     variant="outline"
                     size="sm"
                     onClick={() => {
-                      setQuery("");
-                      inputRef.current?.focus();
+                      model.setQuery("");
+                      model.inputRef.current?.focus();
                     }}
                   >
                     Clear search
@@ -1114,35 +1007,32 @@ function SpotlightResultFooter<T>({
 }: {
   model: ReturnType<typeof useSpotlightRootModel<T>>;
 }) {
-  const {
-    loading,
-    children,
-    filtered,
-    query,
-    recent,
-    onClearRecent,
-    showShortcutHint,
-    reducedMotion,
-  } = model;
-
   return (
     <div
       data-slot="spotlight-footer"
       className="flex flex-wrap items-center justify-between gap-2 border-t px-4 py-3 text-xs text-muted-foreground"
     >
-      <output aria-live="polite" data-slot="spotlight-status">
-        {spotlightResultStatus(loading, Boolean(children), filtered.length)}
+      <output
+        aria-live="polite"
+        data-slot="spotlight-status"
+        className="tabular-nums"
+      >
+        {spotlightResultStatus(
+          model.loading,
+          Boolean(model.children),
+          model.filtered.length,
+        )}
       </output>
-      {!query && recent.length > 0 && onClearRecent && (
-        <Button variant="ghost" size="sm" onClick={onClearRecent}>
+      {!model.query && model.recent.length > 0 && model.onClearRecent && (
+        <Button variant="ghost" size="sm" onClick={model.onClearRecent}>
           Clear recents
         </Button>
       )}
-      {showShortcutHint && (
+      {model.showShortcutHint && (
         <span
           data-slot="spotlight-hints"
           className={cn("flex items-center gap-2", {
-            "transition-none": reducedMotion,
+            "transition-none": model.reducedMotion,
           })}
         >
           <Kbd>↑ ↓</Kbd> choose <Kbd keys="enter" /> open
@@ -1152,64 +1042,26 @@ function SpotlightResultFooter<T>({
   );
 }
 
-function kiraSpotlightOptions<T>(input: KiraSpotlightProps<T>) {
-  return {
-    ...input,
-    ...kiraSpotlightSessionOptions(input),
-    ...kiraSpotlightSearchOptions(input),
-  };
-}
-
-function kiraSpotlightSessionOptions<T>({
-  defaultOpen = false,
-  defaultQuery = "",
-  scopes = [],
-  defaultScope = "all",
-  rememberRecent = false,
-  maxRecent = 5,
-  enableShortcut = false,
-  shortcutInEditable = false,
-}: KiraSpotlightProps<T>) {
-  return {
-    defaultOpen,
-    defaultQuery,
-    scopes,
-    defaultScope,
-    rememberRecent,
-    maxRecent,
-    enableShortcut,
-    shortcutInEditable,
-  };
-}
-
-function kiraSpotlightSearchOptions<T>({
-  debounceMs = 200,
-  minQueryLength = 1,
-  items = [],
-  groups = [],
-  loading = false,
-}: KiraSpotlightProps<T>) {
-  return { debounceMs, minQueryLength, items, groups, loading };
-}
-
 function useKiraSpotlightSession({
-  controlledOpen,
+  open: controlledOpen,
   defaultOpen,
   onOpenChange,
-  controlledQuery,
+  query: controlledQuery,
   defaultQuery,
   onQueryChange,
-  controlledScope,
+  scope: controlledScope,
   defaultScope,
+  onScopeChange,
 }: {
-  controlledOpen: boolean | undefined;
+  open?: boolean;
   defaultOpen: boolean;
-  onOpenChange: KiraSpotlightProps["onOpenChange"];
-  controlledQuery: string | undefined;
+  onOpenChange?: KiraSpotlightProps["onOpenChange"];
+  query?: string;
   defaultQuery: string;
-  onQueryChange: KiraSpotlightProps["onQueryChange"];
-  controlledScope: string | undefined;
+  onQueryChange?: KiraSpotlightProps["onQueryChange"];
+  scope?: string;
   defaultScope: string;
+  onScopeChange?: KiraSpotlightProps["onScopeChange"];
 }) {
   const [localOpen, setLocalOpen] = React.useState(defaultOpen);
   const [localQuery, setLocalQuery] = React.useState(defaultQuery);
@@ -1247,13 +1099,18 @@ function useKiraSpotlightSession({
     [controlledQuery, onQueryChange],
   );
 
+  const setScope = (next: string) => {
+    if (controlledScope === undefined) setLocalScope(next);
+    onScopeChange?.(next);
+  };
+
   return {
     open,
     query,
     scope,
     setOpen,
     setQuery,
-    setLocalScope,
+    setScope,
     retry,
     setRetry,
   };
@@ -1267,10 +1124,15 @@ function useSpotlightRemoteSearch<T>({
   retry,
   minQueryLength,
   debounceMs,
-}: Pick<
-  ReturnType<typeof kiraSpotlightOptions<T>>,
-  "search" | "minQueryLength" | "debounceMs"
-> & { open: boolean; query: string; scope: string; retry: number }) {
+}: {
+  search?: KiraSpotlightProps<T>["search"];
+  minQueryLength: number;
+  debounceMs: number;
+  open: boolean;
+  query: string;
+  scope: string;
+  retry: number;
+}) {
   const hasSearch = search !== undefined;
 
   const activeSearch =
@@ -1339,20 +1201,20 @@ function useSpotlightRemoteSearch<T>({
 }
 
 function useSpotlightRecents<T>({
-  controlledRecent,
+  recentItems: controlledRecent,
   rememberRecent,
   maxRecent,
   onRecentItemsChange,
   onSelect,
   onClearRecent,
-}: Pick<
-  ReturnType<typeof kiraSpotlightOptions<T>>,
-  | "rememberRecent"
-  | "maxRecent"
-  | "onRecentItemsChange"
-  | "onSelect"
-  | "onClearRecent"
-> & { controlledRecent: SpotlightItemType<T>[] | undefined }) {
+}: {
+  recentItems?: SpotlightItemType<T>[];
+  rememberRecent: boolean;
+  maxRecent: number;
+  onRecentItemsChange?: KiraSpotlightProps<T>["onRecentItemsChange"];
+  onSelect?: KiraSpotlightProps<T>["onSelect"];
+  onClearRecent?: KiraSpotlightProps<T>["onClearRecent"];
+}) {
   const [localRecent, setLocalRecent] = React.useState<SpotlightItemType<T>[]>(
     [],
   );
@@ -1385,34 +1247,27 @@ function SpotlightRemoteEmpty<T>({
 }: {
   model: ReturnType<typeof useKiraSpotlightModel<T>>;
 }) {
-  const {
-    activeSearch,
-    snapshot,
-    key,
-    emptyContent,
-    hasSearch,
-    query,
-    minQueryLength,
-    setRetry,
-  } = model;
+  const effectiveMin = Math.max(1, model.minQueryLength);
 
-  return activeSearch && snapshot.key === key && snapshot.error ? (
+  return model.activeSearch &&
+    model.snapshot.key === model.key &&
+    model.snapshot.error ? (
     <KiraEmpty
       state="error"
       size="sm"
-      description={snapshot.error}
+      description={model.snapshot.error}
       primaryAction={{
         label: "Retry search",
-        onClick: () => setRetry((value) => value + 1),
+        onClick: () => model.setRetry((value) => value + 1),
       }}
     />
   ) : (
-    (emptyContent ?? (
+    (model.emptyContent ?? (
       <EmptySearch
         size="sm"
         description={
-          hasSearch && query.trim().length < Math.max(1, minQueryLength)
-            ? `Type at least ${Math.max(1, minQueryLength)} character${minQueryLength === 1 ? "" : "s"} to search.`
+          model.hasSearch && model.query.trim().length < effectiveMin
+            ? `Type at least ${effectiveMin} character${effectiveMin === 1 ? "" : "s"} to search.`
             : "Try another phrase, change the scope, or clear your search."
         }
       />
@@ -1438,14 +1293,15 @@ function spotlightShortcutTarget(
 ) {
   if (!(target instanceof HTMLElement)) return true;
 
+  const dialog = target.closest('[role="dialog"]');
+
+  if (dialog) return Boolean(dialog.querySelector('[data-slot="spotlight"]'));
+
   const editable =
     target.isContentEditable ||
     Boolean(target.closest("input, textarea, select"));
 
-  if (editable && !shortcutInEditable) return false;
-  const dialog = target.closest('[role="dialog"]');
-
-  return !dialog || Boolean(dialog.querySelector('[data-slot="spotlight"]'));
+  return !editable || shortcutInEditable;
 }
 
 function spotlightScopedItems<T>(

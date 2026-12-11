@@ -70,8 +70,8 @@ const datePickerTriggerVariants = cva(
       },
       size: {
         // kira-kit-ignore spacing-scale: date/time-picker trigger ladder is a documented non-change (PR follow-up)
-        sm: "h-8 px-2.5 text-xs",
-        default: "h-10 px-3 text-sm",
+        sm: "h-8 px-2.5 text-base md:text-xs",
+        default: "h-10 px-3 text-base md:text-sm",
         lg: "h-12 px-4 text-base",
       },
     },
@@ -193,13 +193,18 @@ const textSize = {
 } as const;
 
 function useMediaQuery(query: string, serverFallback = false) {
-  return React.useSyncExternalStore(
-    (onChange) => {
+  const subscribe = React.useCallback(
+    (onChange: () => void) => {
       const mql = window.matchMedia(query);
       mql.addEventListener("change", onChange);
 
       return () => mql.removeEventListener("change", onChange);
     },
+    [query],
+  );
+
+  return React.useSyncExternalStore(
+    subscribe,
     () => window.matchMedia(query).matches,
     () => serverFallback,
   );
@@ -227,17 +232,37 @@ function parseDateInput(
     locale,
     formats,
     timeZone,
-  }: { locale?: Locale; formats: string[]; timeZone?: string },
+    preserveTime = false,
+  }: {
+    locale?: Locale;
+    formats: string[];
+    timeZone?: string;
+    preserveTime?: boolean;
+  },
 ): Date | null | undefined {
   const trimmed = text.trim();
 
   if (!trimmed) return undefined;
-  const reference = new Date();
+  const reference = startOfDay(new Date());
 
   for (const pattern of formats) {
     const parsed = parse(trimmed, pattern, reference, { locale });
 
     if (isValid(parsed)) {
+      if (preserveTime) {
+        return timeZone
+          ? new TZDate(
+              parsed.getFullYear(),
+              parsed.getMonth(),
+              parsed.getDate(),
+              parsed.getHours(),
+              parsed.getMinutes(),
+              parsed.getSeconds(),
+              timeZone,
+            )
+          : setFields(parsed, { milliseconds: 0 });
+      }
+
       return timeZone
         ? new TZDate(
             parsed.getFullYear(),
@@ -272,419 +297,60 @@ function dateInputPatterns(
 
 /*                                 DatePicker                                 */
 
-function DatePicker(input0: DatePickerProps) {
-  const state0 = useDatePickerSetup(input0);
-  const state1 = useDatePickerState2(state0);
-  const state2 = useDatePickerState3(state1);
-  const state3 = useDatePickerState4(state2);
-  const state4 = useDatePickerState5(state3);
-  const state5 = useDatePickerState6(state4);
-  const state6 = useDatePickerState7(state5);
-  const state7 = useDatePickerActions(state6);
-
-  return renderDatePicker(state7);
+function mergeDateAndTime(date: Date, timeSource?: Date) {
+  return setFields(date, {
+    hours: timeSource?.getHours() ?? 0,
+    minutes: timeSource?.getMinutes() ?? 0,
+    seconds: timeSource?.getSeconds() ?? 0,
+    milliseconds: 0,
+  });
 }
 
-export { DatePicker, datePickerTriggerVariants, singlePresets, rangePresets };
-
-export type {
-  DatePickerProps,
-  DatePickerSingleProps,
-  DatePickerRangeProps,
-  DatePreset,
-  ApplyMode,
-};
-
-const eq = (x?: Date, y?: Date) =>
-  (!x && !y) || (!!x && !!y && isSameDay(x, y));
-
-type renderDatePickerSectionPart1Args = {
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  baseId: string;
-  inputText: string;
-  today: ReturnType<typeof getToday>;
-  locale: Locale | undefined;
-  inputPattern: string;
-  disabled: boolean;
-  required: boolean | undefined;
-  ariaLabel: string | undefined;
-  isInvalid: boolean;
-  describedBy: string | undefined;
-  setInputText: React.Dispatch<React.SetStateAction<string>>;
-  commitInput: () => void;
-  openPopover: () => void;
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  popoverId: string;
-  isOpen: boolean;
-  resolvedSize: "default" | "sm" | "lg";
-};
-
-function renderDatePickerSectionPart1({
-  inputRef,
-  baseId,
-  inputText,
-  today,
-  locale,
-  inputPattern,
-  disabled,
-  required,
-  ariaLabel,
-  isInvalid,
-  describedBy,
-  setInputText,
-  commitInput,
-  openPopover,
-  triggerRef,
-  popoverId,
-  isOpen,
-  resolvedSize,
-}: renderDatePickerSectionPart1Args) {
-  return (
-    <>
-      <input
-        ref={inputRef}
-        id={baseId}
-        type="text"
-        inputMode="numeric"
-        autoComplete="off"
-        value={inputText}
-        placeholder={formatDateValue(today, {
-          locale,
-          pattern: inputPattern,
-        })}
-        disabled={disabled}
-        required={required}
-        aria-label={ariaLabel}
-        aria-invalid={isInvalid || undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => setInputText(e.target.value)}
-        onBlur={commitInput}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            commitInput();
-          } else if (e.altKey && e.key === "ArrowDown") {
-            e.preventDefault();
-            openPopover();
-          }
-        }}
-        className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
-      />
-      <PopoverTrigger
-        ref={triggerRef}
-        aria-haspopup="dialog"
-        aria-expanded={isOpen}
-        aria-controls={popoverId}
-        aria-label="Open calendar"
-        disabled={disabled}
-        className="-mr-1 rounded p-1 text-muted-foreground outline-none hover:bg-muted"
-      >
-        <IconCalendar aria-hidden className={iconSize[resolvedSize]} />
-      </PopoverTrigger>
-    </>
-  );
-}
-
-type renderDatePickerSectionPart2Args = {
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  baseId: string;
-  popoverId: string;
-  isOpen: boolean;
-  ariaLabel: string | undefined;
-  isRange: boolean;
-  hasValue: boolean;
-  label: string;
-  describedBy: string | undefined;
-  isInvalid: boolean;
-  required: boolean | undefined;
-  disabled: boolean;
-  resolvedSize: "default" | "sm" | "lg";
-};
-
-function renderDatePickerSectionPart2({
-  triggerRef,
-  baseId,
-  popoverId,
-  isOpen,
-  ariaLabel,
-  isRange,
-  hasValue,
-  label,
-  describedBy,
-  isInvalid,
-  required,
-  disabled,
-  resolvedSize,
-}: renderDatePickerSectionPart2Args) {
-  return (
-    <PopoverTrigger
-      ref={triggerRef}
-      id={baseId}
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The button is the APG date-picker combobox invoker for a calendar dialog, rather than a text input or select.
-      role="combobox"
-      aria-haspopup="dialog"
-      aria-expanded={isOpen}
-      aria-controls={popoverId}
-      aria-label={`${ariaLabel ?? (isRange ? "Date range" : "Date")}: ${hasValue ? label : "not selected"}`}
-      aria-describedby={describedBy}
-      aria-invalid={isInvalid || undefined}
-      aria-required={required || undefined}
-      disabled={disabled}
-      className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
-    >
-      <IconCalendar
-        aria-hidden
-        className={cn(iconSize[resolvedSize], "shrink-0 text-muted-foreground")}
-      />
-      <span className={cn("truncate", !hasValue && "text-muted-foreground")}>
-        {label}
-      </span>
-    </PopoverTrigger>
-  );
-}
-
-type renderDatePickerSectionPart3Args = {
-  rangeNames: { from: string; to: string };
-  value: DateValue;
-};
-
-function renderDatePickerSectionPart3({
-  rangeNames,
-  value,
-}: renderDatePickerSectionPart3Args) {
-  return (
-    <>
-      <input
-        type="hidden"
-        name={rangeNames.from}
-        value={isDateRange(value) && value.from ? toISODate(value.from) : ""}
-      />
-      <input
-        type="hidden"
-        name={rangeNames.to}
-        value={isDateRange(value) && value.to ? toISODate(value.to) : ""}
-      />
-    </>
-  );
-}
-
-type renderDatePickerSectionPart4Args = {
-  presets: DatePreset[];
-  today: ReturnType<typeof getToday>;
-  currentValue: DateValue;
-  isPresetBlocked: (v: Date | DateRange) => boolean;
-  handlePreset: (presetValue: Date | DateRange) => void;
-  resolvedSize: "default" | "sm" | "lg";
-};
-
-function renderDatePickerSectionPart4({
-  presets,
-  today,
-  currentValue,
-  isPresetBlocked,
-  handlePreset,
-  resolvedSize,
-}: renderDatePickerSectionPart4Args) {
-  return (
-    // kira-kit-ignore spacing-scale: 150px picker sidebar min-width on the documented non-change ladder
-    <div
-      // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
-      role="group"
-      aria-label="Quick select"
-      className="flex gap-1 overflow-x-auto border-b border-border p-2 max-sm:w-full max-sm:scrollbar-hide sm:min-w-37.5 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3"
-    >
-      <p
-        aria-hidden
-        className="mb-2 hidden px-3 text-xs font-semibold text-muted-foreground sm:block"
-      >
-        Quick select
-      </p>
-      {presets.map((preset) => {
-        const presetValue = preset.getValue(today);
-        const active = sameValue(presetValue, currentValue);
-
-        return (
-          <button
-            key={preset.label}
-            type="button"
-            aria-pressed={active}
-            disabled={isPresetBlocked(presetValue)}
-            onClick={() => handlePreset(presetValue)}
-            className={cn(
-              "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-left font-medium transition-colors max-sm:min-h-11",
-              "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-              "disabled:pointer-events-none disabled:opacity-40",
-              active && "bg-primary/10 text-primary",
-              textSize[resolvedSize],
-            )}
-          >
-            {preset.label}
-          </button>
-        );
-      })}
-    </div>
-  );
-}
-
-type renderDatePickerSectionPart5Args = {
-  currentValue: DateValue;
-  handleDatetimeTimeChange: (time: Date | undefined) => void;
-  timeGranularity: TimeGranularity;
-  timeCycle: 12 | 24;
-  resolvedSize: "default" | "sm" | "lg";
-};
-
-function renderDatePickerSectionPart5({
-  currentValue,
-  handleDatetimeTimeChange,
-  timeGranularity,
-  timeCycle,
-  resolvedSize,
-}: renderDatePickerSectionPart5Args) {
-  return (
-    <div className="border-t border-border sm:border-t-0 sm:border-l">
-      <TimePicker
-        popover={false}
-        value={currentValue instanceof Date ? currentValue : undefined}
-        onChange={handleDatetimeTimeChange}
-        granularity={timeGranularity}
-        hourCycle={timeCycle}
-        ariaLabel="Time of day"
-        size={resolvedSize}
-      />
-    </div>
-  );
-}
-
-type renderDatePickerSectionPart6Args = {
-  resolvedSize: "default" | "sm" | "lg";
-  isDatetime: boolean;
-  pendingValue: DateValue;
-  locale: Locale | undefined;
-  timeZone: string | undefined;
-  displayFormat: string | undefined;
-  timePattern: string | undefined;
-  placeholder: string;
-  closePopover: () => void;
-  handleApply: () => void;
-  canApply: boolean;
-};
-
-function renderDatePickerSectionPart6({
-  resolvedSize,
-  isDatetime,
-  pendingValue,
-  locale,
-  timeZone,
-  displayFormat,
-  timePattern,
-  placeholder,
-  closePopover,
-  handleApply,
-  canApply,
-}: renderDatePickerSectionPart6Args) {
-  return (
-    <div className="flex items-center justify-between gap-2 border-t border-border p-3">
-      <p
-        aria-live="polite"
-        className={cn("truncate text-muted-foreground", textSize[resolvedSize])}
-      >
-        {isDatetime && pendingValue instanceof Date && isValid(pendingValue)
-          ? `${formatDateValue(pendingValue, {
-              locale,
-              timeZone,
-              pattern: displayFormat,
-            })} ${format(pendingValue, timePattern ?? "HH:mm")}`
-          : formatDateValue(pendingValue, {
-              locale,
-              timeZone,
-              pattern: displayFormat,
-              placeholder,
-            })}
-      </p>
-      <div className="flex shrink-0 items-center gap-2">
-        <Button
-          variant="ghost"
-          size={resolvedSize === "lg" ? "default" : "sm"}
-          onClick={closePopover}
-        >
-          Cancel
-        </Button>
-        <Button
-          size={resolvedSize === "lg" ? "default" : "sm"}
-          onClick={handleApply}
-          disabled={!canApply}
-        >
-          Apply
-        </Button>
-      </div>
-    </div>
-  );
-}
-
-function useDatePickerSetup(props: DatePickerProps) {
-  const resolvedProps = resolveComponentDefaults(
-    props,
-    getDatePickerDefaults(props.mode),
-  );
-
-  const {
-    size,
-    closeOnSelect,
-    numberOfMonths: numberOfMonthsProp,
-    open: openProp,
-  } = resolvedProps;
-
-  const isRange = props.mode === "range";
-
-  const value: DateValue = props.value;
-
-  const resolvedSize = size ?? "default";
-
-  const editable = props.mode !== "range" && !!props.editable;
-
-  const isDatetime = props.mode === "datetime";
-
-  const timeOptions = getDatePickerTimeOptions(
-    props,
+function resolveDatePickerLabel(
+  value: DateValue,
+  {
     isDatetime,
-    closeOnSelect,
-  );
+    locale,
+    timeZone,
+    displayFormat,
+    timePattern,
+    placeholder,
+  }: {
+    isDatetime: boolean;
+    locale?: Locale;
+    timeZone?: string;
+    displayFormat?: string;
+    timePattern?: string;
+    placeholder?: string;
+  },
+) {
+  if (isDatetime && value instanceof Date && isValid(value)) {
+    return `${formatDateValue(value, { locale, timeZone, pattern: displayFormat })} ${format(value, timePattern ?? "HH:mm")}`;
+  }
 
-  return {
-    ...resolvedProps,
-    props,
-    numberOfMonthsProp,
-    openProp,
-    isRange,
-    value,
-    resolvedSize,
-    editable,
-    isDatetime,
-    ...timeOptions,
-  };
+  return formatDateValue(value, {
+    locale,
+    timeZone,
+    pattern: displayFormat,
+    placeholder: isDatetime
+      ? (placeholder ?? "Select date & time")
+      : placeholder,
+  });
 }
 
-function getDatePickerDefaults(mode: DatePickerProps["mode"]) {
-  const isRange = mode === "range";
+function resolveRangeFieldNames(props: DatePickerProps) {
+  if (props.mode !== "range" || !props.name) return undefined;
 
-  return {
-    variant: "default" as const,
-    placeholder: isRange ? "Select dates" : "Select date",
-    disabled: false,
-    showPresets: true,
-    presets: isRange ? rangePresets : singlePresets,
-    applyMode: "immediate" as const,
-    closeOnSelect: true,
-  };
+  return isStringProp(props.name)
+    ? { from: `${props.name}_from`, to: `${props.name}_to` }
+    : props.name;
 }
 
 function getDatePickerTimeOptions(
   props: DatePickerProps,
-  isDatetime: boolean,
   closeOnSelect: boolean,
 ) {
-  if (!isDatetime || props.mode !== "datetime") {
+  if (props.mode !== "datetime") {
     const timeGranularity: TimeGranularity = "minute";
     const timeCycle: 12 | 24 = 24;
 
@@ -708,96 +374,124 @@ function getDatePickerTimeOptions(
   };
 }
 
-function useDatePickerState2(state: ReturnType<typeof useDatePickerSetup>) {
-  const {
-    props,
-    applyMode,
-    timeZone,
-    numberOfMonthsProp,
-    openProp,
-    id,
-    isRange,
-    value,
-    editable,
-    isDatetime,
-  } = state;
+function useDatePickerSetup(props: DatePickerProps) {
+  const isRange = props.mode === "range";
 
+  const resolvedProps = resolveComponentDefaults(props, {
+    variant: "default" as const,
+    placeholder: isRange ? "Select dates" : "Select date",
+    disabled: false,
+    showPresets: true,
+    presets: isRange ? rangePresets : singlePresets,
+    applyMode: "immediate" as const,
+    closeOnSelect: true,
+  });
+
+  const isDatetime = props.mode === "datetime";
   const reactId = React.useId();
 
-  const baseId = id ?? `date-picker-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
-
-  const popoverId = `${baseId}-popover`;
-
-  const errorId = `${baseId}-error`;
-
-  const anchorRef = React.useRef<HTMLDivElement>(null);
-
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-
-  const inputRef = React.useRef<HTMLInputElement>(null);
+  const baseId =
+    resolvedProps.id ?? `date-picker-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
   const isDesktop = useMediaQuery("(min-width: 640px)");
 
   const numberOfMonths = isDatetime
     ? 1 // popover width budget: calendar + time comb side by side
-    : (numberOfMonthsProp ?? (isRange && isDesktop ? 2 : 1));
-
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
-
-  const isOpen = openProp ?? uncontrolledOpen;
-
-  const [pendingValue, setPendingValue] = React.useState<DateValue>();
-
-  const [month, setMonth] = React.useState<Date>(() =>
-    startOfMonth(getToday(timeZone)),
-  );
-
-  const today = getToday(timeZone);
-
-  const currentValue: DateValue =
-    applyMode === "confirm" ? pendingValue : value;
-
-  const emitChange = (next: DateValue) => {
-    if (props.mode === "range")
-      props.onChange?.(isDateRange(next) ? next : undefined);
-    else props.onChange?.(next instanceof Date ? next : undefined);
-  };
-
-  const focusTrigger = () =>
-    (editable ? inputRef : triggerRef).current?.focus();
+    : (resolvedProps.numberOfMonths ?? (isRange && isDesktop ? 2 : 1));
 
   return {
-    ...state,
+    ...resolvedProps,
+    props,
+    isRange,
+    isDatetime,
+    resolvedSize: resolvedProps.size ?? "default",
+    editable: props.mode !== "range" && !!props.editable,
+    ...getDatePickerTimeOptions(props, resolvedProps.closeOnSelect),
     baseId,
-    popoverId,
-    errorId,
-    anchorRef,
-    triggerRef,
-    inputRef,
+    popoverId: `${baseId}-popover`,
+    errorId: `${baseId}-error`,
+    anchorRef: React.useRef<HTMLDivElement>(null),
+    triggerRef: React.useRef<HTMLButtonElement>(null),
+    inputRef: React.useRef<HTMLInputElement>(null),
     numberOfMonths,
-    setUncontrolledOpen,
-    isOpen,
-    pendingValue,
-    setPendingValue,
-    month,
-    setMonth,
-    today,
-    currentValue,
-    emitChange,
-    focusTrigger,
+    today: getToday(resolvedProps.timeZone),
   };
 }
 
-function useDatePickerState3(state: ReturnType<typeof useDatePickerState2>) {
-  const {
-    openProp,
-    onOpenChange,
-    value,
-    setUncontrolledOpen,
-    setPendingValue,
-    setMonth,
-    today,
-  } = state;
+function useDatePickerBlocking(
+  minDate?: Date,
+  maxDate?: Date,
+  disabledDays?: Matcher | Matcher[],
+) {
+  const blockedMatchers = React.useMemo(() => {
+    const list: Matcher[] = [];
+
+    if (minDate) list.push({ before: minDate });
+
+    if (maxDate) list.push({ after: maxDate });
+
+    if (disabledDays) {
+      list.push(
+        ...(Array.isArray(disabledDays) ? disabledDays : [disabledDays]),
+      );
+    }
+
+    return list;
+  }, [minDate, maxDate, disabledDays]);
+
+  const isBlocked = (d: Date) =>
+    blockedMatchers.length > 0 && dateMatchModifiers(d, blockedMatchers);
+
+  const isPresetBlocked = (v: Date | DateRange) =>
+    v instanceof Date
+      ? isBlocked(v)
+      : (!!v.from && isBlocked(v.from)) || (!!v.to && isBlocked(v.to));
+
+  return { isBlocked, isPresetBlocked };
+}
+
+function useDatePickerPopover({
+  openProp,
+  onOpenChange,
+  value,
+  today,
+  applyMode,
+}: {
+  openProp?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  value: DateValue;
+  today: Date;
+  applyMode: ApplyMode;
+}) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+
+  const [pendingValue, setPendingValue] = React.useState<DateValue>(() =>
+    openProp ? value : undefined,
+  );
+
+  const [month, setMonth] = React.useState<Date>(() => {
+    const anchor = isDateRange(value) ? value.from : value;
+
+    return startOfMonth(anchor ?? today);
+  });
+
+  const isOpen = openProp ?? uncontrolledOpen;
+  const [wasOpen, setWasOpen] = React.useState(isOpen);
+
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+
+    if (isOpen) {
+      setPendingValue(value);
+      const anchor = isDateRange(value) ? value.from : value;
+      setMonth(startOfMonth(anchor ?? today));
+    } else {
+      setPendingValue(undefined); // discards un-applied confirm-mode changes
+    }
+  }
+
+  const currentValue: DateValue =
+    applyMode === "confirm" ? pendingValue : value;
 
   const handleOpenChange = (opened: boolean) => {
     if (opened) {
@@ -812,47 +506,262 @@ function useDatePickerState3(state: ReturnType<typeof useDatePickerState2>) {
     onOpenChange?.(opened);
   };
 
-  const openPopover = () => handleOpenChange(true);
-  const closePopover = () => handleOpenChange(false);
-
-  return { ...state, handleOpenChange, openPopover, closePopover };
+  return {
+    isOpen,
+    pendingValue,
+    setPendingValue,
+    month,
+    setMonth,
+    currentValue,
+    handleOpenChange,
+    openPopover: () => handleOpenChange(true),
+    closePopover: () => handleOpenChange(false),
+  };
 }
 
-function useDatePickerState4(state: ReturnType<typeof useDatePickerState3>) {
+interface UseDatePickerTypedInputOptions {
+  locale?: Locale;
+  timeZone?: string;
+  displayFormat?: string;
+  value: DateValue;
+  editable: boolean;
+  isDatetime: boolean;
+  timePattern?: string;
+  today: Date;
+  emitChange: (next: DateValue) => void;
+  setMonth: React.Dispatch<React.SetStateAction<Date>>;
+  isBlocked: (date: Date) => boolean;
+}
+
+function resolveTypedDateError(
+  parsed: Date | null,
+  {
+    isBlocked,
+    today,
+    locale,
+    inputPattern,
+    isDatetime,
+    timePattern,
+  }: {
+    isBlocked: (date: Date) => boolean;
+    today: Date;
+    locale?: Locale;
+    inputPattern: string;
+    isDatetime: boolean;
+    timePattern?: string;
+  },
+) {
+  if (parsed === null) {
+    const example = formatDateValue(today, {
+      locale,
+      pattern: isDatetime ? `${inputPattern} ${timePattern}` : inputPattern,
+    });
+
+    return `Enter a date like ${example}`;
+  }
+
+  return isBlocked(parsed) ? "That date isn't available" : null;
+}
+
+function mergeTypedDateTime(
+  parsed: Date,
+  value: DateValue,
+  isDatetime: boolean,
+  hasTime: boolean,
+) {
+  if (!isDatetime || hasTime || !(value instanceof Date) || !isValid(value)) {
+    return parsed;
+  }
+
+  return mergeDateAndTime(parsed, value);
+}
+
+function commitTypedDate({
+  parsed,
+  inputText,
+  inputPattern,
+  options,
+  setInputText,
+  setInputError,
+}: {
+  parsed: Date | null | undefined;
+  inputText: string;
+  inputPattern: string;
+  options: UseDatePickerTypedInputOptions;
+  setInputText: React.Dispatch<React.SetStateAction<string>>;
+  setInputError: React.Dispatch<React.SetStateAction<string | null>>;
+}) {
   const {
-    disabledDays,
-    minDate,
-    maxDate,
-    applyMode,
-    effectiveCloseOnSelect,
-    setPendingValue,
+    locale,
+    timeZone,
+    value,
+    isDatetime,
+    timePattern,
+    today,
     emitChange,
-    closePopover,
-  } = state;
+    setMonth,
+    isBlocked,
+  } = options;
 
-  const blockedMatchers = React.useMemo(() => {
-    const list: Matcher[] = [];
+  if (parsed === undefined) {
+    setInputError(null);
 
-    if (minDate) list.push({ before: minDate });
+    if (value) emitChange(undefined);
 
-    if (maxDate) list.push({ after: maxDate });
+    return;
+  }
 
-    if (disabledDays)
-      list.push(
-        ...(Array.isArray(disabledDays) ? disabledDays : [disabledDays]),
+  const error = resolveTypedDateError(parsed, {
+    isBlocked,
+    today,
+    locale,
+    inputPattern,
+    isDatetime,
+    timePattern,
+  });
+
+  if (error || parsed === null) {
+    setInputError(error);
+
+    return;
+  }
+
+  const merged = mergeTypedDateTime(
+    parsed,
+    value,
+    isDatetime,
+    /(\d{1,2}:\d{2})/.test(inputText),
+  );
+
+  setInputError(null);
+
+  const unchanged =
+    value instanceof Date &&
+    (isDatetime
+      ? value.getTime() === merged.getTime()
+      : isSameDay(value, merged));
+
+  if (unchanged) {
+    const formattedDate = formatDateValue(merged, {
+      locale,
+      timeZone,
+      pattern: inputPattern,
+    });
+
+    setInputText(
+      isDatetime
+        ? `${formattedDate} ${format(merged, timePattern ?? "HH:mm")}`
+        : formattedDate,
+    );
+  } else {
+    emitChange(merged);
+    setMonth(startOfMonth(merged));
+  }
+}
+
+function useDatePickerTypedInput(options: UseDatePickerTypedInputOptions) {
+  const {
+    locale,
+    timeZone,
+    displayFormat,
+    value,
+    editable,
+    isDatetime,
+    timePattern,
+  } = options;
+
+  const inputPattern = displayFormat ?? "P";
+  const [inputText, setInputText] = React.useState("");
+  const [inputError, setInputError] = React.useState<string | null>(null);
+  const valueKey = value instanceof Date ? value.getTime() : undefined;
+
+  const inputPatterns = dateInputPatterns(
+    inputPattern,
+    isDatetime,
+    timePattern,
+  );
+
+  React.useEffect(() => {
+    if (!editable) return;
+
+    if (value instanceof Date && isValid(value)) {
+      const formattedDate = formatDateValue(value, {
+        locale,
+        timeZone,
+        pattern: inputPattern,
+      });
+
+      setInputText(
+        isDatetime
+          ? `${formattedDate} ${format(value, timePattern ?? "HH:mm")}`
+          : formattedDate,
       );
+    } else {
+      setInputText("");
+    }
 
-    return list;
-  }, [minDate, maxDate, disabledDays]);
+    setInputError(null);
+    // valueKey stands in for `value` so a new Date with the same time doesn't reset typing.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    editable,
+    valueKey,
+    locale,
+    timeZone,
+    inputPattern,
+    isDatetime,
+    timePattern,
+  ]);
 
-  const isBlocked = (d: Date) =>
-    blockedMatchers.length > 0 && dateMatchModifiers(d, blockedMatchers);
+  const commitInput = () => {
+    const parsed = parseDateInput(inputText, {
+      locale,
+      timeZone,
+      formats: inputPatterns,
+      preserveTime: isDatetime,
+    });
 
-  const isPresetBlocked = (v: Date | DateRange) =>
-    v instanceof Date
-      ? isBlocked(v)
-      : (!!v.from && isBlocked(v.from)) || (!!v.to && isBlocked(v.to));
+    commitTypedDate({
+      parsed,
+      inputText,
+      inputPattern,
+      options,
+      setInputText,
+      setInputError,
+    });
+  };
 
+  return {
+    inputPattern,
+    inputText,
+    setInputText,
+    inputError,
+    setInputError,
+    commitInput,
+  };
+}
+
+function useDatePickerHandlers({
+  applyMode,
+  effectiveCloseOnSelect,
+  pendingValue,
+  setPendingValue,
+  setMonth,
+  today,
+  currentValue,
+  emitChange,
+  closePopover,
+}: {
+  applyMode: ApplyMode;
+  effectiveCloseOnSelect: boolean;
+  pendingValue: DateValue;
+  setPendingValue: React.Dispatch<React.SetStateAction<DateValue>>;
+  setMonth: React.Dispatch<React.SetStateAction<Date>>;
+  today: Date;
+  currentValue: DateValue;
+  emitChange: (next: DateValue) => void;
+  closePopover: () => void;
+}) {
   const handleSelect = (next: DateValue) => {
     if (applyMode === "confirm") {
       setPendingValue(next);
@@ -868,20 +777,6 @@ function useDatePickerState4(state: ReturnType<typeof useDatePickerState3>) {
     if (effectiveCloseOnSelect && complete) closePopover();
   };
 
-  return { ...state, isBlocked, isPresetBlocked, handleSelect };
-}
-
-function useDatePickerState5(state: ReturnType<typeof useDatePickerState4>) {
-  const {
-    pendingValue,
-    setMonth,
-    today,
-    currentValue,
-    emitChange,
-    closePopover,
-    handleSelect,
-  } = state;
-
   /** Day click in datetime mode: keep the picked time-of-day (default 00:00). */
   const handleDatetimeSelect = (day: Date | undefined) => {
     if (!day) return handleSelect(undefined);
@@ -891,14 +786,7 @@ function useDatePickerState5(state: ReturnType<typeof useDatePickerState4>) {
         ? currentValue
         : undefined;
 
-    const next = setFields(day, {
-      hours: source?.getHours() ?? 0,
-      minutes: source?.getMinutes() ?? 0,
-      seconds: source?.getSeconds() ?? 0,
-      milliseconds: 0,
-    });
-
-    handleSelect(next);
+    handleSelect(mergeDateAndTime(day, source));
   };
 
   /** Time column change in datetime mode: merge into the date part. */
@@ -910,14 +798,7 @@ function useDatePickerState5(state: ReturnType<typeof useDatePickerState4>) {
         ? currentValue
         : startOfDay(today);
 
-    handleSelect(
-      setFields(base, {
-        hours: time.getHours(),
-        minutes: time.getMinutes(),
-        seconds: time.getSeconds(),
-        milliseconds: 0,
-      }),
-    );
+    handleSelect(mergeDateAndTime(base, time));
   };
 
   const handlePreset = (presetValue: Date | DateRange) => {
@@ -933,7 +814,7 @@ function useDatePickerState5(state: ReturnType<typeof useDatePickerState4>) {
   };
 
   return {
-    ...state,
+    handleSelect,
     handleDatetimeSelect,
     handleDatetimeTimeChange,
     handlePreset,
@@ -941,303 +822,198 @@ function useDatePickerState5(state: ReturnType<typeof useDatePickerState4>) {
   };
 }
 
-function useDatePickerState6(state: ReturnType<typeof useDatePickerState5>) {
-  const { isRange, pendingValue, emitChange, focusTrigger } = state;
+function DatePicker(input: DatePickerProps) {
+  const setup = useDatePickerSetup(input);
+  const { props } = setup;
+
+  const popover = useDatePickerPopover({
+    openProp: setup.open,
+    onOpenChange: setup.onOpenChange,
+    value: props.value,
+    today: setup.today,
+    applyMode: setup.applyMode,
+  });
+
+  const { isBlocked, isPresetBlocked } = useDatePickerBlocking(
+    setup.minDate,
+    setup.maxDate,
+    setup.disabledDays,
+  );
+
+  const emitChange = (next: DateValue) => {
+    if (props.mode === "range")
+      props.onChange?.(isDateRange(next) ? next : undefined);
+    else props.onChange?.(next instanceof Date ? next : undefined);
+  };
+
+  const handlers = useDatePickerHandlers({
+    applyMode: setup.applyMode,
+    effectiveCloseOnSelect: setup.effectiveCloseOnSelect,
+    pendingValue: popover.pendingValue,
+    setPendingValue: popover.setPendingValue,
+    setMonth: popover.setMonth,
+    today: setup.today,
+    currentValue: popover.currentValue,
+    emitChange,
+    closePopover: popover.closePopover,
+  });
+
+  const typed = useDatePickerTypedInput({
+    locale: setup.locale,
+    timeZone: setup.timeZone,
+    displayFormat: setup.displayFormat,
+    value: props.value,
+    editable: setup.editable,
+    isDatetime: setup.isDatetime,
+    timePattern: setup.timePattern,
+    today: setup.today,
+    emitChange,
+    setMonth: popover.setMonth,
+    isBlocked,
+  });
+
+  const handleClear = () => {
+    emitChange(undefined);
+    typed.setInputText("");
+    typed.setInputError(null);
+    (setup.editable ? setup.inputRef : setup.triggerRef).current?.focus();
+  };
+
+  return renderDatePicker({
+    setup,
+    popover,
+    handlers,
+    typed,
+    isPresetBlocked,
+    handleClear,
+  });
+}
+
+export { DatePicker, datePickerTriggerVariants, singlePresets, rangePresets };
+
+export type {
+  DatePickerProps,
+  DatePickerSingleProps,
+  DatePickerRangeProps,
+  DatePreset,
+  ApplyMode,
+};
+
+const eq = (x?: Date, y?: Date) =>
+  (!x && !y) || (!!x && !!y && isSameDay(x, y));
+
+interface DatePickerViewModel {
+  setup: ReturnType<typeof useDatePickerSetup>;
+  popover: ReturnType<typeof useDatePickerPopover>;
+  handlers: ReturnType<typeof useDatePickerHandlers>;
+  typed: ReturnType<typeof useDatePickerTypedInput>;
+  isPresetBlocked: (v: Date | DateRange) => boolean;
+  handleClear: () => void;
+}
+
+// oxlint-disable-next-line eslint/max-lines-per-function, eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
+function renderDatePicker({
+  setup,
+  popover,
+  handlers,
+  typed,
+  isPresetBlocked,
+  handleClear,
+}: DatePickerViewModel) {
+  const {
+    props,
+    variant,
+    size,
+    placeholder,
+    disabled,
+    disabledDays,
+    minDate,
+    maxDate,
+    showPresets,
+    presets,
+    applyMode,
+    locale,
+    timeZone,
+    weekStartsOn,
+    markers,
+    displayFormat,
+    required,
+    invalid,
+    ariaLabel,
+    className,
+    isRange,
+    resolvedSize,
+    editable,
+    isDatetime,
+    timeGranularity,
+    timeCycle,
+    timePattern,
+    baseId,
+    popoverId,
+    errorId,
+    anchorRef,
+    triggerRef,
+    inputRef,
+    numberOfMonths,
+    today,
+  } = setup;
+
+  const {
+    isOpen,
+    handleOpenChange,
+    pendingValue,
+    month,
+    setMonth,
+    currentValue,
+    closePopover,
+    openPopover,
+  } = popover;
+
+  const {
+    handleSelect,
+    handleDatetimeSelect,
+    handleDatetimeTimeChange,
+    handlePreset,
+    handleApply,
+  } = handlers;
+
+  const { inputPattern, inputText, setInputText, inputError, commitInput } =
+    typed;
+
+  const { value } = props;
 
   const canApply = isRange
     ? isDateRange(pendingValue) && !!pendingValue.from && !!pendingValue.to
     : pendingValue instanceof Date;
 
-  const inputState = useDatePickerTypedInput(state);
-
-  const handleClear = () => {
-    emitChange(undefined);
-    inputState.setInputText("");
-    inputState.setInputError(null);
-    focusTrigger();
-  };
-
-  return {
-    ...state,
-    canApply,
-    handleClear,
-    ...inputState,
-  };
-}
-
-function useDatePickerTypedInput(
-  state: ReturnType<typeof useDatePickerState5>,
-) {
-  const {
-    locale,
-    timeZone,
-    displayFormat,
-    value,
-    editable,
-    isDatetime,
-    timePattern,
-    today,
-    emitChange,
-    setMonth,
-    isBlocked,
-  } = state;
-
-  const inputPattern = displayFormat ?? "P";
-
-  const [inputText, setInputText] = React.useState("");
-
-  const [inputError, setInputError] = React.useState<string | null>(null);
-
-  const valueKey = value instanceof Date ? value.getTime() : undefined;
-
-  const inputPatterns = dateInputPatterns(
-    inputPattern,
-    isDatetime,
-    timePattern,
-  );
-
-  React.useEffect(() => {
-    if (!editable) return;
-    setInputText(
-      value instanceof Date
-        ? formatDateValue(value, { locale, timeZone, pattern: inputPattern })
-        : "",
-    );
-    setInputError(null);
-    // valueKey stands in for `value` so a new Date with the same time doesn't reset typing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editable, valueKey, locale, timeZone, inputPattern]);
-
-  const commitInput = () => {
-    const parsed = parseDateInput(inputText, {
-      locale,
-      timeZone,
-      formats: inputPatterns,
-    });
-
-    if (parsed === undefined) {
-      resolveEmptyDateInput(parsed, value, emitChange, setInputError);
-
-      return;
-    }
-
-    if (parsed === null) {
-      resolveInvalidDateInput(parsed, {
-        isDatetime,
-        today,
-        locale,
-        inputPattern,
-        timePattern,
-        setInputError,
-      });
-
-      return;
-    }
-
-    if (resolveBlockedDateInput(parsed, isBlocked, setInputError)) return;
-
-    const hasTime = /(\d{1,2}:\d{2})/.test(inputText);
-
-    const merged = mergeDateInputTime(parsed, value, isDatetime, hasTime);
-
-    setInputError(null);
-
-    if (value instanceof Date && isSameDay(value, parsed)) {
-      setInputText(
-        formatDateValue(merged, { locale, timeZone, pattern: inputPattern }),
-      );
-    } else {
-      emitChange(merged);
-      setMonth(startOfMonth(parsed));
-    }
-  };
-
-  return {
-    inputPattern,
-    inputText,
-    setInputText,
-    inputError,
-    setInputError,
-    commitInput,
-  };
-}
-
-function resolveEmptyDateInput(
-  parsed: Date | null | undefined,
-  value: DateValue,
-  emitChange: (value: DateValue) => void,
-  setInputError: React.Dispatch<React.SetStateAction<string | null>>,
-) {
-  if (parsed !== undefined) return false;
-  setInputError(null);
-
-  if (value) emitChange(undefined);
-
-  return true;
-}
-
-function resolveInvalidDateInput(
-  parsed: Date | null | undefined,
-  options: {
-    isDatetime: boolean;
-    today: Date;
-    locale?: Locale;
-    inputPattern: string;
-    timePattern: string | undefined;
-    setInputError: React.Dispatch<React.SetStateAction<string | null>>;
-  },
-) {
-  if (parsed !== null) return false;
-
-  const {
-    isDatetime,
-    today,
-    locale,
-    inputPattern,
-    timePattern,
-    setInputError,
-  } = options;
-
-  const example = isDatetime
-    ? formatDateValue(today, {
-        locale,
-        pattern: `${inputPattern} ${timePattern}`,
-      })
-    : formatDateValue(today, { locale, pattern: inputPattern });
-
-  setInputError(`Enter a date like ${example}`);
-
-  return true;
-}
-
-function resolveBlockedDateInput(
-  parsed: Date | null | undefined,
-  isBlocked: (date: Date) => boolean,
-  setInputError: React.Dispatch<React.SetStateAction<string | null>>,
-) {
-  if (!parsed || !isBlocked(parsed)) return false;
-  setInputError("That date isn't available");
-
-  return true;
-}
-
-function mergeDateInputTime(
-  parsed: Date,
-  value: DateValue,
-  isDatetime: boolean,
-  hasTime: boolean,
-) {
-  if (!isDatetime || hasTime || !(value instanceof Date) || !isValid(value)) {
-    return parsed;
-  }
-
-  return setFields(parsed, {
-    hours: value.getHours(),
-    minutes: value.getMinutes(),
-    seconds: value.getSeconds(),
-    milliseconds: 0,
-  });
-}
-
-function useDatePickerState7(state: ReturnType<typeof useDatePickerState6>) {
-  const {
-    props,
-    placeholder,
-    locale,
-    timeZone,
-    displayFormat,
-    value,
-    isDatetime,
-    timePattern,
-  } = state;
-
-  const resolveLabel1 = () => {
-    if (isDatetime) {
-      if (value instanceof Date && isValid(value)) {
-        return `${formatDateValue(value, {
-          locale,
-          timeZone,
-          pattern: displayFormat,
-        })} ${format(value, timePattern ?? "HH:mm")}`;
-      }
-
-      return formatDateValue(value, {
-        locale,
-        timeZone,
-        pattern: displayFormat,
-        placeholder: placeholder ?? "Select date & time",
-      });
-    }
-
-    return formatDateValue(value, {
-      locale,
-      timeZone,
-      pattern: displayFormat,
-      placeholder,
-    });
-  };
-
-  const resolveRangeNames2 = () => {
-    if (props.mode === "range" && props.name) {
-      if (isStringProp(props.name)) {
-        return { from: `${props.name}_from`, to: `${props.name}_to` };
-      }
-
-      return props.name;
-    }
-
-    return undefined;
-  };
-
-  const resolveValue3 = () => {
-    if (value instanceof Date && isValid(value)) {
-      if (isDatetime) {
-        return toISODateTime(value);
-      }
-
-      return toISODate(value);
-    }
-
-    return "" as const;
-  };
-
-  return { ...state, resolveLabel1, resolveRangeNames2, resolveValue3 };
-}
-
-function useDatePickerActions(state: ReturnType<typeof useDatePickerState7>) {
-  const {
-    props,
-    disabledDays,
-    minDate,
-    maxDate,
-    locale,
-    timeZone,
-    weekStartsOn,
-    markers,
-    invalid,
-    value,
-    resolvedSize,
-    errorId,
-    numberOfMonths,
-    month,
-    setMonth,
-    inputError,
-    resolveLabel1,
-    resolveRangeNames2,
-  } = state;
-
   const hasValue = isDateRange(value) ? !!value.from : !!value;
+  const isInvalid = invalid || !!inputError;
+  const rangeNames = resolveRangeFieldNames(props);
 
-  const label = resolveLabel1();
+  const label = resolveDatePickerLabel(value, {
+    isDatetime,
+    locale,
+    timeZone,
+    displayFormat,
+    timePattern,
+    placeholder,
+  });
 
   const describedBy =
     [props["aria-describedby"], inputError ? errorId : undefined]
       .filter(Boolean)
       .join(" ") || undefined;
 
-  const isInvalid = invalid || !!inputError;
+  let hiddenSingleValue = "";
 
-  const rangeNames = resolveRangeNames2();
+  if (
+    props.mode !== "range" &&
+    props.name &&
+    value instanceof Date &&
+    isValid(value)
+  ) {
+    hiddenSingleValue = isDatetime ? toISODateTime(value) : toISODate(value);
+  }
 
   const calendarShared = {
     size: resolvedSize,
@@ -1254,75 +1030,6 @@ function useDatePickerActions(state: ReturnType<typeof useDatePickerState7>) {
     autoFocus: true,
   } as const;
 
-  return {
-    ...state,
-    hasValue,
-    label,
-    describedBy,
-    isInvalid,
-    rangeNames,
-    calendarShared,
-  };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function, eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderDatePicker({
-  props,
-  variant,
-  size,
-  placeholder,
-  disabled,
-  showPresets,
-  presets,
-  applyMode,
-  locale,
-  timeZone,
-  displayFormat,
-  required,
-  ariaLabel,
-  className,
-  isRange,
-  value,
-  resolvedSize,
-  editable,
-  isDatetime,
-  timeGranularity,
-  timeCycle,
-  timePattern,
-  baseId,
-  popoverId,
-  errorId,
-  anchorRef,
-  triggerRef,
-  inputRef,
-  isOpen,
-  handleOpenChange,
-  pendingValue,
-  today,
-  currentValue,
-  closePopover,
-  openPopover,
-  isPresetBlocked,
-  handleSelect,
-  handleDatetimeSelect,
-  handleDatetimeTimeChange,
-  handlePreset,
-  handleApply,
-  canApply,
-  handleClear,
-  inputPattern,
-  inputText,
-  setInputText,
-  inputError,
-  commitInput,
-  resolveValue3,
-  hasValue,
-  label,
-  describedBy,
-  isInvalid,
-  rangeNames,
-  calendarShared,
-}: ReturnType<typeof useDatePickerActions>) {
   return (
     <div data-slot="date-picker" className={cn("relative w-full", className)}>
       <Popover open={isOpen} onOpenChange={handleOpenChange}>
@@ -1332,42 +1039,79 @@ function renderDatePicker({
           data-disabled={disabled || undefined}
           data-invalid={isInvalid || undefined}
         >
-          {editable
-            ? renderDatePickerSectionPart1({
-                inputRef,
-                baseId,
-                inputText,
-                today,
-                locale,
-                inputPattern,
-                disabled,
-                required,
-                ariaLabel,
-                isInvalid,
-                describedBy,
-                setInputText,
-                commitInput,
-                openPopover,
-                triggerRef,
-                popoverId,
-                isOpen,
-                resolvedSize,
-              })
-            : renderDatePickerSectionPart2({
-                triggerRef,
-                baseId,
-                popoverId,
-                isOpen,
-                ariaLabel,
-                isRange,
-                hasValue,
-                label,
-                describedBy,
-                isInvalid,
-                required,
-                disabled,
-                resolvedSize,
-              })}
+          {editable ? (
+            <>
+              <input
+                ref={inputRef}
+                id={baseId}
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                value={inputText}
+                placeholder={formatDateValue(today, {
+                  locale,
+                  pattern: inputPattern,
+                })}
+                disabled={disabled}
+                required={required}
+                aria-label={ariaLabel}
+                aria-invalid={isInvalid || undefined}
+                aria-describedby={describedBy}
+                onChange={(e) => setInputText(e.target.value)}
+                onBlur={commitInput}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    commitInput();
+                  } else if (e.altKey && e.key === "ArrowDown") {
+                    e.preventDefault();
+                    openPopover();
+                  }
+                }}
+                className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-muted-foreground"
+              />
+              <PopoverTrigger
+                ref={triggerRef}
+                aria-haspopup="dialog"
+                aria-expanded={isOpen}
+                aria-controls={popoverId}
+                aria-label="Open calendar"
+                disabled={disabled}
+                className="-mr-1 rounded p-1 text-muted-foreground outline-none hover:bg-muted"
+              >
+                <IconCalendar aria-hidden className={iconSize[resolvedSize]} />
+              </PopoverTrigger>
+            </>
+          ) : (
+            <PopoverTrigger
+              ref={triggerRef}
+              id={baseId}
+              // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The button is the APG date-picker combobox invoker for a calendar dialog, rather than a text input or select.
+              role="combobox"
+              aria-haspopup="dialog"
+              aria-expanded={isOpen}
+              aria-controls={popoverId}
+              aria-label={`${ariaLabel ?? (isRange ? "Date range" : "Date")}: ${hasValue ? label : "not selected"}`}
+              aria-describedby={describedBy}
+              aria-invalid={isInvalid || undefined}
+              aria-required={required || undefined}
+              disabled={disabled}
+              className="flex h-full min-w-0 flex-1 items-center gap-2 text-left outline-none"
+            >
+              <IconCalendar
+                aria-hidden
+                className={cn(
+                  iconSize[resolvedSize],
+                  "shrink-0 text-muted-foreground",
+                )}
+              />
+              <span
+                className={cn("truncate", !hasValue && "text-muted-foreground")}
+              >
+                {label}
+              </span>
+            </PopoverTrigger>
+          )}
 
           {hasValue && !disabled && (
             <button
@@ -1392,9 +1136,24 @@ function renderDatePicker({
         )}
 
         {props.mode !== "range" && props.name && (
-          <input type="hidden" name={props.name} value={resolveValue3()} />
+          <input type="hidden" name={props.name} value={hiddenSingleValue} />
         )}
-        {rangeNames && renderDatePickerSectionPart3({ rangeNames, value })}
+        {rangeNames && (
+          <>
+            <input
+              type="hidden"
+              name={rangeNames.from}
+              value={
+                isDateRange(value) && value.from ? toISODate(value.from) : ""
+              }
+            />
+            <input
+              type="hidden"
+              name={rangeNames.to}
+              value={isDateRange(value) && value.to ? toISODate(value.to) : ""}
+            />
+          </>
+        )}
 
         <PopoverContent
           id={popoverId}
@@ -1411,16 +1170,45 @@ function renderDatePicker({
         >
           <div className="flex flex-col">
             <div className="flex flex-col max-sm:items-center sm:flex-row">
-              {showPresets &&
-                presets.length > 0 &&
-                renderDatePickerSectionPart4({
-                  presets,
-                  today,
-                  currentValue,
-                  isPresetBlocked,
-                  handlePreset,
-                  resolvedSize,
-                })}
+              {showPresets && presets.length > 0 && (
+                // kira-kit-ignore spacing-scale: 150px picker sidebar min-width on the documented non-change ladder
+                <div
+                  // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
+                  role="group"
+                  aria-label="Quick select"
+                  className="flex gap-1 overflow-x-auto border-b border-border p-2 max-sm:w-full max-sm:scrollbar-hide sm:min-w-37.5 sm:flex-col sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3"
+                >
+                  <p
+                    aria-hidden
+                    className="mb-2 hidden px-3 text-xs font-semibold text-muted-foreground sm:block"
+                  >
+                    Quick select
+                  </p>
+                  {presets.map((preset) => {
+                    const presetValue = preset.getValue(today);
+                    const active = sameValue(presetValue, currentValue);
+
+                    return (
+                      <button
+                        key={preset.label}
+                        type="button"
+                        aria-pressed={active}
+                        disabled={isPresetBlocked(presetValue)}
+                        onClick={() => handlePreset(presetValue)}
+                        className={cn(
+                          "shrink-0 whitespace-nowrap rounded-lg px-3 py-1.5 text-left font-medium transition-colors max-sm:min-h-11",
+                          "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          "disabled:pointer-events-none disabled:opacity-40",
+                          active && "bg-primary/10 text-primary",
+                          textSize[resolvedSize],
+                        )}
+                      >
+                        {preset.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               {props.mode === "range" ? (
                 <Calendar
@@ -1446,30 +1234,59 @@ function renderDatePicker({
                 />
               )}
 
-              {isDatetime &&
-                renderDatePickerSectionPart5({
-                  currentValue,
-                  handleDatetimeTimeChange,
-                  timeGranularity,
-                  timeCycle,
-                  resolvedSize,
-                })}
+              {isDatetime && (
+                <div className="border-t border-border sm:border-t-0 sm:border-l">
+                  <TimePicker
+                    popover={false}
+                    value={
+                      currentValue instanceof Date ? currentValue : undefined
+                    }
+                    onChange={handleDatetimeTimeChange}
+                    granularity={timeGranularity}
+                    hourCycle={timeCycle}
+                    ariaLabel="Time of day"
+                    size={resolvedSize}
+                  />
+                </div>
+              )}
             </div>
 
-            {applyMode === "confirm" &&
-              renderDatePickerSectionPart6({
-                resolvedSize,
-                isDatetime,
-                pendingValue,
-                locale,
-                timeZone,
-                displayFormat,
-                timePattern,
-                placeholder,
-                closePopover,
-                handleApply,
-                canApply,
-              })}
+            {applyMode === "confirm" && (
+              <div className="flex items-center justify-between gap-2 border-t border-border p-3">
+                <p
+                  aria-live="polite"
+                  className={cn(
+                    "truncate text-muted-foreground",
+                    textSize[resolvedSize],
+                  )}
+                >
+                  {resolveDatePickerLabel(pendingValue, {
+                    isDatetime,
+                    locale,
+                    timeZone,
+                    displayFormat,
+                    timePattern,
+                    placeholder,
+                  })}
+                </p>
+                <div className="flex shrink-0 items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size={resolvedSize === "lg" ? "default" : "sm"}
+                    onClick={closePopover}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size={resolvedSize === "lg" ? "default" : "sm"}
+                    onClick={handleApply}
+                    disabled={!canApply}
+                  >
+                    Apply
+                  </Button>
+                </div>
+              </div>
+            )}
           </div>
         </PopoverContent>
       </Popover>

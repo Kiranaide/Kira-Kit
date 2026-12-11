@@ -875,7 +875,7 @@ export default function RouteLoadingPage() {
       <PageHeader
         title="Route Loading"
         description="Framework-agnostic Vite cold-boot plugin plus unified RouteNavigationShell, bindNavigationLifecycle router seam, delayed loading controller, passive scrim overlay, and status indicator for slow navigations."
-        version="v1.4.1"
+        version="v1.4.2"
       />
 
       <FeatureGrid
@@ -1640,6 +1640,18 @@ const routeLoadingAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const routeLoadingChangelogEntries = [
+  {
+    version: "1.4.2",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Immediate elapsed counter sync and idle finish guard",
+        description:
+          "Synced the elapsed seconds counter immediately when the status surface reveals instead of waiting for the first 500ms interval tick, and ignored duplicate finish() calls while idle so in-flight hairline completion animations are not cut short.",
+      },
+    ],
+  },
   {
     version: "1.4.1",
     date: "03 December 2026",

@@ -682,7 +682,8 @@ function ScrollDemo() {
   return (
     <div className="max-w-md space-y-2">
       <h3 className="font-medium text-sm text-muted-foreground">
-        Horizontally scrollable with edge fade masks
+        Horizontally scrollable with dynamic edge fades, mouse wheel, and scroll
+        buttons
       </h3>
       <KiraBreadcrumb items={scrollDeepItems} overflow="scroll" homeIcon />
     </div>
@@ -844,7 +845,7 @@ export default function BreadcrumbDemoPage() {
       <PageHeader
         title="Breadcrumb"
         description="Accessible breadcrumb navigation with Schema.org structured data for SEO, responsive collapse, Base UI render prop integration, and pathname auto-generation."
-        version="v2.1.0"
+        version="v2.1.1"
         badge={<Badge variant="outline">Enhanced</Badge>}
       />
 
@@ -1057,7 +1058,7 @@ const breadcrumbPageDemoTabs = [
     demo: (
       <DemoWrapper
         title="Scroll Overflow"
-        description="A horizontally scrollable trail with edge fade masks — a mobile-friendly alternative to ellipsis collapsing."
+        description="A horizontally scrollable trail with dynamic edge fade masks, vertical mouse-wheel scrolling, and contextual left/right scroll buttons."
         code={scrollCode}
       >
         <ScrollDemo />
@@ -1612,6 +1613,19 @@ const breadcrumbPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const breadcrumbPageChangelogEntries = [
+  {
+    version: "2.1.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Menu link activation, mouse-friendly scroll overflow, and collapse bounds",
+        description:
+          "Enhanced overflow='scroll' with dynamic edge fade masks, vertical mouse-wheel horizontal scrolling, and contextual left/right scroll buttons; migrated ellipsis and mobile menu links onto Menu.LinkItem for native keyboard/full-row activation; prevented collapse props from leaking onto nav; guarded zero/overlapping collapse and truncateMiddle bounds; respected jsonLd={false} in responsive/collapse modes; escaped JSON-LD script output; normalized basePath trailing slashes; and kept BreadcrumbCopy confirmation visible under reduced motion while preserving consumer onClick.",
+      },
+    ],
+  },
   {
     version: "2.1.0",
     date: "3 November 2026",

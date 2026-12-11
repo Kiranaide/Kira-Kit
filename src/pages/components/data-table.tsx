@@ -13,7 +13,6 @@ import {
   DataTableContent,
   DataTablePagination,
   DataTableColumnHeader,
-  DataTableSkeleton,
   DataTableEmptyState,
   DataTableBulkActions,
   DataTableDensityToggle,
@@ -720,27 +719,26 @@ const selectionCode = `const selectionColumns: ColumnDef<User, unknown>[] = [
   </div>
 </DataTableRoot>`;
 
-const statesCode = `const [showSkeleton, setShowSkeleton] = React.useState(false);
-const [showEmpty, setShowEmpty] = React.useState(false);
+const statesCode = `const [mode, setMode] = React.useState<"ready" | "initial-loading" | "refetching" | "empty">("ready");
+const [view, setView] = React.useState<"table" | "cards">("table");
 
-{showSkeleton ? (
-  <DataTableSkeleton rows={5} columns={5} showHeader />
-) : (
-  <DataTableRoot columns={rendererColumns} data={data}>
-    <DataTableContent />
-  </DataTableRoot>
-)}
-
-<DataTableRoot columns={rendererColumns} data={showEmpty ? [] : data}>
-  {showEmpty ? (
-    <DataTableEmptyState
-      title="No users found"
-      description="Try adjusting your search or filters"
-      action={<Button>Add New User</Button>}
-    />
-  ) : (
-    <DataTableContent />
-  )}
+<DataTableRoot
+  columns={rendererColumns}
+  data={mode === "ready" || mode === "refetching" ? data : []}
+  isLoading={mode === "initial-loading"}
+  isFetching={mode === "refetching"}
+>
+  <DataTableContent
+    view={view}
+    skeletonRows={5}
+    emptyState={
+      <DataTableEmptyState
+        title="No users found"
+        description="Try adjusting your search or filters"
+        action={<Button size="sm">Add New User</Button>}
+      />
+    }
+  />
 </DataTableRoot>`;
 
 const exportCode = `import { exportToCSV, exportToJSON } from "@/lib/data-table-helpers";
@@ -759,7 +757,7 @@ export default function DataTablePage() {
       <PageHeader
         title="Data Table"
         description="A powerful, modular table with sorting, filtering, pagination, card view, and preset layouts using TanStack Table. Includes KiraDataTable presets, cell renderers, bulk actions, density controls, KiraEmpty states, and full keyboard accessibility."
-        version="v3.4.0"
+        version="v3.4.2"
       />
 
       <FeatureGrid features={dataTablePageFeatureGridFeatures} />
@@ -1834,6 +1832,31 @@ const dataTablePageKeyboardShortcutsShortcuts = [
 
 const dataTablePageChangelogEntries = [
   {
+    version: "3.4.2",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "changed",
+        title: "Unified skeleton-to-data reveal and card-view refetch bar",
+        description:
+          "Added a unified 160ms motion-safe fade-and-settle transition when static, reorderable, and card views resolve from initial skeletons without row stagger or initial-paint flash, and added the top refetch progress bar to DataTableCardList for parity with table views.",
+      },
+    ],
+  },
+  {
+    version: "3.4.1",
+    date: "09 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Resize stability, virtual/reorder parity, filter sidebar, and focus fixes",
+        description:
+          "Kept DataTableRowsMemo mounted across column resizes, wired onRowClick/pending/resizable/error/refetch states in virtualized and reorderable modes, eliminated duplicate form IDs and broken '/' focus in sidebar filter mode, stopped DataTableEditableCell from stealing focus on blur, fixed uncontrolled onSortingChange, useDataTableFilters side effects/equality, colon-containing sort IDs, grid+drag cell ARIA roles, non-string empty error nodes, and untitled toolbar headings.",
+      },
+    ],
+  },
+  {
     version: "3.4.0",
     date: "28 November 2026",
     changes: [
@@ -2123,46 +2146,74 @@ function SelectionDemo() {
   );
 }
 
+type DataTableDemoState = "ready" | "initial-loading" | "refetching" | "empty";
+
+const DATA_TABLE_STATE_OPTIONS: {
+  value: DataTableDemoState;
+  label: string;
+}[] = [
+  { value: "ready", label: "Ready" },
+  { value: "initial-loading", label: "Initial load" },
+  { value: "refetching", label: "Refetching" },
+  { value: "empty", label: "Empty" },
+];
+
 function StatesDemo() {
-  const [showSkeleton, setShowSkeleton] = React.useState(false);
-  const [showEmpty, setShowEmpty] = React.useState(false);
+  const [mode, setMode] = React.useState<DataTableDemoState>("ready");
+  const [view, setView] = React.useState<"table" | "cards">("table");
+
+  const hasRows = mode === "ready" || mode === "refetching";
 
   return (
-    <div className="space-y-6">
-      <div>
-        <p className="mb-2 text-sm text-muted-foreground">Loading State</p>
-        <div className="mb-4 flex gap-2">
-          <Button size="sm" onClick={() => setShowSkeleton(!showSkeleton)}>
-            {showSkeleton ? "Show Table" : "Show Skeleton"}
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {DATA_TABLE_STATE_OPTIONS.map((option) => (
+            <Button
+              key={option.value}
+              size="sm"
+              variant={mode === option.value ? "default" : "outline"}
+              onClick={() => setMode(option.value)}
+            >
+              {option.label}
+            </Button>
+          ))}
+        </div>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            variant={view === "table" ? "secondary" : "ghost"}
+            onClick={() => setView("table")}
+          >
+            Table
+          </Button>
+          <Button
+            size="sm"
+            variant={view === "cards" ? "secondary" : "ghost"}
+            onClick={() => setView("cards")}
+          >
+            Cards
           </Button>
         </div>
-        {showSkeleton ? (
-          <DataTableSkeleton rows={5} columns={5} showHeader />
-        ) : (
-          <DataTableRoot columns={rendererColumns} data={data}>
-            <DataTableContent />
-          </DataTableRoot>
-        )}
       </div>
-      <div>
-        <p className="mb-2 text-sm text-muted-foreground">Empty State</p>
-        <div className="mb-4 flex gap-2">
-          <Button size="sm" onClick={() => setShowEmpty(!showEmpty)}>
-            {showEmpty ? "Show Data" : "Show Empty"}
-          </Button>
-        </div>
-        <DataTableRoot columns={rendererColumns} data={showEmpty ? [] : data}>
-          {showEmpty ? (
+      <DataTableRoot
+        columns={rendererColumns}
+        data={hasRows ? data : []}
+        isLoading={mode === "initial-loading"}
+        isFetching={mode === "refetching"}
+      >
+        <DataTableContent
+          view={view}
+          skeletonRows={5}
+          emptyState={
             <DataTableEmptyState
               title="No users found"
               description="Try adjusting your search or filters"
-              action={<Button>Add New User</Button>}
+              action={<Button size="sm">Add New User</Button>}
             />
-          ) : (
-            <DataTableContent />
-          )}
-        </DataTableRoot>
-      </div>
+          }
+        />
+      </DataTableRoot>
     </div>
   );
 }
@@ -2910,7 +2961,7 @@ const dataTablePageDemoTabs = [
     demo: (
       <DemoWrapper
         title="Loading & Empty States"
-        description="Show skeleton loaders while data is fetching and friendly empty states when no data is available."
+        description="Switch between Initial load, Refetching, Ready, and Empty in both Table and Cards views to inspect the skeleton-to-data 160ms reveal, top refetch progress bar, and custom empty state."
         code={statesCode}
       >
         <StatesDemo />

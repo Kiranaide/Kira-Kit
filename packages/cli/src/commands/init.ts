@@ -8,6 +8,7 @@ import {
   writeConfig,
   type KiraThemeConfig,
 } from "../lib/config";
+import { maskComments, topLevelBlocks } from "../core/css/stylesheet";
 import { KIRA_CONFIG_SCHEMA_URL } from "../core/registry/build";
 import {
   BASE_CSS,
@@ -193,6 +194,31 @@ function checkReactVersion(cwd: string): void {
   }
 }
 
+function warnMissingThemeWiring(css: string, cssRel: string): void {
+  const masked = maskComments(css);
+
+  const hasThemeMappings =
+    /@theme\b/.test(masked) &&
+    /--color-(?:background|popover)\s*:/.test(masked);
+
+  if (!hasThemeMappings) {
+    warning(
+      `${cssRel} defines :root without Tailwind v4 @theme inline color mappings (e.g. --color-popover: var(--popover)). Add @theme inline mappings or run "kira-kit init --force" so Kira components resolve semantic colors.`,
+    );
+  }
+
+  const usesMediaDark =
+    /@custom-variant\s+dark\b[^;]*prefers-color-scheme\s*:\s*dark/.test(
+      masked,
+    ) && !topLevelBlocks(css).some((block) => block.selector === ".dark");
+
+  if (usesMediaDark) {
+    info(
+      `Detected prefers-color-scheme dark mode in ${cssRel}. Run "kira-kit theme" to sync dark tokens into @media (prefers-color-scheme: dark) { :root { ... } }.`,
+    );
+  }
+}
+
 function writeBaseCss(
   cwd: string,
   options: InitOptions,
@@ -202,32 +228,36 @@ function writeBaseCss(
   const cssRel = detectCssPath(cwd);
   const cssPath = join(cwd, cssRel);
 
-  const hasTheme =
-    existsSync(cssPath) && readFileSync(cssPath, "utf-8").includes(":root");
+  const existingCss = existsSync(cssPath)
+    ? readFileSync(cssPath, "utf-8")
+    : null;
+
+  const hasTheme = existingCss !== null && existingCss.includes(":root");
 
   if (hasTheme && !options.force) {
     if (fontsRequested) {
-      const css = readFileSync(cssPath, "utf-8");
-
       const next = applyFontToCss(
-        css,
+        existingCss,
         typo.sans,
         typo.mono,
         typo.display,
         typo.headingTracking,
       );
 
-      if (next !== css) {
+      if (next !== existingCss) {
         writeFileSync(cssPath, next, "utf-8");
         success(
           `Fonts applied to ${cssRel} (${typo.sans.name} + ${typo.mono.name}).`,
         );
+
+        warnMissingThemeWiring(next, cssRel);
 
         return;
       }
     }
 
     info("A theme is already configured — leaving the CSS untouched.");
+    warnMissingThemeWiring(existingCss, cssRel);
 
     return;
   }

@@ -24,11 +24,6 @@ function asText(node: React.ReactNode): string | undefined {
   return typeof node === "string" ? node.trim() : undefined;
 }
 
-/** `${React.useId()}-error` shorthand for group/item inline-error ids. */
-function useId() {
-  return `${React.useId()}-error`;
-}
-
 const toggleGroupVariants = cva("inline-flex items-center", {
   variants: {
     variant: {
@@ -596,21 +591,6 @@ interface ToggleGroupItemProps
   "aria-label"?: string;
 }
 
-type ToggleGroupItemRenderProps = Omit<
-  ToggleGroupItemProps,
-  | "className"
-  | "value"
-  | "size"
-  | "colorVariant"
-  | "loading"
-  | "tooltip"
-  | "tooltipSide"
-  | "disabledReason"
-  | "disabled"
-  | "children"
-  | "onPressedChange"
->;
-
 /**
  * Group value state: controlled/uncontrolled resolution, the one-selected-always
  * veto, and the radio-mode `selectValue` commit. Returns everything the
@@ -677,7 +657,7 @@ function useToggleGroupState({
   return { resolvedValue, handleValueChange, selectValue };
 }
 
-/** One hidden input per selected value — see the usage note in GroupContextProvider. */
+/** One hidden input per selected value so `formData.getAll(name)` yields each entry. */
 function GroupInputs({
   name,
   resolvedValue,
@@ -700,31 +680,6 @@ function GroupInputs({
       ))}
     </>
   );
-}
-
-interface GroupRenderArgs {
-  contextValue: ToggleGroupContextValue;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  isRadio: boolean;
-  required: boolean;
-  invalid: boolean;
-  variant: VariantProps<typeof toggleGroupVariants>["variant"];
-  orientation: ToggleGroupProps["orientation"];
-  radius: VariantProps<typeof toggleGroupVariants>["radius"];
-  overflowMode: VariantProps<typeof toggleGroupVariants>["overflowMode"];
-  slide: boolean;
-  className: ToggleGroupProps["className"];
-  multiple: boolean;
-  loopFocus: boolean;
-  disabled: boolean | undefined;
-  handleValueChange: NonNullable<ToggleGroupPrimitive.Props["onValueChange"]>;
-  describedBy: string | undefined;
-  name: string | undefined;
-  resolvedValue: readonly string[];
-  children: React.ReactNode;
-  errorMessage: ToggleGroupProps["errorMessage"];
-  errorId: string;
-  props: GroupSeamArgs["rest"];
 }
 
 /**
@@ -789,96 +744,6 @@ function useRadioTabStop(
   }, [containerRef, enabled]);
 }
 
-/** Context + primitive wrapper for the group; owns the describedBy wiring. */
-function GroupContextProvider({
-  contextValue,
-  containerRef,
-  isRadio,
-  required,
-  invalid,
-  errorMessage,
-  errorId,
-  variant,
-  orientation,
-  radius,
-  overflowMode,
-  slide,
-  className,
-  multiple,
-  loopFocus,
-  disabled,
-  handleValueChange,
-  describedBy,
-  name,
-  resolvedValue,
-  children,
-  props,
-}: GroupRenderArgs) {
-  return (
-    <GroupErrorWrapper
-      invalid={invalid}
-      errorMessage={errorMessage}
-      errorId={errorId}
-    >
-      <ToggleGroupContext.Provider value={contextValue}>
-        <ToggleGroupPrimitive
-          ref={containerRef}
-          data-slot="toggle-group"
-          data-orientation={orientation}
-          // ARIA17: "For a group of radio buttons, one should use
-          // `role="radiogroup"` instead of `role="group"`." Base UI hard-codes
-          // `role="group"`; `render`'s props merge last, so this overrides it.
-          // A caller-supplied `role` wins — `toolbar` is a legitimate override.
-          render={
-            isRadio && props.role === undefined ? (
-              <div role="radiogroup" />
-            ) : undefined
-          }
-          aria-required={required || undefined}
-          aria-invalid={invalid || undefined}
-          className={(state) =>
-            cn(
-              toggleGroupVariants({
-                variant,
-                orientation,
-                radius,
-                overflowMode,
-              }),
-              slide && "relative isolate",
-              typeof className === "function" ? className(state) : className,
-            )
-          }
-          multiple={multiple}
-          loopFocus={loopFocus}
-          disabled={disabled}
-          orientation={orientation ?? "horizontal"}
-          // Base UI is driven by the same resolved value the pill, the hidden
-          // inputs, and the ARIA state read, so a cancelled or vetoed change
-          // cannot leave one of them ahead of the others.
-          value={resolvedValue}
-          onValueChange={handleValueChange}
-          {...props}
-          aria-describedby={describedBy}
-        >
-          {/* One input per selected value, so `formData.getAll(name)` yields each
-   entry separately and single-select produces one or none. Driven by
-   `resolvedValue`, the same source items and indicator read, so
-   controlled and uncontrolled modes agree by construction. */}
-          <GroupInputs name={name} resolvedValue={resolvedValue} />
-          {slide && (
-            <ToggleGroupIndicator
-              containerRef={containerRef}
-              activeKey={resolvedValue.join("|")}
-              radius={radius ?? "default"}
-            />
-          )}
-          {children}
-        </ToggleGroupPrimitive>
-      </ToggleGroupContext.Provider>
-    </GroupErrorWrapper>
-  );
-}
-
 /** Inline validation text below the group when `invalid` + `errorMessage`. */
 function GroupErrorWrapper({
   invalid,
@@ -914,28 +779,17 @@ function useToggleGroupContext({
   orientation,
   radius,
   disabled,
+  slide,
+  shapeMorph,
   multiple,
   semantics,
   showSelectedIcon,
-  shapeMorph,
   hideLabels,
-  slide,
-  resolvedValue,
+  value,
   selectValue,
-}: {
-  variant: VariantProps<typeof toggleGroupVariants>["variant"];
-  size: VariantProps<typeof toggleGroupVariants>["size"];
-  orientation: ToggleGroupProps["orientation"];
-  radius: VariantProps<typeof toggleGroupVariants>["radius"];
-  disabled: boolean | undefined;
+}: Omit<ToggleGroupContextValue, "semantics"> & {
   multiple: boolean;
   semantics: ToggleGroupSemantics;
-  showSelectedIcon: boolean;
-  shapeMorph: boolean;
-  hideLabels: boolean;
-  slide: boolean;
-  resolvedValue: readonly string[];
-  selectValue: (value: string, event: Event, trigger?: HTMLElement) => void;
 }) {
   // A formatting bar of independent toggles is `aria-pressed` per the APG;
   // only mutually-exclusive segments get the `aria-current`/radio set models.
@@ -955,7 +809,7 @@ function useToggleGroupContext({
       semantics: resolvedSemantics,
       showSelectedIcon,
       hideLabels,
-      value: resolvedValue,
+      value,
       selectValue,
     }),
     [
@@ -969,218 +823,176 @@ function useToggleGroupContext({
       resolvedSemantics,
       showSelectedIcon,
       hideLabels,
-      resolvedValue,
+      value,
       selectValue,
     ],
   );
 }
 
-/** ToggleGroup's prop defaults; spread first so callers override per prop. */
-const DEFAULT_GROUP_PROPS = {
-  variant: "default",
-  size: "default",
-  orientation: "horizontal",
-  radius: "default",
-  multiple: false,
-  loopFocus: true,
-  slidingIndicator: false,
-  overflowMode: "none",
-  semantics: "current",
-  allowEmpty: false,
-  showSelectedIcon: false,
-  shapeMorph: false,
-  required: false,
-  invalid: false,
-} as const;
+function useToggleGroup({
+  className: _className,
+  variant,
+  size,
+  orientation,
+  radius,
+  multiple,
+  slidingIndicator,
+  overflowMode,
+  semantics = "current",
+  allowEmpty,
+  showSelectedIcon,
+  shapeMorph,
+  required,
+  invalid,
+  errorMessage,
+  name: _name,
+  disabled,
+  value,
+  defaultValue,
+  onValueChange,
+  children,
+  ...rest
+}: ToggleGroupProps) {
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const errorId = `${React.useId()}-error`;
+  const resolvedOrientation = orientation ?? "horizontal";
+  const isMultiple = Boolean(multiple);
+  const isInvalid = Boolean(invalid);
+  const isRadio = semantics === "radio" && !isMultiple;
+  const slide = Boolean(slidingIndicator) && !isMultiple;
 
-/** aria-describedby chain: user value + the inline-error id when active. */
-function useGroupDescribedBy(
-  userDescribedBy: string | undefined,
-  showError: boolean,
-  errorId: string,
-) {
-  return (
-    [userDescribedBy, showError ? errorId : undefined]
+  useAriaLabelWarning("ToggleGroup", { ariaLabel: rest["aria-label"] });
+  useSegmentCapWarning(variant, React.Children.count(children));
+  useRadioTabStop(containerRef, isRadio);
+
+  const { resolvedValue, handleValueChange, selectValue } = useToggleGroupState(
+    {
+      value,
+      defaultValue,
+      multiple: isMultiple,
+      allowEmpty: Boolean(allowEmpty),
+      onValueChange,
+    },
+  );
+
+  const contextValue = useToggleGroupContext({
+    variant,
+    size,
+    orientation: resolvedOrientation,
+    radius,
+    disabled,
+    slide,
+    shapeMorph: Boolean(shapeMorph),
+    multiple: isMultiple,
+    semantics,
+    showSelectedIcon: Boolean(showSelectedIcon),
+    hideLabels: overflowMode === "hideLabels",
+    value: resolvedValue,
+    selectValue,
+  });
+
+  const describedBy =
+    [rest["aria-describedby"], isInvalid && errorMessage ? errorId : undefined]
       .filter(Boolean)
-      .join(" ") || undefined
-  );
-}
+      .join(" ") || undefined;
 
-interface GroupSeamArgs {
-  variant: ToggleGroupProps["variant"];
-  size: ToggleGroupProps["size"];
-  orientation: ToggleGroupProps["orientation"];
-  radius: ToggleGroupProps["radius"];
-  disabled: ToggleGroupProps["disabled"];
-  multiple: boolean;
-  semantics: ToggleGroupSemantics;
-  showSelectedIcon: boolean;
-  overflowMode: ToggleGroupProps["overflowMode"];
-  slide: boolean;
-  shapeMorph: boolean;
-  resolvedValue: readonly string[];
-  selectValue: ToggleGroupContextValue["selectValue"];
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  isRadio: boolean;
-  required: boolean;
-  invalid: boolean;
-  errorMessage: ToggleGroupProps["errorMessage"];
-  errorId: string;
-  className: ToggleGroupProps["className"];
-  loopFocus: boolean;
-  handleValueChange: NonNullable<ToggleGroupPrimitive.Props["onValueChange"]>;
-  name: string | undefined;
-  describedByUser: string | undefined;
-  children: React.ReactNode;
-  rest: Omit<
-    ToggleGroupProps,
-    | "className"
-    | "variant"
-    | "size"
-    | "orientation"
-    | "radius"
-    | "multiple"
-    | "loopFocus"
-    | "slidingIndicator"
-    | "overflowMode"
-    | "semantics"
-    | "allowEmpty"
-    | "showSelectedIcon"
-    | "shapeMorph"
-    | "required"
-    | "invalid"
-    | "errorMessage"
-    | "name"
-    | "disabled"
-    | "value"
-    | "defaultValue"
-    | "onValueChange"
-    | "children"
-  >;
-}
-
-/** ToggleGroup render seam: wires derived values into GroupContextProvider. */
-function GroupSeam(args: GroupSeamArgs) {
-  return (
-    <GroupContextProvider
-      contextValue={useToggleGroupContext({
-        variant: args.variant,
-        size: args.size,
-        orientation: args.orientation,
-        radius: args.radius,
-        disabled: args.disabled,
-        multiple: args.multiple,
-        semantics: args.semantics,
-        showSelectedIcon: args.showSelectedIcon,
-        shapeMorph: args.shapeMorph,
-        hideLabels: args.overflowMode === "hideLabels",
-        slide: args.slide,
-        resolvedValue: args.resolvedValue,
-        selectValue: args.selectValue,
-      })}
-      containerRef={args.containerRef}
-      isRadio={args.isRadio}
-      required={args.required}
-      invalid={args.invalid}
-      errorMessage={args.errorMessage}
-      errorId={args.errorId}
-      variant={args.variant}
-      orientation={args.orientation}
-      radius={args.radius}
-      overflowMode={args.overflowMode}
-      slide={args.slide}
-      className={args.className}
-      multiple={args.multiple}
-      loopFocus={args.loopFocus}
-      disabled={args.disabled}
-      handleValueChange={args.handleValueChange}
-      describedBy={useGroupDescribedBy(
-        args.describedByUser,
-        args.invalid && !!args.errorMessage,
-        args.errorId,
-      )}
-      name={args.name}
-      resolvedValue={args.resolvedValue}
-      props={args.rest}
-    >
-      {args.children}
-    </GroupContextProvider>
-  );
+  return {
+    containerRef,
+    errorId,
+    resolvedOrientation,
+    isMultiple,
+    isInvalid,
+    isRequired: Boolean(required),
+    isRadio,
+    slide,
+    rest,
+    resolvedValue,
+    handleValueChange,
+    contextValue,
+    describedBy,
+  };
 }
 
 function ToggleGroup(props: ToggleGroupProps) {
   const {
-    className,
-    variant,
-    size,
-    orientation,
-    radius,
-    multiple,
-    loopFocus,
-    slidingIndicator,
-    overflowMode,
-    semantics,
-    allowEmpty,
-    showSelectedIcon,
-    shapeMorph,
-    required,
-    invalid,
-    errorMessage,
-    name,
-    disabled,
-    value,
-    defaultValue,
-    onValueChange,
-    children,
-    ...rest
-  } = { ...DEFAULT_GROUP_PROPS, ...props };
+    containerRef,
+    errorId,
+    resolvedOrientation,
+    isMultiple,
+    isInvalid,
+    isRequired,
+    isRadio,
+    slide,
+    rest,
+    resolvedValue,
+    handleValueChange,
+    contextValue,
+    describedBy,
+  } = useToggleGroup(props);
 
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const errorId = useId();
-
-  useAriaLabelWarning("ToggleGroup", { ariaLabel: rest["aria-label"] });
-  useSegmentCapWarning(variant, React.Children.count(children));
-
-  const { resolvedValue, handleValueChange, selectValue } = useToggleGroupState(
-    { value, defaultValue, multiple, allowEmpty, onValueChange },
+  const groupClassName = cn(
+    toggleGroupVariants({
+      variant: props.variant,
+      orientation: resolvedOrientation,
+      radius: props.radius,
+      overflowMode: props.overflowMode,
+    }),
+    slide && "relative isolate",
   );
 
-  const isRadio = semantics === "radio" && !multiple;
-  const slide = slidingIndicator && !multiple;
-
-  useRadioTabStop(containerRef, isRadio);
-
-  // Render seam: everything ToggleGroup derived, forwarded to the provider.
   return (
-    <GroupSeam
-      variant={variant}
-      size={size}
-      orientation={orientation}
-      radius={radius}
-      disabled={disabled}
-      multiple={multiple}
-      semantics={semantics}
-      showSelectedIcon={showSelectedIcon}
-      shapeMorph={shapeMorph}
-      overflowMode={overflowMode}
-      slide={slide}
-      resolvedValue={resolvedValue}
-      selectValue={selectValue}
-      containerRef={containerRef}
-      isRadio={isRadio}
-      required={required}
-      invalid={invalid}
-      errorMessage={errorMessage}
+    <GroupErrorWrapper
+      invalid={isInvalid}
+      errorMessage={props.errorMessage}
       errorId={errorId}
-      className={className}
-      loopFocus={loopFocus}
-      handleValueChange={handleValueChange}
-      name={name}
-      describedByUser={rest["aria-describedby"]}
-      rest={rest}
     >
-      {children}
-    </GroupSeam>
+      <ToggleGroupContext.Provider value={contextValue}>
+        <ToggleGroupPrimitive
+          ref={containerRef}
+          data-slot="toggle-group"
+          data-orientation={resolvedOrientation}
+          // ARIA17: "For a group of radio buttons, one should use
+          // `role="radiogroup"` instead of `role="group"`." Base UI hard-codes
+          // `role="group"`; `render`'s props merge last, so this overrides it.
+          // A caller-supplied `role` wins — `toolbar` is a legitimate override.
+          render={
+            isRadio && rest.role === undefined ? (
+              <div role="radiogroup" />
+            ) : undefined
+          }
+          aria-required={isRequired || undefined}
+          aria-invalid={isInvalid || undefined}
+          className={(state) =>
+            cn(
+              groupClassName,
+              typeof props.className === "function"
+                ? props.className(state)
+                : props.className,
+            )
+          }
+          multiple={isMultiple}
+          disabled={props.disabled}
+          orientation={resolvedOrientation}
+          // Base UI is driven by the same resolved value the pill, the hidden
+          // inputs, and the ARIA state read, so a cancelled or vetoed change
+          // cannot leave one of them ahead of the others.
+          value={resolvedValue}
+          onValueChange={handleValueChange}
+          {...rest}
+          aria-describedby={describedBy}
+        >
+          <GroupInputs name={props.name} resolvedValue={resolvedValue} />
+          {slide && (
+            <ToggleGroupIndicator
+              containerRef={containerRef}
+              activeKey={resolvedValue.join("|")}
+              radius={props.radius ?? "default"}
+            />
+          )}
+          {props.children}
+        </ToggleGroupPrimitive>
+      </ToggleGroupContext.Provider>
+    </GroupErrorWrapper>
   );
 }
 
@@ -1223,7 +1035,7 @@ function DisabledReasonWrapper({
 
 /** Collapsed-label / disabled-reason tooltip wrapper for a group item. */
 function ItemTooltip({
-  item,
+  children,
   isDisabled,
   disabledReason,
   tooltip,
@@ -1231,7 +1043,7 @@ function ItemTooltip({
   textLabel,
   tooltipSide,
 }: {
-  item: React.ReactElement;
+  children: React.ReactElement;
   isDisabled: boolean;
   disabledReason: React.ReactNode;
   tooltip: React.ReactNode;
@@ -1246,17 +1058,17 @@ function ItemTooltip({
       ? disabledReason
       : (tooltip ?? (hideLabel ? textLabel : undefined));
 
-  if (!tooltipContent) return item;
+  if (!tooltipContent) return children;
 
   // A disabled button emits no pointer events, so the disabled-reason tooltip
   // needs a focusable anchor to carry the hover/focus target (§9).
   const trigger =
     isDisabled && disabledReason ? (
       <DisabledReasonWrapper reason={disabledReason}>
-        {item}
+        {children}
       </DisabledReasonWrapper>
     ) : (
-      item
+      children
     );
 
   return (
@@ -1279,30 +1091,25 @@ function isFocusFromItem(event: React.FocusEvent<HTMLButtonElement>) {
 }
 
 function useToggleGroupItemHandlers({
-  isDisabled,
-  isSelected,
-  useRadio,
-  useCurrent,
+  derived,
   value,
-  selectValue,
   itemRef,
   bounceEnabled,
-  springEnabled,
   onPressedChange,
-  props,
+  onFocus,
+  onClick,
 }: {
-  isDisabled: boolean;
-  isSelected: boolean;
-  useRadio: boolean;
-  useCurrent: boolean;
+  derived: ReturnType<typeof useToggleGroupItemDerived>;
   value: string;
-  selectValue: ToggleGroupContextValue["selectValue"];
   itemRef: React.RefObject<HTMLButtonElement | null>;
   bounceEnabled: boolean;
-  springEnabled: boolean;
   onPressedChange: TogglePrimitive.Props["onPressedChange"];
-  props: ToggleGroupItemRenderProps;
+  onFocus: TogglePrimitive.Props["onFocus"];
+  onClick: TogglePrimitive.Props["onClick"];
 }) {
+  const { isDisabled, isSelected, useRadio, useCurrent, morphActive, context } =
+    derived;
+
   const pressBounce = usePressBounce(itemRef, bounceEnabled);
 
   // M3 Expressive selection spring: render stays pure — the flip is detected
@@ -1318,7 +1125,7 @@ function useToggleGroupItemHandlers({
   const reducedMotion = useReducedMotion();
 
   React.useEffect(() => {
-    if (!justSelected || !springEnabled || reducedMotion || !itemRef.current) {
+    if (!justSelected || !morphActive || reducedMotion || !itemRef.current) {
       return;
     }
 
@@ -1327,7 +1134,7 @@ function useToggleGroupItemHandlers({
       { scale: 0.92 },
       { scale: 1, duration: 0.35, ease: "back.out(2)", overwrite: "auto" },
     );
-  }, [justSelected, springEnabled, reducedMotion, itemRef]);
+  }, [justSelected, morphActive, reducedMotion, itemRef]);
 
   /**
    * Selection-follows-focus (APG): Base UI owns arrow-key focus movement, so
@@ -1338,13 +1145,13 @@ function useToggleGroupItemHandlers({
   const handleFocus: NonNullable<TogglePrimitive.Props["onFocus"]> = (
     event,
   ) => {
-    props.onFocus?.(event);
+    onFocus?.(event);
 
     if (!useRadio || isSelected || isDisabled) return;
 
     if (!isFocusFromItem(event)) return;
 
-    selectValue(value, event.nativeEvent, event.currentTarget);
+    context.selectValue(value, event.nativeEvent, event.currentTarget);
   };
 
   /**
@@ -1356,13 +1163,13 @@ function useToggleGroupItemHandlers({
   const handleClick: NonNullable<TogglePrimitive.Props["onClick"]> = (
     event,
   ) => {
-    props.onClick?.(event);
+    onClick?.(event);
 
     if (!useRadio) return;
     event.preventBaseUIHandler();
 
     if (isDisabled || isSelected) return;
-    selectValue(value, event.nativeEvent, event.currentTarget);
+    context.selectValue(value, event.nativeEvent, event.currentTarget);
   };
 
   const handlePressedChange: NonNullable<
@@ -1391,10 +1198,9 @@ function useToggleGroupItemHandlers({
   return { handleFocus, handleClick, handlePressedChange, renderState };
 }
 
-/** Derived display state for a ToggleGroupItem from its props + context. */
 /** M3 morph guards: joined borders / sliding pill / set-model conflicts make
  * the morph visually inert — the spring stays off with them. */
-function useGroupMorphState(context: ToggleGroupContextValue) {
+function isShapeMorphActive(context: ToggleGroupContextValue) {
   return (
     context.shapeMorph &&
     !context.slide &&
@@ -1403,31 +1209,47 @@ function useGroupMorphState(context: ToggleGroupContextValue) {
   );
 }
 
+/** Accessible name for a group item: explicit label > collapsed text > tooltip. */
+function itemAriaLabel(
+  explicitLabel: string | undefined,
+  hideLabel: boolean,
+  textLabel: string | undefined,
+  children: React.ReactNode,
+  tooltip: React.ReactNode,
+) {
+  return (
+    explicitLabel ??
+    (hideLabel ? textLabel : undefined) ??
+    (children ? undefined : asText(tooltip))
+  );
+}
+
 function useToggleGroupItemDerived({
   size,
+  colorVariant,
   loading,
   disabled,
   value,
   children,
   tooltip,
-  props,
+  ariaLabel,
 }: {
   size: VariantProps<typeof toggleGroupItemVariants>["size"];
+  colorVariant: VariantProps<typeof toggleGroupItemVariants>["colorVariant"];
   loading: boolean;
   disabled: boolean | undefined;
   value: string;
   children: React.ReactNode;
   tooltip: React.ReactNode;
-  props: ToggleGroupItemRenderProps;
+  ariaLabel: string | undefined;
 }) {
   const context = React.useContext(ToggleGroupContext);
 
   const resolvedSize = size ?? context.size ?? "default";
   const resolvedVariant = context.variant ?? "default";
-  const isDisabled = disabled || context.disabled || loading;
+  const isDisabled = Boolean(disabled) || Boolean(context.disabled) || loading;
   const isSelected = context.value.includes(value);
-
-  const morphActive = useGroupMorphState(context);
+  const morphActive = isShapeMorphActive(context);
 
   // In `"current"` mode the item is one of a mutually-exclusive set, not an
   // on/off button — `aria-current` replaces `aria-pressed` rather than joining
@@ -1440,19 +1262,30 @@ function useToggleGroupItemDerived({
 
   // Labels are hidden visually, so the text must survive as the accessible name.
   const textLabel = asText(children);
-  const hideLabel = context.hideLabels && !!textLabel;
+  const hideLabel = context.hideLabels && Boolean(textLabel);
 
   // A non-string tooltip can't stand in as the accessible name, so it doesn't
   // silence the warning — only a real name does.
   useAriaLabelWarning("ToggleGroupItem", {
-    ariaLabel: props["aria-label"] ?? asText(tooltip),
+    ariaLabel: ariaLabel ?? asText(tooltip),
     children,
   });
+
+  const baseClassName = cn(
+    toggleGroupItemVariants({
+      variant: resolvedVariant,
+      size: resolvedSize,
+      colorVariant,
+      radius: context.radius,
+      shapeMorph: morphActive,
+      slide: context.slide,
+      hideLabel,
+    }),
+    context.slide && "z-10",
+  );
 
   return {
     context,
-    resolvedSize,
-    resolvedVariant,
     isDisabled,
     isSelected,
     useCurrent,
@@ -1460,109 +1293,33 @@ function useToggleGroupItemDerived({
     morphActive,
     textLabel,
     hideLabel,
+    baseClassName,
+    resolvedAriaLabel: itemAriaLabel(
+      ariaLabel,
+      hideLabel,
+      textLabel,
+      children,
+      tooltip,
+    ),
   };
-}
-
-function ToggleGroupItem({
-  className,
-  value,
-  size,
-  colorVariant = "default",
-  loading = false,
-  tooltip,
-  tooltipSide = "top",
-  disabledReason,
-  disabled,
-  children,
-  onPressedChange,
-  ...props
-}: ToggleGroupItemProps) {
-  const itemRef = React.useRef<HTMLButtonElement>(null);
-  const reducedMotion = useReducedMotion();
-
-  const {
-    context,
-    resolvedSize,
-    resolvedVariant,
-    isDisabled,
-    isSelected,
-    useCurrent,
-    useRadio,
-    morphActive,
-    textLabel,
-    hideLabel,
-  } = useToggleGroupItemDerived({
-    size,
-    loading,
-    disabled,
-    value,
-    children,
-    tooltip,
-    props,
-  });
-
-  const { handleFocus, handleClick, handlePressedChange, renderState } =
-    useToggleGroupItemHandlers({
-      isDisabled,
-      isSelected,
-      useRadio,
-      useCurrent,
-      value,
-      selectValue: context.selectValue,
-      itemRef,
-      bounceEnabled: !loading && !context.slide,
-      springEnabled: morphActive,
-      onPressedChange,
-      props,
-    });
-
-  // Render seam: derived state + handlers forwarded to the element builder.
-  return (
-    <GroupItemElement
-      itemRef={itemRef}
-      context={context}
-      reducedMotion={reducedMotion}
-      resolvedVariant={resolvedVariant}
-      resolvedSize={resolvedSize}
-      colorVariant={colorVariant}
-      hideLabel={hideLabel}
-      morphActive={morphActive}
-      className={className}
-      value={value}
-      isDisabled={isDisabled}
-      textLabel={textLabel}
-      tooltip={tooltip}
-      props={props}
-      handlePressedChange={handlePressedChange}
-      handleFocus={handleFocus}
-      handleClick={handleClick}
-      renderState={renderState}
-      loading={loading}
-      isSelected={isSelected}
-      disabledReason={disabledReason}
-      tooltipSide={tooltipSide}
-    >
-      {children}
-    </GroupItemElement>
-  );
 }
 
 /** ToggleGroupItem body: loading spinner, selected check, collapsed-label gate. */
 function ItemContent({
   loading,
-  reducedMotion,
   showSelectedIcon,
   isSelected,
   hideLabel,
   children,
 }: {
   loading: boolean;
-  reducedMotion: boolean;
   showSelectedIcon: boolean;
   isSelected: boolean;
   hideLabel: boolean;
   children: React.ReactNode;
 }) {
+  const reducedMotion = useReducedMotion();
+
   return (
     <>
       {loading && (
@@ -1580,133 +1337,87 @@ function ItemContent({
   );
 }
 
-interface GroupItemElementArgs {
-  itemRef: React.RefObject<HTMLButtonElement | null>;
-  context: ToggleGroupContextValue;
-  reducedMotion: boolean;
-  resolvedVariant: NonNullable<
-    VariantProps<typeof toggleGroupItemVariants>["variant"]
-  >;
-  resolvedSize: NonNullable<
-    VariantProps<typeof toggleGroupItemVariants>["size"]
-  >;
-  colorVariant: VariantProps<typeof toggleGroupItemVariants>["colorVariant"];
-  hideLabel: boolean;
-  morphActive: boolean;
-  className: ToggleGroupItemProps["className"];
-  value: string;
-  isDisabled: boolean;
-  textLabel: string | undefined;
-  tooltip: React.ReactNode;
-  props: ToggleGroupItemRenderProps;
-  handlePressedChange: NonNullable<TogglePrimitive.Props["onPressedChange"]>;
-  handleFocus: NonNullable<TogglePrimitive.Props["onFocus"]>;
-  handleClick: NonNullable<TogglePrimitive.Props["onClick"]>;
-  renderState: React.ButtonHTMLAttributes<HTMLButtonElement>;
-  loading: boolean;
-  isSelected: boolean;
-  disabledReason: React.ReactNode;
-  tooltipSide: "top" | "right" | "bottom" | "left";
-  children: React.ReactNode;
-}
-
-/** Accessible name for a group item: explicit label > collapsed text > tooltip. */
-function itemAriaLabel(
-  props: ToggleGroupItemRenderProps,
-  hideLabel: boolean,
-  textLabel: string | undefined,
-  children: React.ReactNode,
-  tooltip: React.ReactNode,
-) {
-  return (
-    props["aria-label"] ??
-    (hideLabel ? textLabel : undefined) ??
-    (children ? undefined : asText(tooltip))
-  );
-}
-
-function GroupItemElement({
-  itemRef,
-  context,
-  reducedMotion,
-  resolvedVariant,
-  resolvedSize,
-  colorVariant,
-  hideLabel,
-  morphActive,
+function ToggleGroupItem({
   className,
   value,
-  isDisabled,
-  textLabel,
+  size,
+  colorVariant = "default",
+  loading = false,
   tooltip,
-  props,
-  handlePressedChange,
-  handleFocus,
-  handleClick,
-  renderState,
-  loading,
-  isSelected,
+  tooltipSide = "top",
   disabledReason,
-  tooltipSide,
+  disabled,
   children,
-}: GroupItemElementArgs) {
-  const item = (
-    <TogglePrimitive
-      ref={itemRef}
-      data-slot="toggle-group-item"
-      data-orientation={context.orientation}
-      data-loading={loading || undefined}
-      className={(state) =>
-        cn(
-          toggleGroupItemVariants({
-            variant: resolvedVariant,
-            size: resolvedSize,
-            colorVariant,
-            radius: context.radius,
-            shapeMorph: morphActive,
-            slide: context.slide,
-            hideLabel,
-          }),
-          context.slide && "z-10",
-          typeof className === "function" ? className(state) : className,
-        )
-      }
-      value={value}
-      disabled={isDisabled}
-      aria-label={itemAriaLabel(props, hideLabel, textLabel, children, tooltip)}
-      aria-busy={loading || undefined}
-      onPressedChange={handlePressedChange}
-      {...props}
-      onFocus={handleFocus}
-      onClick={handleClick}
-      // Base UI hard-codes button semantics and `aria-pressed` on the item.
-      // `useRender`/`mergeProps` is the documented polymorphism route and
-      // `render`'s props merge last, so this is a supported override seam, not
-      // a spread-order accident: one state attribute per mode.
-      render={<button type="button" {...renderState} />}
-    >
-      <ItemContent
-        loading={loading}
-        reducedMotion={reducedMotion}
-        showSelectedIcon={context.showSelectedIcon}
-        isSelected={isSelected}
-        hideLabel={hideLabel}
-      >
-        {children}
-      </ItemContent>
-    </TogglePrimitive>
-  );
+  onPressedChange,
+  ...props
+}: ToggleGroupItemProps) {
+  const itemRef = React.useRef<HTMLButtonElement>(null);
+
+  const derived = useToggleGroupItemDerived({
+    size,
+    colorVariant,
+    loading,
+    disabled,
+    value,
+    children,
+    tooltip,
+    ariaLabel: props["aria-label"],
+  });
+
+  const handlers = useToggleGroupItemHandlers({
+    derived,
+    value,
+    itemRef,
+    bounceEnabled: !loading && !derived.context.slide,
+    onPressedChange,
+    onFocus: props.onFocus,
+    onClick: props.onClick,
+  });
 
   return (
     <ItemTooltip
-      item={item}
-      isDisabled={isDisabled}
+      isDisabled={derived.isDisabled}
       disabledReason={disabledReason}
       tooltip={tooltip}
-      hideLabel={hideLabel}
-      textLabel={textLabel}
+      hideLabel={derived.hideLabel}
+      textLabel={derived.textLabel}
       tooltipSide={tooltipSide}
-    />
+    >
+      <TogglePrimitive
+        ref={itemRef}
+        data-slot="toggle-group-item"
+        data-orientation={derived.context.orientation}
+        data-loading={loading || undefined}
+        className={(state) =>
+          cn(
+            derived.baseClassName,
+            typeof className === "function" ? className(state) : className,
+          )
+        }
+        value={value}
+        disabled={derived.isDisabled}
+        aria-label={derived.resolvedAriaLabel}
+        aria-busy={loading || undefined}
+        onPressedChange={handlers.handlePressedChange}
+        {...props}
+        onFocus={handlers.handleFocus}
+        onClick={handlers.handleClick}
+        // Base UI hard-codes button semantics and `aria-pressed` on the item.
+        // `useRender`/`mergeProps` is the documented polymorphism route and
+        // `render`'s props merge last, so this is a supported override seam, not
+        // a spread-order accident: one state attribute per mode.
+        render={<button type="button" {...handlers.renderState} />}
+      >
+        <ItemContent
+          loading={loading}
+          showSelectedIcon={derived.context.showSelectedIcon}
+          isSelected={derived.isSelected}
+          hideLabel={derived.hideLabel}
+        >
+          {children}
+        </ItemContent>
+      </TogglePrimitive>
+    </ItemTooltip>
   );
 }
 
@@ -1835,47 +1546,44 @@ function KiraToggleGroup({
       asyncErrorMessage,
     });
 
-  const group = (
-    <ToggleGroup
-      className={className}
-      multiple={multiple}
-      value={asyncActive || isControlled ? optimistic : undefined}
-      defaultValue={asyncActive || isControlled ? undefined : defaultValue}
-      onValueChange={handleValueChange}
-      aria-labelledby={label ? labelId : undefined}
-      aria-describedby={description ? descriptionId : undefined}
-      {...props}
-    >
-      <KiraGroupItems items={items} dense={dense} pending={pending} />
-    </ToggleGroup>
-  );
-
   return (
     <KiraGroupField
-      group={group}
       label={label}
       labelId={labelId}
       description={description}
       descriptionId={descriptionId}
-    />
+    >
+      <ToggleGroup
+        className={className}
+        multiple={multiple}
+        value={asyncActive || isControlled ? optimistic : undefined}
+        defaultValue={asyncActive || isControlled ? undefined : defaultValue}
+        onValueChange={handleValueChange}
+        aria-labelledby={label ? labelId : undefined}
+        aria-describedby={description ? descriptionId : undefined}
+        {...props}
+      >
+        <KiraGroupItems items={items} dense={dense} pending={pending} />
+      </ToggleGroup>
+    </KiraGroupField>
   );
 }
 
 /** Label + description chrome above/below the KiraToggleGroup group. */
 function KiraGroupField({
-  group,
+  children,
   label,
   labelId,
   description,
   descriptionId,
 }: {
-  group: React.ReactElement;
+  children: React.ReactElement;
   label: React.ReactNode;
   labelId: string;
   description: React.ReactNode;
   descriptionId: string;
 }) {
-  if (!label && !description) return group;
+  if (!label && !description) return children;
 
   return (
     <div data-slot="toggle-group-field" className="space-y-2">
@@ -1884,7 +1592,7 @@ function KiraGroupField({
           {label}
         </span>
       )}
-      {group}
+      {children}
       {description && (
         <span
           id={descriptionId}

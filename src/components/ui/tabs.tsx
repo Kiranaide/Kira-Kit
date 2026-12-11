@@ -38,7 +38,7 @@ import {
   IconPlus,
   IconX,
 } from "@tabler/icons-react";
-import { isStringProp, resolveComponentDefaults } from "@/lib/component-utils";
+import { isStringProp } from "@/lib/component-utils";
 
 interface TabsContextValue {
   orientation: "horizontal" | "vertical";
@@ -71,10 +71,14 @@ interface TabsProps extends TabsPrimitive.Root.Props {
   showIndicator?: boolean;
 }
 
-function Tabs(input: TabsProps) {
-  const { orientation, variant, color, showIndicator, className, ...props } =
-    resolveComponentDefaults(input, TABS_DEFAULTS_1);
-
+function Tabs({
+  orientation = "horizontal",
+  variant = "default",
+  color = "default",
+  showIndicator = true,
+  className,
+  ...props
+}: TabsProps) {
   return (
     <TabsContext.Provider
       value={{ orientation, variant, color, showIndicator }}
@@ -331,6 +335,37 @@ function useTabsOverflow(
   return { canStart, canEnd, hasOverflow };
 }
 
+const SCROLL_BUTTON_CONFIG = {
+  vertical: {
+    start: {
+      label: "Scroll tabs up",
+      Icon: IconChevronUp,
+      position: "top-1 left-1/2 -translate-x-1/2",
+      step: -1,
+    },
+    end: {
+      label: "Scroll tabs down",
+      Icon: IconChevronDown,
+      position: "bottom-1 left-1/2 -translate-x-1/2",
+      step: 1,
+    },
+  },
+  horizontal: {
+    start: {
+      label: "Scroll tabs left",
+      Icon: IconChevronLeft,
+      position: "left-1 top-1/2 -translate-y-1/2",
+      step: -1,
+    },
+    end: {
+      label: "Scroll tabs right",
+      Icon: IconChevronRight,
+      position: "right-1 top-1/2 -translate-y-1/2",
+      step: 1,
+    },
+  },
+} as const;
+
 function TabsScrollButton({
   direction,
   orientation,
@@ -342,39 +377,10 @@ function TabsScrollButton({
   onScrollStep: (direction: 1 | -1) => void;
   disabled?: boolean;
 }) {
-  const vertical = orientation === "vertical";
-  const backward = direction === "start";
-
-  let label: string;
-  let icon: React.ReactNode;
-  let position: string;
-  let step: 1 | -1 = 1;
-
-  if (backward) {
-    step = -1;
-  }
-
-  if (vertical && backward) {
-    label = "Scroll tabs up";
-    // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    icon = <IconChevronUp className="size-3.5" aria-hidden="true" />;
-    position = "top-1 left-1/2 -translate-x-1/2";
-  } else if (vertical) {
-    label = "Scroll tabs down";
-    // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    icon = <IconChevronDown className="size-3.5" aria-hidden="true" />;
-    position = "bottom-1 left-1/2 -translate-x-1/2";
-  } else if (backward) {
-    label = "Scroll tabs left";
-    // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    icon = <IconChevronLeft className="size-3.5" aria-hidden="true" />;
-    position = "left-1 top-1/2 -translate-y-1/2";
-  } else {
-    label = "Scroll tabs right";
-    // kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception
-    icon = <IconChevronRight className="size-3.5" aria-hidden="true" />;
-    position = "right-1 top-1/2 -translate-y-1/2";
-  }
+  const { label, Icon, position, step } =
+    SCROLL_BUTTON_CONFIG[
+      orientation === "vertical" ? "vertical" : "horizontal"
+    ][direction];
 
   return (
     <button
@@ -393,13 +399,46 @@ function TabsScrollButton({
         position,
       )}
     >
-      {icon}
+      {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
+      <Icon className="size-3.5" aria-hidden="true" />
     </button>
+  );
+}
+
+function assignDivRef(
+  ref: React.Ref<HTMLDivElement> | undefined,
+  node: HTMLDivElement | null,
+) {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React.Ref is a callback-or-RefObject union; distinguishing callback refs is required by React.
+  if (typeof ref === "function") {
+    ref(node);
+  } else if (ref) {
+    ref.current = node;
+  }
+}
+
+function scrollTabsListByStep(
+  listEl: HTMLDivElement | null,
+  orientation: "horizontal" | "vertical",
+  direction: 1 | -1,
+  reducedMotion: boolean,
+) {
+  if (!listEl) return;
+
+  const vertical = orientation === "vertical";
+  const amount = (vertical ? listEl.clientHeight : listEl.clientWidth) * 0.8;
+  const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
+
+  listEl.scrollBy(
+    vertical
+      ? { top: direction * amount, behavior }
+      : { left: direction * amount, behavior },
   );
 }
 
 // oxlint-disable-next-line complexity -- orthogonal display concern flags over one element.
 function TabsList({
+  ref,
   className,
   variant,
   showIndicator: showIndicatorProp,
@@ -407,61 +446,55 @@ function TabsList({
   children,
   ...props
 }: TabsListProps) {
-  const {
-    orientation,
-    variant: contextVariant,
-    color,
-    showIndicator: contextShowIndicator,
-  } = useTabsContext();
-
+  const ctx = useTabsContext();
   const [listEl, setListEl] = React.useState<HTMLDivElement | null>(null);
+
+  const mergedRef = React.useCallback(
+    (node: HTMLDivElement | null) => {
+      setListEl(node);
+      assignDivRef(ref, node);
+    },
+    [ref],
+  );
 
   const { canStart, canEnd, hasOverflow } = useTabsOverflow(
     listEl,
-    orientation,
+    ctx.orientation,
   );
 
   const reducedMotion = useReducedMotion();
 
-  const finalVariant = variant ?? contextVariant;
-  const shouldShowIndicator = showIndicatorProp ?? contextShowIndicator;
+  const finalVariant = variant ?? ctx.variant;
+  const shouldShowIndicator = showIndicatorProp ?? ctx.showIndicator;
 
-  const handleScrollStep = (direction: 1 | -1) => {
-    if (!listEl) return;
+  const handleScrollStep = (direction: 1 | -1) =>
+    scrollTabsListByStep(listEl, ctx.orientation, direction, reducedMotion);
 
-    const vertical = orientation === "vertical";
-    let amount: number;
-
-    if (vertical) {
-      amount = listEl.clientHeight * 0.8;
-    } else {
-      amount = listEl.clientWidth * 0.8;
-    }
-
-    let behavior: ScrollBehavior = "smooth";
-
-    if (reducedMotion) {
-      behavior = "auto";
-    }
-
-    if (vertical) {
-      listEl.scrollBy({ top: direction * amount, behavior });
-    } else {
-      listEl.scrollBy({ left: direction * amount, behavior });
-    }
-  };
-
-  const scrollableList = renderTabsListPart1({
-    finalVariant,
-    scrollable,
-    color,
-    orientation,
-    className,
-    props,
-    setListEl,
-    children,
-    shouldShowIndicator,
-  });
+  const scrollableList = (
+    <TabsPrimitive.List
+      data-slot="tabs-list"
+      data-variant={finalVariant}
+      data-scrollable={scrollable || undefined}
+      // orientation data-attr is emitted natively by Base UI — don't duplicate.
+      className={cn(
+        tabsListVariants({
+          variant: finalVariant,
+          color: ctx.color,
+          orientation: ctx.orientation,
+        }),
+        scrollable && "flex-nowrap overflow-x-auto",
+        scrollable && ctx.orientation === "vertical" && "overflow-y-auto",
+        scrollable && SCROLLBAR_NONE,
+        scrollable && "motion-safe:scroll-smooth",
+        className,
+      )}
+      {...props}
+      ref={mergedRef}
+    >
+      {children}
+      {shouldShowIndicator && <TabsIndicatorInternal />}
+    </TabsPrimitive.List>
+  );
 
   if (!scrollable) {
     return scrollableList;
@@ -470,14 +503,30 @@ function TabsList({
   // Chevron shell: absolutely-positioned buttons must anchor to a
   // non-scrolling wrapper. Inside the scroller they scroll away with content
   // and overlap edge tabs.
-  return renderTabsListScrollShellPart2({
-    scrollableList,
-    hasOverflow,
-    canStart,
-    orientation,
-    handleScrollStep,
-    canEnd,
-  });
+  return (
+    <div
+      data-slot="tabs-list-scroll-shell"
+      // w-fit: the shell must hug the list's box, otherwise the right chevron
+      // anchors past the list edge when the list has its own max-width.
+      className="relative w-fit min-w-0 max-w-full"
+    >
+      {scrollableList}
+      {hasOverflow && canStart && (
+        <TabsScrollButton
+          direction="start"
+          orientation={ctx.orientation}
+          onScrollStep={handleScrollStep}
+        />
+      )}
+      {hasOverflow && canEnd && (
+        <TabsScrollButton
+          direction="end"
+          orientation={ctx.orientation}
+          onScrollStep={handleScrollStep}
+        />
+      )}
+    </div>
+  );
 }
 
 const tabsTriggerVariants = cva(
@@ -786,7 +835,7 @@ function TabCloseAffordance({
           "h-3 w-3 transition-opacity duration-150 motion-reduce:transition-none",
           dirty &&
             !closePending &&
-            "opacity-0 group-hover:opacity-100 group-data-active:opacity-100",
+            "opacity-0 group-hover/tab-item:opacity-100 group-has-data-active/tab-item:opacity-100",
           closePending && "motion-safe:animate-pulse",
         )}
       />
@@ -795,7 +844,7 @@ function TabCloseAffordance({
         <span
           data-slot="tabs-dirty-dot"
           aria-hidden="true"
-          className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning group-hover:opacity-0 group-data-active:opacity-0"
+          className="absolute left-1/2 top-1/2 size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-warning group-hover/tab-item:opacity-0 group-has-data-active/tab-item:opacity-0"
         />
       )}
     </button>
@@ -815,33 +864,110 @@ function resolveCloseLabel(children: React.ReactNode): string {
   return "Close tab";
 }
 
+function resolveReorderLabel(children: React.ReactNode): string {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- label is app-authored ReactNode; string vs node is the domain distinction for aria-label.
+  if (isStringProp(children)) {
+    return `Reorder ${children}`;
+  }
+
+  return "Reorder tab";
+}
+
+interface TabTriggerTrailingProps {
+  badge: React.ReactNode;
+  badgeColor: NonNullable<TabsTriggerProps["badgeColor"]>;
+  dirty: boolean;
+  closable: boolean;
+}
+
+function TabTriggerTrailing({
+  badge,
+  badgeColor,
+  dirty,
+  closable,
+}: TabTriggerTrailingProps) {
+  return (
+    <>
+      {badge !== undefined && (
+        // kira-kit-ignore spacing-scale: badge/chip-tier compact padding (labels, not controls)
+        <span
+          data-slot="tabs-badge"
+          className={cn(
+            "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-medium min-w-5",
+            badgeColorClasses[badgeColor],
+          )}
+        >
+          {badge}
+        </span>
+      )}
+      {dirty && !closable && (
+        // kira-kit-ignore spacing-scale: non-control indicator dot on the compact ladder
+        <span
+          data-slot="tabs-dirty-dot"
+          aria-hidden="true"
+          className="absolute top-1.5 inset-e-1.5 size-1.5 rounded-full bg-warning group-data-active:hidden"
+        />
+      )}
+    </>
+  );
+}
+
+function TabsTriggerShell({
+  dragHandle,
+  closable,
+  dirty,
+  closePending,
+  children,
+  onClose,
+  tab,
+}: {
+  dragHandle: React.ReactNode;
+  closable: boolean;
+  dirty: boolean;
+  closePending: boolean;
+  children: React.ReactNode;
+  onClose: (e: React.MouseEvent) => void;
+  tab: React.ReactNode;
+}) {
+  if (!closable && !dragHandle) return tab;
+
+  return (
+    <span
+      data-slot="tabs-trigger-wrapper"
+      className="group/tab-item relative inline-flex items-center group-data-scrollable/list:shrink-0"
+    >
+      {dragHandle}
+      {tab}
+      {closable && (
+        <TabCloseAffordance
+          closeLabel={resolveCloseLabel(children)}
+          dirty={dirty}
+          closePending={closePending}
+          onClose={onClose}
+        />
+      )}
+    </span>
+  );
+}
+
 // oxlint-disable-next-line complexity -- linear prop fallbacks and feature slots, not nested branching.
-function TabsTrigger(input: TabsTriggerProps) {
-  const {
-    className,
-    variant,
-    color,
-    icon,
-    badge,
-    badgeColor,
-    closable,
-    onClose,
-    dirty,
-    closePending,
-    dragHandle,
-    value,
-    children,
-    ...props
-  } = resolveComponentDefaults(input, TABS_TRIGGER_DEFAULTS_2);
-
-  const {
-    orientation,
-    variant: contextVariant,
-    color: contextColor,
-  } = useTabsContext();
-
-  const finalVariant = variant ?? contextVariant;
-  const finalColor = color ?? contextColor;
+function TabsTrigger({
+  className,
+  variant,
+  color,
+  icon,
+  badge,
+  badgeColor = "default",
+  closable = false,
+  onClose,
+  dirty = false,
+  closePending = false,
+  dragHandle,
+  value,
+  children,
+  ...props
+}: TabsTriggerProps) {
+  const ctx = useTabsContext();
 
   const handleClose = (e: React.MouseEvent) => {
     if (closePending) return;
@@ -855,40 +981,64 @@ function TabsTrigger(input: TabsTriggerProps) {
   };
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (closePending) return;
+    if (closePending || !closable) return;
 
-    if (closable && (e.key === "Delete" || e.key === "Backspace")) {
+    if (e.key === "Delete" || e.key === "Backspace") {
       e.preventDefault();
-
       // SAFETY: same string-value invariant as handleClose above.
       onClose?.(value as string);
     }
   };
 
-  // App-authored label: KiraTabs/TabItem labels are app-controlled, so a plain
-  // runtime string check is the I/O contract here — non-strings (icon+text
-  // nodes) degrade to the generic "Close tab".
-  const closeLabel = resolveCloseLabel(children);
+  const tab = (
+    <TabsPrimitive.Tab
+      data-slot="tabs-trigger"
+      data-close-pending={closePending || undefined}
+      aria-disabled={closePending || undefined}
+      value={value}
+      onKeyDown={handleKeyDown}
+      className={cn(
+        tabsTriggerVariants({
+          variant: variant ?? ctx.variant,
+          color: color ?? ctx.color,
+          orientation: ctx.orientation,
+        }),
+        closable && "pe-2",
+        className,
+      )}
+      {...props}
+    >
+      {icon && (
+        <span
+          data-slot="tabs-icon"
+          className="shrink-0 [&_svg]:h-4 [&_svg]:w-4"
+          aria-hidden="true"
+        >
+          {icon}
+        </span>
+      )}
+      <span className="min-w-0 truncate">{children}</span>
+      <TabTriggerTrailing
+        badge={badge}
+        badgeColor={badgeColor}
+        dirty={dirty}
+        closable={closable}
+      />
+    </TabsPrimitive.Tab>
+  );
 
-  return renderTabsTriggerPart3({
-    closePending,
-    value,
-    handleKeyDown,
-    finalVariant,
-    finalColor,
-    orientation,
-    closable,
-    className,
-    props,
-    dragHandle,
-    icon,
-    children,
-    badge,
-    badgeColor,
-    dirty,
-    closeLabel,
-    handleClose,
-  });
+  return (
+    <TabsTriggerShell
+      dragHandle={dragHandle}
+      closable={closable}
+      dirty={dirty}
+      closePending={closePending}
+      onClose={handleClose}
+      tab={tab}
+    >
+      {children}
+    </TabsTriggerShell>
+  );
 }
 
 const tabsContentVariants = cva(
@@ -1036,24 +1186,27 @@ function useSortableTab(item: TabItem) {
     style.zIndex = 20;
   }
 
+  const { role: _dragRole, ...dragButtonAttributes } = attributes;
+
   const dragHandle = (
-    <span
-      {...attributes}
+    <button
+      type="button"
+      {...dragButtonAttributes}
       {...listeners}
       data-slot="tabs-drag-handle"
-      aria-hidden="true"
+      aria-label={resolveReorderLabel(item.label)}
       // Merge, don't replace: overriding listeners.onPointerDown would stop
       // dnd-kit's PointerSensor from ever seeing pointerdown, killing drags.
-      // stopPropagation only keeps the parent Tab from treating it as a press.
+      // stopPropagation keeps surrounding listeners from treating it as a press.
       onPointerDown={(event) => {
         listeners?.onPointerDown?.(event);
         event.stopPropagation();
       }}
-      className="-ms-1 inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing touch-none"
+      className="inline-flex size-6 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground hover:bg-foreground/10 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring active:cursor-grabbing touch-none"
     >
       {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-      <IconGripVertical className="size-3.5" />
-    </span>
+      <IconGripVertical aria-hidden="true" className="size-3.5" />
+    </button>
   );
 
   return { setNodeRef, style, dragHandle };
@@ -1062,8 +1215,8 @@ function useSortableTab(item: TabItem) {
 /**
  * TabsTrigger wrapped for dnd-kit when `reorderable` is on. The sortable node
  * ref/style go on a wrapper span so the Base UI Tab DOM registration (roving
- * tabindex composites) stays untouched; the drag handle renders INSIDE the
- * trigger as the leading slot.
+ * tabindex composites) stays untouched; the drag handle renders as a sibling
+ * of the trigger button to avoid nesting interactive elements.
  */
 function SortableTab({
   item,
@@ -1078,44 +1231,34 @@ function SortableTab({
 }) {
   const { setNodeRef, style, dragHandle } = useSortableTab(item);
 
+  const trigger = (
+    <TabsTrigger
+      value={item.value}
+      icon={item.icon}
+      badge={item.badge}
+      badgeColor={item.badgeColor}
+      disabled={item.disabled}
+      closable={item.closable}
+      onClose={onClose}
+      dirty={item.dirty}
+      closePending={closePending}
+    >
+      {item.label}
+    </TabsTrigger>
+  );
+
   if (!reorderable) {
-    return (
-      <TabsTrigger
-        value={item.value}
-        icon={item.icon}
-        badge={item.badge}
-        badgeColor={item.badgeColor}
-        disabled={item.disabled}
-        closable={item.closable}
-        onClose={onClose}
-        dirty={item.dirty}
-        closePending={closePending}
-      >
-        {item.label}
-      </TabsTrigger>
-    );
+    return trigger;
   }
 
   return (
     <span
       ref={setNodeRef}
       style={style}
-      className="inline-flex group-data-scrollable/list:shrink-0"
+      className="inline-flex items-center group-data-scrollable/list:shrink-0"
     >
-      <TabsTrigger
-        value={item.value}
-        icon={item.icon}
-        badge={item.badge}
-        badgeColor={item.badgeColor}
-        disabled={item.disabled}
-        closable={item.closable}
-        onClose={onClose}
-        dirty={item.dirty}
-        closePending={closePending}
-        dragHandle={dragHandle}
-      >
-        {item.label}
-      </TabsTrigger>
+      {dragHandle}
+      {trigger}
     </span>
   );
 }
@@ -1184,19 +1327,35 @@ function useCloseGuard(
     Record<string, boolean>
   >({});
 
+  const itemsRef = React.useRef(items);
+  const activeValueRef = React.useRef(activeValue);
+  const selectValueRef = React.useRef(selectValue);
+  const onCloseRef = React.useRef(onClose);
+
+  React.useEffect(() => {
+    itemsRef.current = items;
+    activeValueRef.current = activeValue;
+    selectValueRef.current = selectValue;
+    onCloseRef.current = onClose;
+  });
+
   const runClose = (closedValue: string) => {
-    const idx = items.findIndex((i) => i.value === closedValue);
-    const next = items.filter((i) => i.value !== closedValue);
+    const currentItems = itemsRef.current;
+    const idx = currentItems.findIndex((i) => i.value === closedValue);
+
+    if (idx === -1) return;
+
+    const next = currentItems.filter((i) => i.value !== closedValue);
 
     // If the active tab was closed, move to the FOLLOWING tab in reading
     // order, wrapping to first (WAI-ARIA APG tabs pattern).
-    if (activeValue === closedValue && next.length > 0) {
+    if (activeValueRef.current === closedValue && next.length > 0) {
       const neighbour = next[idx] ?? next[0];
-      selectValue(neighbour.value);
+      selectValueRef.current(neighbour.value);
     }
 
-    setItems(next);
-    onClose?.(closedValue);
+    setItems((prev) => prev.filter((i) => i.value !== closedValue));
+    onCloseRef.current?.(closedValue);
   };
 
   const handleClose = (closedValue: string) => {
@@ -1283,273 +1442,148 @@ function useTabsDeepLinkEffects(
   }, [deepLink, activeValue]);
 }
 
-// oxlint-disable-next-line complexity -- one prop per optional feature (guard/menu/dnd/link); each is a single flag check.
-function KiraTabs(input0: KiraTabsProps) {
-  const state0 = useTabsSetup(input0);
-  const state1 = useTabsState2(state0);
-  const state2 = useTabsActions(state1);
+function useTabsReorder(
+  items: TabItem[],
+  setItems: React.Dispatch<React.SetStateAction<TabItem[]>>,
+  onReorder: ((items: TabItem[]) => void) | undefined,
+) {
+  const announce = useAnnounce();
 
-  return renderTabs(state2);
-}
-
-export {
-  Tabs,
-  TabsList,
-  TabsTrigger,
-  TabsContent,
-  KiraTabs,
-  tabsListVariants,
-  tabsTriggerVariants,
-  tabsContentVariants,
-  useTabsContext,
-};
-
-export type {
-  TabsProps,
-  TabsListProps,
-  TabsTriggerProps,
-  TabsContentProps,
-  TabItem,
-  KiraTabsProps,
-};
-
-type renderTabsListPart1Args = {
-  finalVariant: TabsListVariant;
-  scrollable: Exclude<TabsListProps["scrollable"], undefined>;
-  color: ReturnType<typeof useTabsContext>["color"];
-  orientation: ReturnType<typeof useTabsContext>["orientation"];
-  className: TabsListProps["className"];
-  props: Omit<
-    TabsListProps,
-    "className" | "variant" | "showIndicator" | "scrollable" | "children"
-  >;
-  setListEl: React.Dispatch<React.SetStateAction<HTMLDivElement | null>>;
-  children: TabsListProps["children"];
-  shouldShowIndicator: boolean;
-};
-
-function renderTabsListPart1({
-  finalVariant,
-  scrollable,
-  color,
-  orientation,
-  className,
-  props,
-  setListEl,
-  children,
-  shouldShowIndicator,
-}: renderTabsListPart1Args) {
-  return (
-    <TabsPrimitive.List
-      data-slot="tabs-list"
-      data-variant={finalVariant}
-      data-scrollable={scrollable || undefined}
-      // orientation data-attr is emitted natively by Base UI — don't duplicate.
-      className={cn(
-        tabsListVariants({
-          variant: finalVariant,
-          color,
-          orientation,
-        }),
-        scrollable && "flex-nowrap overflow-x-auto",
-        scrollable && orientation === "vertical" && "overflow-y-auto",
-        scrollable && SCROLLBAR_NONE,
-        scrollable && "motion-safe:scroll-smooth",
-        className,
-      )}
-      {...props}
-      ref={setListEl}
-    >
-      {children}
-      {shouldShowIndicator && <TabsIndicatorInternal />}
-    </TabsPrimitive.List>
+  const dragSensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: DND_SENSORS_ACTIVATION,
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    }),
   );
+
+  const handleDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+
+    if (!over || active.id === over.id) return;
+
+    const oldIndex = items.findIndex((i) => i.value === active.id);
+    const newIndex = items.findIndex((i) => i.value === over.id);
+
+    if (oldIndex < 0 || newIndex < 0) return;
+
+    const next = arrayMove(items, oldIndex, newIndex);
+    setItems(next);
+    onReorder?.(next);
+    announce.announcePolite(`Moved to position ${newIndex + 1}`);
+  };
+
+  return { dragSensors, handleDragEnd };
 }
 
-type renderTabsListScrollShellPart2Args = {
-  scrollableList: ReturnType<typeof renderTabsListPart1>;
-  hasOverflow: ReturnType<typeof useTabsOverflow>["hasOverflow"];
-  canStart: ReturnType<typeof useTabsOverflow>["canStart"];
-  orientation: ReturnType<typeof useTabsContext>["orientation"];
-  handleScrollStep: (direction: 1 | -1) => void;
-  canEnd: ReturnType<typeof useTabsOverflow>["canEnd"];
-};
-
-function renderTabsListScrollShellPart2({
-  scrollableList,
-  hasOverflow,
-  canStart,
-  orientation,
-  handleScrollStep,
-  canEnd,
-}: renderTabsListScrollShellPart2Args) {
-  return (
-    <div
-      data-slot="tabs-list-scroll-shell"
-      // w-fit: the shell must hug the list's box, otherwise the right chevron
-      // anchors past the list edge when the list has its own max-width.
-      className="relative w-fit min-w-0 max-w-full"
-    >
-      {scrollableList}
-      {hasOverflow && canStart && (
-        <TabsScrollButton
-          direction="start"
-          orientation={orientation}
-          onScrollStep={handleScrollStep}
-        />
-      )}
-      {hasOverflow && canEnd && (
-        <TabsScrollButton
-          direction="end"
-          orientation={orientation}
-          onScrollStep={handleScrollStep}
-        />
-      )}
-    </div>
-  );
-}
-
-type renderTabsTriggerPart3Args = {
-  closePending: boolean;
-  value: TabsTriggerProps["value"];
-  handleKeyDown: (e: React.KeyboardEvent) => void;
-  finalVariant: TabsListVariant;
-  finalColor: TabsTriggerColor;
-  orientation: ReturnType<typeof useTabsContext>["orientation"];
-  closable: boolean;
-  className: TabsTriggerProps["className"];
-  props: Omit<
-    TabsTriggerProps,
-    | "className"
-    | "variant"
-    | "color"
-    | "icon"
-    | "badge"
-    | "badgeColor"
-    | "closable"
-    | "onClose"
-    | "dirty"
-    | "closePending"
-    | "dragHandle"
-    | "value"
-    | "children"
-  >;
-  dragHandle: TabsTriggerProps["dragHandle"];
-  icon: TabsTriggerProps["icon"];
-  children: TabsTriggerProps["children"];
-  badge: TabsTriggerProps["badge"];
-  badgeColor: "default" | "success" | "destructive" | "warning" | "primary";
-  dirty: boolean;
-  closeLabel: ReturnType<typeof resolveCloseLabel>;
-  handleClose: (e: React.MouseEvent) => void;
-};
-
-function renderTabsTriggerPart3({
-  closePending,
+function useKiraTabsState({
+  items: itemsProp,
   value,
-  handleKeyDown,
-  finalVariant,
-  finalColor,
-  orientation,
-  closable,
-  className,
-  props,
-  dragHandle,
-  icon,
-  children,
-  badge,
-  badgeColor,
-  dirty,
-  closeLabel,
-  handleClose,
-}: renderTabsTriggerPart3Args) {
-  return (
-    <TabsPrimitive.Tab
-      data-slot="tabs-trigger"
-      data-close-pending={closePending || undefined}
-      aria-disabled={closePending || undefined}
-      value={value}
-      onKeyDown={handleKeyDown}
-      className={cn(
-        tabsTriggerVariants({
-          variant: finalVariant,
-          color: finalColor,
-          orientation,
-        }),
-        closable && "pe-2",
-        className,
-      )}
-      {...props}
-    >
-      {dragHandle}
-      {icon && (
-        <span
-          data-slot="tabs-icon"
-          className="shrink-0 [&_svg]:h-4 [&_svg]:w-4"
-          aria-hidden="true"
-        >
-          {icon}
-        </span>
-      )}
-      <span className="min-w-0 truncate">{children}</span>
-      {badge !== undefined && (
-        // kira-kit-ignore spacing-scale: badge/chip-tier compact padding (labels, not controls)
-        <span
-          data-slot="tabs-badge"
-          className={cn(
-            "inline-flex items-center justify-center rounded-full px-1.5 py-0.5 text-xs font-medium min-w-5",
-            badgeColorClasses[badgeColor],
-          )}
-        >
-          {badge}
-        </span>
-      )}
-      {dirty && !closable && (
-        // kira-kit-ignore spacing-scale: non-control indicator dot on the compact ladder
-        <span
-          data-slot="tabs-dirty-dot"
-          aria-hidden="true"
-          className="absolute top-1.5 inset-e-1.5 size-1.5 rounded-full bg-warning group-data-active:hidden"
-        />
-      )}
-      {closable && (
-        <TabCloseAffordance
-          closeLabel={closeLabel}
-          dirty={dirty}
-          closePending={closePending}
-          onClose={handleClose}
-        />
-      )}
-    </TabsPrimitive.Tab>
+  defaultValue,
+  onValueChange,
+  onClose,
+  onBeforeClose,
+  deepLink,
+}: Pick<
+  KiraTabsProps,
+  | "items"
+  | "value"
+  | "defaultValue"
+  | "onValueChange"
+  | "onClose"
+  | "onBeforeClose"
+> & { deepLink: boolean }) {
+  // Own the item list so closable/addable/reorder can mutate it. When the
+  // parent passes a fresh `itemsProp`, adopt it (adjust-on-prop-change via a
+  // render-time state prev-value, not an effect — react-compiler safe).
+  const [items, setItems] = React.useState(itemsProp);
+  const [prevItemsProp, setPrevItemsProp] = React.useState(itemsProp);
+
+  if (itemsProp !== prevItemsProp) {
+    setPrevItemsProp(itemsProp);
+    setItems(itemsProp);
+  }
+
+  const isControlled = value !== undefined;
+
+  const [internalValue, setInternalValue] = React.useState(
+    defaultValue ?? itemsProp[0]?.value,
   );
+
+  const activeValue = isControlled ? value : internalValue;
+
+  const selectValue = (next: string) => {
+    if (!isControlled) setInternalValue(next);
+    onValueChange?.(next);
+  };
+
+  const { pendingCloses, handleClose } = useCloseGuard(
+    items,
+    activeValue,
+    selectValue,
+    setItems,
+    onClose,
+    onBeforeClose,
+  );
+
+  useTabsDeepLinkEffects(deepLink, items, activeValue, selectValue);
+
+  return {
+    items,
+    setItems,
+    activeValue,
+    selectValue,
+    pendingCloses,
+    handleClose,
+  };
 }
 
-type renderKiraTabsSectionPart4Args = {
-  listClassName: KiraTabsProps["listClassName"];
+interface KiraTabsListProps {
   items: TabItem[];
+  setItems: React.Dispatch<React.SetStateAction<TabItem[]>>;
+  listClassName?: string;
   reorderable: boolean;
-  handleClose: ReturnType<typeof useCloseGuard>["handleClose"];
-  pendingCloses: ReturnType<typeof useCloseGuard>["pendingCloses"];
   addable: boolean;
-  handleAdd: () => void;
   overflowMenu: boolean;
   activeValue: string | undefined;
   selectValue: (next: string) => void;
-};
+  handleClose: (value: string) => void;
+  pendingCloses: Record<string, boolean>;
+  onAdd?: () => TabItem | void;
+  onReorder?: (items: TabItem[]) => void;
+}
 
-function renderKiraTabsSectionPart4({
-  listClassName,
+function KiraTabsList({
   items,
+  setItems,
+  listClassName,
   reorderable,
-  handleClose,
-  pendingCloses,
   addable,
-  handleAdd,
   overflowMenu,
   activeValue,
   selectValue,
-}: renderKiraTabsSectionPart4Args) {
-  return (
+  handleClose,
+  pendingCloses,
+  onAdd,
+  onReorder,
+}: KiraTabsListProps) {
+  const { dragSensors, handleDragEnd } = useTabsReorder(
+    items,
+    setItems,
+    onReorder,
+  );
+
+  const handleAdd = () => {
+    const created = onAdd?.();
+
+    if (created) {
+      setItems((prev) => [...prev, created]);
+      selectValue(created.value);
+    }
+  };
+
+  const listNode = (
     <TabsList className={listClassName}>
       {items.map((item) => (
         <SortableTab
@@ -1585,37 +1619,68 @@ function renderKiraTabsSectionPart4({
       )}
     </TabsList>
   );
+
+  if (!reorderable || items.length === 0) {
+    return listNode;
+  }
+
+  return (
+    <DndContext
+      sensors={dragSensors}
+      collisionDetection={closestCenter}
+      onDragEnd={handleDragEnd}
+    >
+      <SortableContext
+        items={items.map((i) => i.value)}
+        strategy={rectSortingStrategy}
+      >
+        {listNode}
+      </SortableContext>
+    </DndContext>
+  );
 }
 
-type renderKiraTabsSectionPart5Args = {
-  activeValue: string | undefined;
-  selectValue: (next: string) => void;
-  variant: TabsListVariant;
-  color: TabsTriggerColor;
-  orientation: "horizontal" | "vertical";
-  showIndicator: boolean;
-  className: KiraTabsProps["className"];
-  listNode: React.JSX.Element;
-  items: TabItem[];
-  animation: "auto" | "none" | "fade" | "slide" | "slideUp" | "zoom" | null;
-  lazy: boolean;
-  contentClassName: KiraTabsProps["contentClassName"];
-};
-
-function renderKiraTabsSectionPart5({
-  activeValue,
-  selectValue,
-  variant,
-  color,
-  orientation,
-  showIndicator,
+// oxlint-disable-next-line complexity -- one prop per optional feature (guard/menu/dnd/link); each is a single flag check.
+function KiraTabs({
+  items: itemsProp,
+  value,
+  defaultValue,
+  onValueChange,
+  variant = "default",
+  color = "default",
+  orientation = "horizontal",
+  showIndicator = true,
+  animation = "fade",
+  lazy = false,
+  addable = false,
+  onAdd,
+  onClose,
+  onBeforeClose,
+  deepLink = false,
+  overflowMenu = false,
+  reorderable = false,
+  onReorder,
   className,
-  listNode,
-  items,
-  animation,
-  lazy,
+  listClassName,
   contentClassName,
-}: renderKiraTabsSectionPart5Args) {
+}: KiraTabsProps) {
+  const {
+    items,
+    setItems,
+    activeValue,
+    selectValue,
+    pendingCloses,
+    handleClose,
+  } = useKiraTabsState({
+    items: itemsProp,
+    value,
+    defaultValue,
+    onValueChange,
+    onClose,
+    onBeforeClose,
+    deepLink,
+  });
+
   return (
     <Tabs
       value={activeValue}
@@ -1626,7 +1691,20 @@ function renderKiraTabsSectionPart5({
       showIndicator={showIndicator}
       className={className}
     >
-      {listNode}
+      <KiraTabsList
+        items={items}
+        setItems={setItems}
+        listClassName={listClassName}
+        reorderable={reorderable}
+        addable={addable}
+        overflowMenu={overflowMenu}
+        activeValue={activeValue}
+        selectValue={selectValue}
+        handleClose={handleClose}
+        pendingCloses={pendingCloses}
+        onAdd={onAdd}
+        onReorder={onReorder}
+      />
       {items.map((item) => (
         <TabsContent
           key={item.value}
@@ -1642,275 +1720,23 @@ function renderKiraTabsSectionPart5({
   );
 }
 
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const TABS_DEFAULTS_1 = {
-  orientation: "horizontal",
-  variant: "default",
-  color: "default",
-  showIndicator: true,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const TABS_TRIGGER_DEFAULTS_2 = {
-  badgeColor: "default",
-  closable: false,
-  dirty: false,
-  closePending: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_TABS_DEFAULTS_3 = {
-  variant: "default",
-  color: "default",
-  orientation: "horizontal",
-  showIndicator: true,
-  animation: "fade",
-  lazy: false,
-  addable: false,
-  deepLink: false,
-  overflowMenu: false,
-  reorderable: false,
-} as const;
-
-type renderKiraTabsViewArgs = {
-  activeValue: string | undefined;
-  selectValue: (next: string) => void;
-  variant: Exclude<KiraTabsProps["variant"], undefined>;
-  color: Exclude<KiraTabsProps["color"], undefined>;
-  orientation: Exclude<KiraTabsProps["orientation"], undefined>;
-  showIndicator: Exclude<KiraTabsProps["showIndicator"], undefined>;
-  className: KiraTabsProps["className"];
-  listNode: React.JSX.Element;
-  items: TabItem[];
-  animation: Exclude<KiraTabsProps["animation"], undefined>;
-  lazy: Exclude<KiraTabsProps["lazy"], undefined>;
-  contentClassName: KiraTabsProps["contentClassName"];
+export {
+  Tabs,
+  TabsList,
+  TabsTrigger,
+  TabsContent,
+  KiraTabs,
+  tabsListVariants,
+  tabsTriggerVariants,
+  tabsContentVariants,
+  useTabsContext,
 };
 
-function renderKiraTabsView({
-  activeValue,
-  selectValue,
-  variant,
-  color,
-  orientation,
-  showIndicator,
-  className,
-  listNode,
-  items,
-  animation,
-  lazy,
-  contentClassName,
-}: renderKiraTabsViewArgs) {
-  return renderKiraTabsSectionPart5({
-    activeValue,
-    selectValue,
-    variant,
-    color,
-    orientation,
-    showIndicator,
-    className,
-    listNode,
-    items,
-    animation,
-    lazy,
-    contentClassName,
-  });
-}
-
-function useTabsSetup(input: KiraTabsProps) {
-  const resolvedProps = resolveComponentDefaults(input, KIRA_TABS_DEFAULTS_3);
-  const { items: itemsProp, value, defaultValue } = resolvedProps;
-
-  // Own the item list so closable/addable/reorder can mutate it. When the
-  // parent passes a fresh `itemsProp`, adopt it (adjust-on-prop-change via a
-  // render-time state prev-value, not an effect — react-compiler safe).
-  const [items, setItems] = React.useState(itemsProp);
-
-  const [prevItemsProp, setPrevItemsProp] = React.useState(itemsProp);
-
-  if (itemsProp !== prevItemsProp) {
-    setPrevItemsProp(itemsProp);
-    setItems(itemsProp);
-  }
-
-  const isControlled = value !== undefined;
-
-  const [internalValue, setInternalValue] = React.useState(
-    defaultValue ?? itemsProp[0]?.value,
-  );
-
-  let activeValue: string | undefined;
-
-  if (isControlled) {
-    activeValue = value;
-  } else {
-    activeValue = internalValue;
-  }
-
-  return {
-    ...resolvedProps,
-    items,
-    setItems,
-    isControlled,
-    setInternalValue,
-    activeValue,
-  };
-}
-
-function useTabsState2(state: ReturnType<typeof useTabsSetup>) {
-  const {
-    onValueChange,
-    onAdd,
-    onClose,
-    onBeforeClose,
-    deepLink,
-    onReorder,
-    items,
-    setItems,
-    isControlled,
-    setInternalValue,
-    activeValue,
-  } = state;
-
-  const selectValue = (next: string) => {
-    if (!isControlled) setInternalValue(next);
-    onValueChange?.(next);
-  };
-
-  const announce = useAnnounce();
-
-  const { pendingCloses, handleClose } = useCloseGuard(
-    items,
-    activeValue,
-    selectValue,
-    setItems,
-    onClose,
-    onBeforeClose,
-  );
-
-  useTabsDeepLinkEffects(deepLink, items, activeValue, selectValue);
-
-  const handleAdd = () => {
-    const created = onAdd?.();
-
-    if (created) {
-      setItems((prev) => [...prev, created]);
-      selectValue(created.value);
-    }
-  };
-
-  const dragSensors = useSensors(
-    useSensor(PointerSensor, {
-      activationConstraint: DND_SENSORS_ACTIVATION,
-    }),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    }),
-  );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (!over || active.id === over.id) return;
-
-    const oldIndex = items.findIndex((i) => i.value === active.id);
-    const newIndex = items.findIndex((i) => i.value === over.id);
-
-    if (oldIndex < 0 || newIndex < 0) return;
-
-    const next = arrayMove(items, oldIndex, newIndex);
-    setItems(next);
-    onReorder?.(next);
-    announce.announcePolite(`Moved to position ${newIndex + 1}`);
-  };
-
-  return {
-    ...state,
-    selectValue,
-    pendingCloses,
-    handleClose,
-    handleAdd,
-    dragSensors,
-    handleDragEnd,
-  };
-}
-
-function useTabsActions(state: ReturnType<typeof useTabsState2>) {
-  const {
-    addable,
-    overflowMenu,
-    reorderable,
-    listClassName,
-    items,
-    activeValue,
-    selectValue,
-    pendingCloses,
-    handleClose,
-    handleAdd,
-    dragSensors,
-    handleDragEnd,
-  } = state;
-
-  const sortableIds = items.map((i) => i.value);
-
-  const baseListNode = renderKiraTabsSectionPart4({
-    listClassName,
-    items,
-    reorderable,
-    handleClose,
-    pendingCloses,
-    addable,
-    handleAdd,
-    overflowMenu,
-    activeValue,
-    selectValue,
-  });
-
-  let listNode = baseListNode;
-
-  if (reorderable && items.length > 0) {
-    listNode = (
-      <DndContext
-        sensors={dragSensors}
-        collisionDetection={closestCenter}
-        onDragEnd={handleDragEnd}
-      >
-        <SortableContext items={sortableIds} strategy={rectSortingStrategy}>
-          {baseListNode}
-        </SortableContext>
-      </DndContext>
-    );
-  }
-
-  return { ...state, listNode };
-}
-
-function renderTabs({
-  variant,
-  color,
-  orientation,
-  showIndicator,
-  animation,
-  lazy,
-  className,
-  contentClassName,
-  items,
-  activeValue,
-  selectValue,
-  listNode,
-}: ReturnType<typeof useTabsActions>) {
-  return renderKiraTabsView({
-    activeValue,
-    selectValue,
-    variant,
-    color,
-    orientation,
-    showIndicator,
-    className,
-    listNode,
-    items,
-    animation,
-    lazy,
-    contentClassName,
-  });
-}
+export type {
+  TabsProps,
+  TabsListProps,
+  TabsTriggerProps,
+  TabsContentProps,
+  TabItem,
+  KiraTabsProps,
+};

@@ -2,8 +2,10 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from "react";
 import type {
   CameraConstraints,
@@ -61,16 +63,107 @@ interface CameraSpeechRecognition {
   abort: () => void;
 }
 
-function speechConstructor() {
-  if (typeof window === "undefined") return undefined;
+interface RecordingSession {
+  recorder: MediaRecorder;
+  chunks: Blob[];
+  result: Promise<Blob | null>;
+  finish: (blob: Blob | null) => void;
+}
 
-  // SAFETY: optional browser constructors are feature-detected before use.
-  const browser = window as Window & {
-    SpeechRecognition?: new () => CameraSpeechRecognition;
-    webkitSpeechRecognition?: new () => CameraSpeechRecognition;
-  };
+interface CameraStreamOverride {
+  facingMode?: CameraFacingMode;
+  deviceId?: string | null;
+}
 
-  return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+interface CameraStartupSession {
+  current: () => boolean;
+  controller: AbortController;
+  request: number;
+}
+
+interface CameraPointerSession {
+  pointers: Map<number, Point>;
+  origin: Point | null;
+  moved: boolean;
+  distance: number;
+  initialZoom: number;
+  lastTap: number;
+  gesture: CameraGestureState["gestureType"];
+}
+
+interface RecognizedCameraCommand {
+  command: CameraVoiceCommand;
+  phrase: string;
+  confidence: number;
+}
+
+interface CameraRefs {
+  videoRef: React.RefObject<HTMLVideoElement | null>;
+  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
+  streamRef: React.RefObject<MediaStream | null>;
+  mountedRef: React.RefObject<boolean>;
+  requestRef: React.RefObject<number>;
+  startupRef: React.RefObject<Promise<void> | null>;
+  startupAbortRef: React.RefObject<AbortController | null>;
+  recordingRef: React.RefObject<RecordingSession | null>;
+  timerRef: React.RefObject<ReturnType<typeof setInterval> | null>;
+  captureFeedbackRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
+  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
+  recognitionRef: React.RefObject<CameraSpeechRecognition | null>;
+  zoomRef: React.RefObject<number>;
+  facingRef: React.RefObject<CameraFacingMode>;
+  visibilityPausedRef: React.RefObject<boolean>;
+  recordingVisibilityPausedRef: React.RefObject<boolean>;
+}
+
+interface CameraSetters {
+  setStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
+  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
+  setError: React.Dispatch<React.SetStateAction<CameraError | null>>;
+  setDevices: React.Dispatch<React.SetStateAction<MediaDeviceInfo[]>>;
+  setActiveDeviceId: React.Dispatch<React.SetStateAction<string | null>>;
+  setFacingMode: React.Dispatch<React.SetStateAction<CameraFacingMode>>;
+  setIsRecording: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsRetrying: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsFlashSupported: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsFlashOn: React.Dispatch<React.SetStateAction<boolean>>;
+  setZoomState: React.Dispatch<React.SetStateAction<number>>;
+  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
+  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
+  setTimerRemaining: React.Dispatch<React.SetStateAction<number>>;
+  setIsTimerActive: React.Dispatch<React.SetStateAction<boolean>>;
+  setIsVoiceListening: React.Dispatch<React.SetStateAction<boolean>>;
+  setLastVoiceCommand: React.Dispatch<
+    React.SetStateAction<CameraVoiceCommand | null>
+  >;
+  setPermissionState: React.Dispatch<
+    React.SetStateAction<UseCameraReturn["permissionState"]>
+  >;
+}
+
+interface CameraConfig {
+  facingMode: CameraFacingMode;
+  constraints: CameraConstraints | undefined;
+  autoStart: boolean;
+  enableKeyboardShortcuts: boolean;
+  enableHaptics: boolean;
+  enableGestures: boolean;
+  enableVoiceControl: boolean;
+  captureQuality: number;
+  captureFormat: "image/jpeg" | "image/png" | "image/webp";
+  mirrorCapture: boolean;
+  minZoom: number;
+  maxZoom: number;
+  gestureOptions: UseCameraOptions["gestureOptions"];
+  voiceOptions: UseCameraOptions["voiceOptions"];
+  onCapture: UseCameraOptions["onCapture"];
+  onError: UseCameraOptions["onError"];
+  onStatusChange: UseCameraOptions["onStatusChange"];
+  onVoiceCommand: UseCameraOptions["onVoiceCommand"];
+  onGestureStart: UseCameraOptions["onGestureStart"];
+  onGestureEnd: UseCameraOptions["onGestureEnd"];
 }
 
 export interface UseCameraOptions {
@@ -166,27 +259,16 @@ export interface UseCameraReturn {
   toggleVoiceListening: () => void;
 }
 
-interface RecordingSession {
-  recorder: MediaRecorder;
-  chunks: Blob[];
-  result: Promise<Blob | null>;
-  finish: (blob: Blob | null) => void;
-}
+function speechConstructor() {
+  if (typeof window === "undefined") return undefined;
 
-export function useCamera(options: UseCameraOptions = {}): UseCameraReturn {
-  const setup = useCameraSetup({ options });
-  const state = { ...setup, ...useCameraState(setup) };
-  const session = { ...state, ...useCameraSessionActions(state) };
-  const stopped = { ...session, ...useCameraStopAction(session) };
-  const started = { ...stopped, ...useCameraStartAction(stopped) };
-  const capture = { ...started, ...useCameraCaptureActions(started) };
-  const device = { ...capture, ...useCameraDeviceActions(capture) };
-  const focus = { ...device, ...useCameraFocusAndTimerActions(device) };
-  const voice = { ...focus, ...useCameraVoiceActions(focus) };
-  useCameraInputEffects(voice);
-  useCameraLifecycleEffects(voice);
+  // SAFETY: optional browser constructors are feature-detected before use.
+  const browser = window as Window & {
+    SpeechRecognition?: new () => CameraSpeechRecognition;
+    webkitSpeechRecognition?: new () => CameraSpeechRecognition;
+  };
 
-  return cameraPublicState(voice);
+  return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
 }
 
 export function getShortcutHint(
@@ -201,278 +283,44 @@ export function getShortcutHint(
   return key.toUpperCase();
 }
 
-interface ReportCameraErrorContext {
-  mountedRef: React.RefObject<boolean>;
-  setError: React.Dispatch<React.SetStateAction<CameraError | null>>;
-  onError: ((error: CameraError) => void) | undefined;
+function resolveZoomBounds(gestureOptions: UseCameraOptions["gestureOptions"]) {
+  const requestedMin = gestureOptions?.minZoom ?? 1;
+  const requestedMax = gestureOptions?.maxZoom ?? 4;
+  const minZoom = Math.max(1, Number.isFinite(requestedMin) ? requestedMin : 1);
+
+  const maxZoom = Math.max(
+    minZoom,
+    Number.isFinite(requestedMax) ? requestedMax : 4,
+  );
+
+  return { minZoom, maxZoom };
 }
 
-function reportCameraError(
-  { mountedRef, setError, onError }: ReportCameraErrorContext,
-  code: CameraErrorCode,
-  message: string,
-  suggestion?: string,
-): void {
-  const next: CameraError = {
-    code,
-    message,
-    recoverable: true,
-    suggestion,
+function resolveCameraConfig(options: UseCameraOptions): CameraConfig {
+  const { minZoom, maxZoom } = resolveZoomBounds(options.gestureOptions);
+
+  return {
+    facingMode: options.facingMode ?? "user",
+    constraints: options.constraints,
+    autoStart: options.autoStart ?? false,
+    enableKeyboardShortcuts: options.enableKeyboardShortcuts ?? false,
+    enableHaptics: options.enableHaptics ?? true,
+    enableGestures: options.enableGestures ?? false,
+    enableVoiceControl: options.enableVoiceControl ?? false,
+    captureQuality: options.captureQuality ?? DEFAULT_CAPTURE_QUALITY,
+    captureFormat: options.captureFormat ?? DEFAULT_CAPTURE_FORMAT,
+    mirrorCapture: options.mirrorCapture ?? false,
+    minZoom,
+    maxZoom,
+    gestureOptions: options.gestureOptions,
+    voiceOptions: options.voiceOptions,
+    onCapture: options.onCapture,
+    onError: options.onError,
+    onStatusChange: options.onStatusChange,
+    onVoiceCommand: options.onVoiceCommand,
+    onGestureStart: options.onGestureStart,
+    onGestureEnd: options.onGestureEnd,
   };
-
-  if (mountedRef.current) setError(next);
-  onError?.(next);
-}
-
-interface EnumerateCameraDevicesContext {
-  mountedRef: React.RefObject<boolean>;
-  setDevices: React.Dispatch<React.SetStateAction<MediaDeviceInfo[]>>;
-}
-
-async function enumerateCameraDevices({
-  mountedRef,
-  setDevices,
-}: EnumerateCameraDevicesContext): Promise<void> {
-  if (!isMediaDevicesSupported()) return;
-
-  try {
-    const found = await navigator.mediaDevices.enumerateDevices();
-
-    if (!mountedRef.current) return;
-    setDevices(
-      found
-        .filter((device) => device.kind === "videoinput")
-        .map((device, index) => ({
-          deviceId: device.deviceId,
-          kind: "videoinput",
-          label: device.label || "Camera " + (index + 1),
-          groupId: device.groupId,
-        })),
-    );
-  } catch {
-    /* Enumeration is optional; capture can still be available. */
-  }
-}
-
-interface CancelCameraTimerContext {
-  timerRef: React.RefObject<ReturnType<typeof setInterval> | null>;
-  mountedRef: React.RefObject<boolean>;
-  setTimerRemaining: React.Dispatch<React.SetStateAction<number>>;
-  setIsTimerActive: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function cancelCameraTimer({
-  timerRef,
-  mountedRef,
-  setTimerRemaining,
-  setIsTimerActive,
-}: CancelCameraTimerContext): void {
-  if (timerRef.current) clearInterval(timerRef.current);
-  timerRef.current = null;
-
-  if (mountedRef.current) {
-    setTimerRemaining(0);
-    setIsTimerActive(false);
-  }
-}
-
-interface AbortCameraRecognitionContext {
-  recognitionRef: React.RefObject<CameraSpeechRecognition | null>;
-  mountedRef: React.RefObject<boolean>;
-  setIsVoiceListening: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function abortCameraRecognition({
-  recognitionRef,
-  mountedRef,
-  setIsVoiceListening,
-}: AbortCameraRecognitionContext): void {
-  const recognition = recognitionRef.current;
-  recognitionRef.current = null;
-
-  if (recognition) {
-    recognition.onresult = null;
-    recognition.onerror = null;
-    recognition.onend = null;
-    recognition.abort();
-  }
-
-  if (mountedRef.current) setIsVoiceListening(false);
-}
-
-interface FinishCameraRecordingContext {
-  recordingRef: React.RefObject<RecordingSession | null>;
-}
-
-function finishCameraRecording({
-  recordingRef,
-}: FinishCameraRecordingContext): Promise<Blob | null> {
-  const session = recordingRef.current;
-
-  if (!session) return Promise.resolve(null);
-
-  if (session.recorder.state !== "inactive") session.recorder.stop();
-
-  return session.result;
-}
-
-interface StopCameraStreamContext {
-  requestRef: React.RefObject<number>;
-  startupAbortRef: React.RefObject<AbortController | null>;
-  startupRef: React.RefObject<Promise<void> | null>;
-  cancelTimer: () => void;
-  stopVoiceListening: () => void;
-  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  captureFeedbackRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  stopRecording: () => Promise<Blob | null>;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  mountedRef: React.RefObject<boolean>;
-  setStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsRetrying: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFlashOn: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFlashSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
-  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsRecording: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-async function stopCameraStream({
-  requestRef,
-  startupAbortRef,
-  startupRef,
-  cancelTimer,
-  stopVoiceListening,
-  focusTimerRef,
-  captureFeedbackRef,
-  streamRef,
-  stopRecording,
-  videoRef,
-  visibilityPausedRef,
-  mountedRef,
-  setStream,
-  setStatus,
-  setIsPaused,
-  setIsRetrying,
-  setIsFlashOn,
-  setIsFlashSupported,
-  setIsFocusSupported,
-  setFocusPoint,
-  setIsFocusing,
-  setIsRecording,
-}: StopCameraStreamContext): Promise<void> {
-  const request = ++requestRef.current;
-  startupAbortRef.current?.abort();
-  startupAbortRef.current = null;
-  startupRef.current = null;
-  cancelTimer();
-  stopVoiceListening();
-
-  if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-
-  if (captureFeedbackRef.current) clearTimeout(captureFeedbackRef.current);
-  focusTimerRef.current = null;
-  captureFeedbackRef.current = null;
-  const mediaStream = streamRef.current;
-  streamRef.current = null;
-  const recording = stopRecording();
-  mediaStream?.getTracks().forEach((track) => track.stop());
-
-  if (videoRef.current) videoRef.current.srcObject = null;
-  visibilityPausedRef.current = false;
-
-  if (mountedRef.current && request === requestRef.current) {
-    setStream(null);
-    setStatus("idle");
-    setIsPaused(false);
-    setIsRetrying(false);
-    setIsFlashOn(false);
-    setIsFlashSupported(false);
-    setIsFocusSupported(false);
-    setFocusPoint(null);
-    setIsFocusing(false);
-    setIsRecording(false);
-  }
-
-  await recording;
-}
-
-interface StartCameraStreamContext {
-  startupRef: React.RefObject<Promise<void> | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  requestRef: React.RefObject<number>;
-  startupAbortRef: React.RefObject<AbortController | null>;
-  mountedRef: React.RefObject<boolean>;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  setError: React.Dispatch<React.SetStateAction<CameraError | null>>;
-  setIsRetrying: React.Dispatch<React.SetStateAction<boolean>>;
-  facingRef: React.RefObject<CameraFacingMode>;
-  activeDeviceId: string | null;
-  constraints: CameraConstraints | undefined;
-  setFacingMode: React.Dispatch<React.SetStateAction<"user" | "environment">>;
-  setStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
-  setPermissionState: React.Dispatch<
-    React.SetStateAction<"granted" | "denied" | "prompt" | "unknown">
-  >;
-  setActiveDeviceId: React.Dispatch<React.SetStateAction<string | null>>;
-  setIsFlashSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  stop: () => Promise<void>;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  refreshDevices: () => Promise<void>;
-}
-
-interface CameraStreamOverride {
-  facingMode?: CameraFacingMode;
-  deviceId?: string | null;
-}
-
-interface CameraStartupSession {
-  current: () => boolean;
-  controller: AbortController;
-  request: number;
-}
-
-function startCameraStream(
-  context: StartCameraStreamContext,
-  override?: CameraStreamOverride,
-): Promise<void> {
-  if (context.startupRef.current) return context.startupRef.current;
-
-  if (context.streamRef.current?.active) return Promise.resolve();
-  const request = ++context.requestRef.current;
-  const controller = new AbortController();
-  context.startupAbortRef.current = controller;
-
-  const current = () =>
-    context.mountedRef.current &&
-    request === context.requestRef.current &&
-    !controller.signal.aborted;
-
-  const promise = initializeCameraStream(
-    context,
-    { current, controller, request },
-    override,
-  ).finally(() => {
-    if (request === context.requestRef.current) {
-      context.startupRef.current = null;
-      context.startupAbortRef.current = null;
-    }
-  });
-
-  context.startupRef.current = promise;
-
-  return promise;
 }
 
 function cameraVideoConstraints(
@@ -500,7 +348,7 @@ function cameraVideoConstraints(
 async function acquireCameraStream(
   video: MediaTrackConstraints,
   current: () => boolean,
-  setRetrying: StartCameraStreamContext["setIsRetrying"],
+  setRetrying: CameraSetters["setIsRetrying"],
 ): Promise<MediaStream | null> {
   for (let attempt = 0; attempt < MEDIA_RETRY_MAX_ATTEMPTS; attempt++) {
     if (!current()) return null;
@@ -523,114 +371,6 @@ async function acquireCameraStream(
   }
 
   return null;
-}
-
-async function initializeCameraStream(
-  context: StartCameraStreamContext,
-  session: CameraStartupSession,
-  override?: CameraStreamOverride,
-) {
-  if (!session.current()) return;
-
-  if (!isMediaDevicesSupported()) {
-    context.createError(
-      "DEVICE_NOT_FOUND",
-      "Live camera access is unavailable.",
-      "Use HTTPS or choose an image from your device.",
-    );
-    context.setStatus("error");
-
-    return;
-  }
-
-  context.setStatus("requesting-permission");
-  context.setError(null);
-  context.setIsRetrying(false);
-  const { facing, device } = cameraStreamTarget(context, override);
-  let acquired: MediaStream | null = null;
-
-  try {
-    acquired = await acquireCameraStream(
-      cameraVideoConstraints(facing, device, context.constraints),
-      session.current,
-      context.setIsRetrying,
-    );
-
-    if (!acquired) return;
-
-    await completeCameraStreamStartup(
-      context,
-      session,
-      acquired,
-      facing,
-      device,
-    );
-  } catch (cause) {
-    acquired?.getTracks().forEach((track) => track.stop());
-
-    if (!session.current()) return;
-    context.streamRef.current = null;
-
-    if (context.videoRef.current) context.videoRef.current.srcObject = null;
-    context.setStream(null);
-    context.setIsRetrying(false);
-    reportCameraStartupFailure(context, cause instanceof Error ? cause : null);
-  }
-}
-
-function publishCameraStream(
-  context: StartCameraStreamContext,
-  session: CameraStartupSession,
-  acquired: MediaStream,
-  facing: CameraFacingMode,
-  device: string | null,
-) {
-  const track = acquired.getVideoTracks()[0];
-
-  if (!track) throw new Error("The camera returned no video track.");
-  context.streamRef.current = acquired;
-  context.facingRef.current = facing;
-  context.setFacingMode(facing);
-  context.setStream(acquired);
-  context.setPermissionState("granted");
-  context.setActiveDeviceId(track.getSettings().deviceId ?? device ?? null);
-  context.setIsFlashSupported(isTorchSupported(track));
-
-  // SAFETY: focusMode is an optional capability outside older DOM typings.
-  const capabilities = (track.getCapabilities?.() ??
-    {}) as MediaTrackCapabilities & { focusMode?: string[] };
-
-  context.setIsFocusSupported(
-    capabilities.focusMode?.includes("single-shot") ?? false,
-  );
-  context.setIsRetrying(false);
-  context.setStatus("initializing");
-  track.addEventListener(
-    "ended",
-    () => {
-      if (!session.current()) return;
-      void context.stop();
-      context.createError(
-        "DEVICE_NOT_FOUND",
-        "The camera disconnected.",
-        "Reconnect it and start the camera again.",
-      );
-      context.setStatus("error");
-    },
-    { once: true },
-  );
-}
-
-async function attachCameraPreview(
-  element: HTMLVideoElement | null,
-  stream: MediaStream,
-  session: CameraStartupSession,
-) {
-  if (!element) return;
-  element.srcObject = stream;
-  await waitForCameraPreview(element, session.controller.signal);
-
-  if (session.current()) await element.play();
 }
 
 function waitForCameraPreview(
@@ -672,51 +412,123 @@ function waitForCameraPreview(
   });
 }
 
-function finishCameraStartup(
-  context: StartCameraStreamContext,
+async function attachCameraPreview(
+  element: HTMLVideoElement | null,
   stream: MediaStream,
+  session: CameraStartupSession,
 ) {
+  if (!element) return;
+  element.srcObject = stream;
+  await waitForCameraPreview(element, session.controller.signal);
+
+  if (session.current()) await element.play();
+}
+
+interface StartStreamContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
+  activeDeviceId: string | null;
+  constraints: CameraConstraints | undefined;
+  createError: (
+    code: CameraErrorCode,
+    message: string,
+    suggestion?: string,
+  ) => void;
+  stop: () => Promise<void>;
+  refreshDevices: () => Promise<void>;
+}
+
+function publishCameraStream(
+  context: StartStreamContext,
+  session: CameraStartupSession,
+  acquired: MediaStream,
+  facing: CameraFacingMode,
+  device: string | null,
+) {
+  const { refs, setters } = context;
+  const track = acquired.getVideoTracks()[0];
+
+  if (!track) throw new Error("The camera returned no video track.");
+  refs.streamRef.current = acquired;
+  refs.facingRef.current = facing;
+  refs.visibilityPausedRef.current = false;
+  setters.setFacingMode(facing);
+  setters.setStream(acquired);
+  setters.setPermissionState("granted");
+  setters.setActiveDeviceId(track.getSettings().deviceId ?? device ?? null);
+  setters.setIsFlashSupported(isTorchSupported(track));
+
+  // SAFETY: focusMode is an optional capability outside older DOM typings.
+  const capabilities = (track.getCapabilities?.() ??
+    {}) as MediaTrackCapabilities & { focusMode?: string[] };
+
+  setters.setIsFocusSupported(
+    capabilities.focusMode?.includes("single-shot") ?? false,
+  );
+  setters.setIsRetrying(false);
+  setters.setStatus("initializing");
+  track.addEventListener(
+    "ended",
+    () => {
+      if (!session.current()) return;
+      void context.stop();
+      context.createError(
+        "DEVICE_NOT_FOUND",
+        "The camera disconnected.",
+        "Reconnect it and start the camera again.",
+      );
+      setters.setStatus("error");
+    },
+    { once: true },
+  );
+}
+
+function finishCameraStartup(context: StartStreamContext, stream: MediaStream) {
   if (document.hidden) {
     stream.getVideoTracks().forEach((track) => {
       track.enabled = false;
     });
-    context.setIsPaused(true);
-    context.setStatus("paused");
-  } else context.setStatus("ready");
+    context.refs.visibilityPausedRef.current = true;
+    context.setters.setIsPaused(true);
+    context.setters.setStatus("paused");
+  } else {
+    context.setters.setStatus("ready");
+  }
+
   void context.refreshDevices();
 }
 
 function reportCameraStartupFailure(
-  context: StartCameraStreamContext,
+  context: StartStreamContext,
   cause: Error | null,
 ) {
   const name = cause instanceof DOMException ? cause.name : "";
 
   if (name === "NotAllowedError" || name === "SecurityError") {
-    context.setPermissionState("denied");
+    context.setters.setPermissionState("denied");
     context.createError(
       "PERMISSION_DENIED",
       "Camera access was denied.",
       "Allow camera access in browser settings, or choose an image.",
     );
-    context.setStatus("permission-denied");
+    context.setters.setStatus("permission-denied");
 
     return;
   }
 
-  if (name === "NotFoundError")
+  if (name === "NotFoundError") {
     context.createError(
       "DEVICE_NOT_FOUND",
       "No camera was found.",
       "Connect a camera or choose an image.",
     );
-  else if (name === "NotReadableError" || name === "AbortError")
+  } else if (name === "NotReadableError" || name === "AbortError") {
     context.createError(
       "DEVICE_IN_USE",
       "The camera is busy or unavailable.",
       "Close other camera apps and try again.",
     );
-  else
+  } else {
     context.createError(
       name === "OverconstrainedError"
         ? "CONSTRAINT_NOT_SATISFIED"
@@ -724,28 +536,189 @@ function reportCameraStartupFailure(
       cause?.message ?? "The camera could not start.",
       "Try another camera or choose an image.",
     );
-  context.setStatus("error");
+  }
+
+  context.setters.setStatus("error");
 }
 
-interface CaptureCameraFrameContext {
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  zoomRef: React.RefObject<number>;
-  mirrorCapture: boolean;
-  captureFormat: "image/jpeg" | "image/png" | "image/webp";
-  captureQuality: number;
-  enableHaptics: boolean;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  captureFeedbackRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  onCapture: ((result: CaptureResult) => void) | undefined;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
+async function completeCameraStartup(
+  context: StartStreamContext,
+  session: CameraStartupSession,
+  acquired: MediaStream,
+  facing: CameraFacingMode,
+  device: string | null,
+) {
+  if (!session.current()) {
+    acquired.getTracks().forEach((track) => track.stop());
+
+    return;
+  }
+
+  publishCameraStream(context, session, acquired, facing, device);
+  await attachCameraPreview(context.refs.videoRef.current, acquired, session);
+
+  if (session.current()) finishCameraStartup(context, acquired);
+}
+
+function cameraStreamTarget(
+  context: StartStreamContext,
+  override?: CameraStreamOverride,
+) {
+  return {
+    facing: override?.facingMode ?? context.refs.facingRef.current,
+    device:
+      override?.deviceId === undefined
+        ? context.activeDeviceId
+        : override.deviceId,
+  };
+}
+
+function cleanupFailedStartup(
+  context: StartStreamContext,
+  session: CameraStartupSession,
+  acquired: MediaStream | null,
+  cause: Error | null,
+) {
+  acquired?.getTracks().forEach((track) => track.stop());
+
+  if (!session.current()) return;
+  context.refs.streamRef.current = null;
+
+  if (context.refs.videoRef.current)
+    context.refs.videoRef.current.srcObject = null;
+  context.setters.setStream(null);
+  context.setters.setIsRetrying(false);
+  reportCameraStartupFailure(context, cause);
+}
+
+async function initializeCameraStream(
+  context: StartStreamContext,
+  session: CameraStartupSession,
+  override?: CameraStreamOverride,
+) {
+  if (!session.current()) return;
+
+  if (!isMediaDevicesSupported()) {
+    context.createError(
+      "DEVICE_NOT_FOUND",
+      "Live camera access is unavailable.",
+      "Use HTTPS or choose an image from your device.",
+    );
+    context.setters.setStatus("error");
+
+    return;
+  }
+
+  context.setters.setStatus("requesting-permission");
+  context.setters.setError(null);
+  context.setters.setIsRetrying(false);
+  const { facing, device } = cameraStreamTarget(context, override);
+  let acquired: MediaStream | null = null;
+
+  try {
+    acquired = await acquireCameraStream(
+      cameraVideoConstraints(facing, device, context.constraints),
+      session.current,
+      context.setters.setIsRetrying,
+    );
+
+    if (!acquired) return;
+    await completeCameraStartup(context, session, acquired, facing, device);
+  } catch (cause) {
+    cleanupFailedStartup(
+      context,
+      session,
+      acquired,
+      cause instanceof Error ? cause : null,
+    );
+  }
+}
+
+function startCameraStream(
+  context: StartStreamContext,
+  override?: CameraStreamOverride,
+): Promise<void> {
+  const { refs } = context;
+
+  if (refs.startupRef.current) return refs.startupRef.current;
+
+  if (refs.streamRef.current?.active) return Promise.resolve();
+  const request = ++refs.requestRef.current;
+  const controller = new AbortController();
+  refs.startupAbortRef.current = controller;
+
+  const current = () =>
+    refs.mountedRef.current &&
+    request === refs.requestRef.current &&
+    !controller.signal.aborted;
+
+  const promise = initializeCameraStream(
+    context,
+    { current, controller, request },
+    override,
+  ).finally(() => {
+    if (request === refs.requestRef.current) {
+      refs.startupRef.current = null;
+      refs.startupAbortRef.current = null;
+    }
+  });
+
+  refs.startupRef.current = promise;
+
+  return promise;
+}
+
+interface StopStreamContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
+  cancelTimer: () => void;
+  stopVoiceListening: () => void;
+  stopRecording: () => Promise<Blob | null>;
+}
+
+async function stopCameraStream({
+  refs,
+  setters,
+  cancelTimer,
+  stopVoiceListening,
+  stopRecording,
+}: StopStreamContext): Promise<void> {
+  const request = ++refs.requestRef.current;
+  refs.startupAbortRef.current?.abort();
+  refs.startupAbortRef.current = null;
+  refs.startupRef.current = null;
+  cancelTimer();
+  stopVoiceListening();
+
+  if (refs.focusTimerRef.current) clearTimeout(refs.focusTimerRef.current);
+
+  if (refs.captureFeedbackRef.current)
+    clearTimeout(refs.captureFeedbackRef.current);
+  refs.focusTimerRef.current = null;
+  refs.captureFeedbackRef.current = null;
+  const mediaStream = refs.streamRef.current;
+  refs.streamRef.current = null;
+  const recording = stopRecording();
+  mediaStream?.getTracks().forEach((track) => track.stop());
+
+  if (refs.videoRef.current) refs.videoRef.current.srcObject = null;
+  refs.visibilityPausedRef.current = false;
+  refs.recordingVisibilityPausedRef.current = false;
+
+  if (refs.mountedRef.current && request === refs.requestRef.current) {
+    setters.setStream(null);
+    setters.setStatus("idle");
+    setters.setIsPaused(false);
+    setters.setIsRetrying(false);
+    setters.setIsFlashOn(false);
+    setters.setIsFlashSupported(false);
+    setters.setIsFocusSupported(false);
+    setters.setFocusPoint(null);
+    setters.setIsFocusing(false);
+    setters.setIsRecording(false);
+  }
+
+  await recording;
 }
 
 function cameraFrameReady(
@@ -796,78 +769,87 @@ function drawCameraFrame(
   return canvas;
 }
 
-function capturedCameraResult(
-  canvas: HTMLCanvasElement,
-  format: CaptureCameraFrameContext["captureFormat"],
-  quality: number,
-): CaptureResult {
-  const blob = dataUrlToBlob(
-    canvas.toDataURL(format, Math.max(0, Math.min(1, quality))),
-  );
-
-  const type = blob.type;
-
-  if (type !== "image/jpeg" && type !== "image/png" && type !== "image/webp")
-    throw new Error("The browser produced an unsupported photo format.");
-
-  return {
-    blob,
-    url: URL.createObjectURL(blob),
-    type,
-    timestamp: Date.now(),
-    width: canvas.width,
-    height: canvas.height,
-  };
+interface CaptureFrameContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
+  mirrorCapture: boolean;
+  captureFormat: CameraConfig["captureFormat"];
+  captureQuality: number;
+  enableHaptics: boolean;
+  onCapture: UseCameraOptions["onCapture"];
+  createError: StartStreamContext["createError"];
 }
 
-function signalCameraCapture(context: CaptureCameraFrameContext) {
-  if (context.enableHaptics) triggerHaptic(50);
-  context.setStatus("capturing");
+function scheduleCaptureFeedback(
+  refs: CameraRefs,
+  setters: CameraSetters,
+  enableHaptics: boolean,
+) {
+  if (enableHaptics) triggerHaptic(50);
+  setters.setStatus("capturing");
 
-  if (context.captureFeedbackRef.current)
-    clearTimeout(context.captureFeedbackRef.current);
-  const request = context.requestRef.current;
-  context.captureFeedbackRef.current = setTimeout(() => {
+  if (refs.captureFeedbackRef.current)
+    clearTimeout(refs.captureFeedbackRef.current);
+  const request = refs.requestRef.current;
+  refs.captureFeedbackRef.current = setTimeout(() => {
     if (
-      context.mountedRef.current &&
-      request === context.requestRef.current &&
-      context.streamRef.current
+      refs.mountedRef.current &&
+      request === refs.requestRef.current &&
+      refs.streamRef.current &&
+      !document.hidden &&
+      !refs.visibilityPausedRef.current
     )
-      context.setStatus("ready");
+      setters.setStatus("ready");
   }, 150);
 }
 
 function captureCameraFrame(
-  context: CaptureCameraFrameContext,
+  context: CaptureFrameContext,
 ): CaptureResult | null {
-  const element = context.videoRef.current;
+  const { refs, setters } = context;
+  const element = refs.videoRef.current;
 
   if (
     !cameraFrameReady(
       element,
-      context.streamRef.current,
-      context.visibilityPausedRef.current,
+      refs.streamRef.current,
+      refs.visibilityPausedRef.current,
     )
   )
     return null;
 
   const canvas = drawCameraFrame(
     element,
-    context.zoomRef.current,
+    refs.zoomRef.current,
     context.mirrorCapture,
   );
 
   if (!canvas) return null;
 
   try {
-    const result = capturedCameraResult(
-      canvas,
-      context.captureFormat,
-      context.captureQuality,
+    const blob = dataUrlToBlob(
+      canvas.toDataURL(
+        context.captureFormat,
+        Math.max(0, Math.min(1, context.captureQuality)),
+      ),
     );
 
-    signalCameraCapture(context);
-    // The caller owns result.url and revokes it when its preview is no longer used.
+    const type = blob.type;
+
+    if (type !== "image/jpeg" && type !== "image/png" && type !== "image/webp")
+      throw new Error("The browser produced an unsupported photo format.");
+
+    const result: CaptureResult = {
+      blob,
+      url: URL.createObjectURL(blob),
+      type,
+      timestamp: Date.now(),
+      width: canvas.width,
+      height: canvas.height,
+    };
+
+    scheduleCaptureFeedback(refs, setters, context.enableHaptics);
+    // Caller owns result.url and revokes it when its preview is no longer used.
     context.onCapture?.(result);
 
     return result;
@@ -883,28 +865,22 @@ function captureCameraFrame(
   }
 }
 
-interface BeginCameraRecordingContext {
-  streamRef: React.RefObject<MediaStream | null>;
-  recordingRef: React.RefObject<RecordingSession | null>;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-  mountedRef: React.RefObject<boolean>;
-  setIsRecording: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
+interface RecordingContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
+  createError: StartStreamContext["createError"];
 }
 
 function beginCameraRecording({
-  streamRef,
-  recordingRef,
+  refs,
+  setters,
   createError,
-  mountedRef,
-  setIsRecording,
-  setIsPaused,
-}: BeginCameraRecordingContext): void {
-  if (!streamRef.current?.active || recordingRef.current || document.hidden)
+}: RecordingContext): void {
+  if (
+    !refs.streamRef.current?.active ||
+    refs.recordingRef.current ||
+    document.hidden
+  )
     return;
 
   if (typeof MediaRecorder === "undefined") {
@@ -920,7 +896,7 @@ function beginCameraRecording({
     const mimeType = getSupportedVideoCodec();
 
     const recorder = new MediaRecorder(
-      streamRef.current,
+      refs.streamRef.current,
       mimeType ? { mimeType } : undefined,
     );
 
@@ -937,7 +913,7 @@ function beginCameraRecording({
       finish,
     };
 
-    recordingRef.current = session;
+    refs.recordingRef.current = session;
     recorder.ondataavailable = (event) => {
       if (event.data.size > 0) session.chunks.push(event.data);
     };
@@ -951,12 +927,12 @@ function beginCameraRecording({
 
       session.chunks = [];
 
-      if (recordingRef.current === session) {
-        recordingRef.current = null;
+      if (refs.recordingRef.current === session) {
+        refs.recordingRef.current = null;
 
-        if (mountedRef.current) {
-          setIsRecording(false);
-          setIsPaused(false);
+        if (refs.mountedRef.current) {
+          setters.setIsRecording(false);
+          setters.setIsPaused(false);
         }
       }
 
@@ -966,22 +942,22 @@ function beginCameraRecording({
     recorder.onerror = () => {
       session.finish(null);
 
-      if (recordingRef.current === session) {
-        recordingRef.current = null;
+      if (refs.recordingRef.current === session) {
+        refs.recordingRef.current = null;
 
-        if (mountedRef.current) {
-          setIsRecording(false);
-          setIsPaused(false);
+        if (refs.mountedRef.current) {
+          setters.setIsRecording(false);
+          setters.setIsPaused(false);
           createError("UNKNOWN_ERROR", "The recording failed. Try again.");
         }
       }
     };
 
     recorder.start(1000);
-    setIsRecording(true);
-    setIsPaused(false);
+    setters.setIsRecording(true);
+    setters.setIsPaused(false);
   } catch (cause) {
-    recordingRef.current = null;
+    refs.recordingRef.current = null;
     createError(
       "UNKNOWN_ERROR",
       cause instanceof Error ? cause.message : "Recording could not start.",
@@ -989,197 +965,17 @@ function beginCameraRecording({
   }
 }
 
-interface PauseCameraRecordingContext {
-  recordingRef: React.RefObject<RecordingSession | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function pauseCameraRecording({
-  recordingRef,
-  setIsPaused,
-}: PauseCameraRecordingContext): void {
-  const recorder = recordingRef.current?.recorder;
-
-  if (recorder?.state === "recording") {
-    recorder.pause();
-    setIsPaused(true);
-  }
-}
-
-interface ResumeCameraRecordingContext {
-  recordingRef: React.RefObject<RecordingSession | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function resumeCameraRecording({
-  recordingRef,
-  setIsPaused,
-}: ResumeCameraRecordingContext): void {
-  const recorder = recordingRef.current?.recorder;
-
-  if (recorder?.state === "paused" && !document.hidden) {
-    recorder.resume();
-    setIsPaused(false);
-  }
-}
-
-interface SwitchCameraFacingContext {
-  facingRef: React.RefObject<CameraFacingMode>;
-  stop: () => Promise<void>;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  start: (override?: {
-    facingMode?: CameraFacingMode;
-    deviceId?: string | null;
-  }) => Promise<void>;
-}
-
-async function switchCameraFacing({
-  facingRef,
-  stop,
-  requestRef,
-  mountedRef,
-  start,
-}: SwitchCameraFacingContext): Promise<void> {
-  const next: CameraFacingMode =
-    facingRef.current === "user" ? "environment" : "user";
-
-  const stopped = stop();
-  const request = requestRef.current;
-  await stopped;
-  await delay(HARDWARE_RELEASE_DELAY_MS);
-
-  if (mountedRef.current && request === requestRef.current)
-    await start({ facingMode: next, deviceId: null });
-}
-
-interface SwitchCameraDeviceContext {
-  stop: () => Promise<void>;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  start: (override?: {
-    facingMode?: CameraFacingMode;
-    deviceId?: string | null;
-  }) => Promise<void>;
-}
-
-async function switchCameraDevice(
-  { stop, requestRef, mountedRef, start }: SwitchCameraDeviceContext,
-  deviceId: string,
-): Promise<void> {
-  const stopped = stop();
-  const request = requestRef.current;
-  await stopped;
-  await delay(HARDWARE_RELEASE_DELAY_MS);
-
-  if (mountedRef.current && request === requestRef.current)
-    await start({ deviceId });
-}
-
-interface ToggleCameraTorchContext {
-  streamRef: React.RefObject<MediaStream | null>;
-  requestRef: React.RefObject<number>;
-  isFlashOn: boolean;
-  mountedRef: React.RefObject<boolean>;
-  setIsFlashOn: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-async function toggleCameraTorch({
-  streamRef,
-  requestRef,
-  isFlashOn,
-  mountedRef,
-  setIsFlashOn,
-}: ToggleCameraTorchContext): Promise<void> {
-  const track = streamRef.current?.getVideoTracks()[0];
-
-  if (!track || !isTorchSupported(track)) return;
-  const request = requestRef.current;
-
-  if (
-    (await toggleTorch(track, !isFlashOn)) &&
-    mountedRef.current &&
-    request === requestRef.current
-  )
-    setIsFlashOn(!isFlashOn);
-}
-
-interface RequestCameraAccessContext {
-  start: (override?: {
-    facingMode?: CameraFacingMode;
-    deviceId?: string | null;
-  }) => Promise<void>;
-  streamRef: React.RefObject<MediaStream | null>;
-}
-
-async function requestCameraAccess({
-  start,
-  streamRef,
-}: RequestCameraAccessContext): Promise<boolean> {
-  await start();
-
-  return !!streamRef.current?.active;
-}
-
-interface UpdateCameraZoomContext {
-  minZoom: number;
-  maxZoom: number;
-  zoomRef: React.RefObject<number>;
-  setZoomState: React.Dispatch<React.SetStateAction<number>>;
-}
-
-function updateCameraZoom(
-  { minZoom, maxZoom, zoomRef, setZoomState }: UpdateCameraZoomContext,
-  next: number,
-): void {
-  if (!Number.isFinite(next)) return;
-  const normalized = Math.max(minZoom, Math.min(maxZoom, next));
-  zoomRef.current = normalized;
-  setZoomState(normalized);
-}
-
-interface UnlockCameraFocusContext {
-  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
-  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function unlockCameraFocus({
-  focusTimerRef,
-  setFocusPoint,
-  setIsFocusing,
-}: UnlockCameraFocusContext): void {
-  if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-  focusTimerRef.current = null;
-  setFocusPoint(null);
-  setIsFocusing(false);
-}
-
-interface FocusCameraAtContext {
-  streamRef: React.RefObject<MediaStream | null>;
+interface FocusContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
   isFocusSupported: boolean;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
-  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
-  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
 }
 
 function focusCameraAt(
-  {
-    streamRef,
-    isFocusSupported,
-    requestRef,
-    mountedRef,
-    setFocusPoint,
-    setIsFocusing,
-    focusTimerRef,
-    setIsFocusSupported,
-  }: FocusCameraAtContext,
+  { refs, setters, isFocusSupported }: FocusContext,
   point: Point,
 ): void {
-  const track = streamRef.current?.getVideoTracks()[0];
+  const track = refs.streamRef.current?.getVideoTracks()[0];
 
   if (
     !track ||
@@ -1194,92 +990,39 @@ function focusCameraAt(
     y: Math.max(0, Math.min(1, point.y)),
   };
 
-  const request = requestRef.current;
+  const request = refs.requestRef.current;
 
   const focusSettings: CameraFocusConstraintSet = {
     focusMode: "single-shot",
     pointsOfInterest: [next],
   };
 
-  const focusConstraints: MediaTrackConstraints = {
-    advanced: [focusSettings],
-  };
-
   void track
-    .applyConstraints(focusConstraints)
+    .applyConstraints({ advanced: [focusSettings] })
     .then(() => {
-      if (!mountedRef.current || request !== requestRef.current) return;
-      setFocusPoint(next);
-      setIsFocusing(true);
+      if (!refs.mountedRef.current || request !== refs.requestRef.current)
+        return;
+      setters.setFocusPoint(next);
+      setters.setIsFocusing(true);
 
-      if (focusTimerRef.current) clearTimeout(focusTimerRef.current);
-      focusTimerRef.current = setTimeout(() => {
-        if (mountedRef.current) setIsFocusing(false);
+      if (refs.focusTimerRef.current) clearTimeout(refs.focusTimerRef.current);
+      refs.focusTimerRef.current = setTimeout(() => {
+        if (refs.mountedRef.current && request === refs.requestRef.current)
+          setters.setIsFocusing(false);
       }, GESTURE_CONFIG.tapToFocus.lockDuration);
     })
     .catch(() => {
-      if (mountedRef.current) setIsFocusSupported(false);
+      if (refs.mountedRef.current && request === refs.requestRef.current)
+        setters.setIsFocusSupported(false);
     });
 }
 
-interface StartCameraTimerContext {
-  streamRef: React.RefObject<MediaStream | null>;
-  timerRef: React.RefObject<ReturnType<typeof setInterval> | null>;
-  timerDuration: CameraTimerDuration;
-  capture: () => CaptureResult | null;
-  setTimerRemaining: React.Dispatch<React.SetStateAction<number>>;
-  setIsTimerActive: React.Dispatch<React.SetStateAction<boolean>>;
-  cancelTimer: () => void;
-}
-
-function startCameraTimer({
-  streamRef,
-  timerRef,
-  timerDuration,
-  capture,
-  setTimerRemaining,
-  setIsTimerActive,
-  cancelTimer,
-}: StartCameraTimerContext): void {
-  if (!streamRef.current?.active || timerRef.current || document.hidden) return;
-
-  if (timerDuration === 0) {
-    capture();
-
-    return;
-  }
-
-  let remaining: number = timerDuration;
-  setTimerRemaining(remaining);
-  setIsTimerActive(true);
-  timerRef.current = setInterval(() => {
-    remaining -= 1;
-
-    if (remaining <= 0) {
-      cancelTimer();
-      capture();
-    } else setTimerRemaining(remaining);
-  }, 1000);
-}
-
-interface ListenForCameraCommandsContext {
-  voiceOptions:
-    | { language?: string; confidenceThreshold?: number; continuous?: boolean }
-    | undefined;
+interface VoiceContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
+  voiceOptions: UseCameraOptions["voiceOptions"];
   enableVoiceControl: boolean;
-  recognitionRef: React.RefObject<CameraSpeechRecognition | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  mountedRef: React.RefObject<boolean>;
-  setLastVoiceCommand: React.Dispatch<
-    React.SetStateAction<CameraVoiceCommand | null>
-  >;
-  onVoiceCommand:
-    | ((
-        command: CameraVoiceCommand,
-        phrase: string,
-        confidence: number,
-      ) => void)
-    | undefined;
+  onVoiceCommand: UseCameraOptions["onVoiceCommand"];
   capture: () => CaptureResult | null;
   startRecording: () => void;
   stopRecording: () => Promise<Blob | null>;
@@ -1288,19 +1031,8 @@ interface ListenForCameraCommandsContext {
   zoomOut: (step?: number) => void;
   toggleFlash: () => Promise<void>;
   startTimer: () => void;
-  setIsVoiceListening: React.Dispatch<React.SetStateAction<boolean>>;
   stopVoiceListening: () => void;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-}
-
-interface RecognizedCameraCommand {
-  command: CameraVoiceCommand;
-  phrase: string;
-  confidence: number;
+  createError: StartStreamContext["createError"];
 }
 
 function recognizedCameraCommand(
@@ -1330,7 +1062,7 @@ function recognizedCameraCommand(
 }
 
 function dispatchCameraCommand(
-  context: ListenForCameraCommandsContext,
+  context: VoiceContext,
   command: CameraVoiceCommand,
 ) {
   const actions = {
@@ -1356,14 +1088,16 @@ function dispatchCameraCommand(
 }
 
 function acceptCameraSpeech(
-  context: ListenForCameraCommandsContext,
+  context: VoiceContext,
   recognition: CameraSpeechRecognition,
   event: SpeechResultEvent,
-  override?: UseCameraOptions["onVoiceCommand"],
+  overrideCommand?: UseCameraOptions["onVoiceCommand"],
 ) {
+  const { refs, setters } = context;
+
   if (
-    !context.mountedRef.current ||
-    context.recognitionRef.current !== recognition ||
+    !refs.mountedRef.current ||
+    refs.recognitionRef.current !== recognition ||
     document.hidden
   )
     return;
@@ -1375,58 +1109,63 @@ function acceptCameraSpeech(
 
   if (!recognized) return;
   const { command, phrase, confidence } = recognized;
-  context.setLastVoiceCommand(command);
+  setters.setLastVoiceCommand(command);
   context.onVoiceCommand?.(command, phrase, confidence);
-  override?.(command, phrase, confidence);
+  overrideCommand?.(command, phrase, confidence);
   dispatchCameraCommand(context, command);
 }
 
 function configureCameraRecognition(
   recognition: CameraSpeechRecognition,
   options: UseCameraOptions["voiceOptions"],
-  language?: string,
+  requestedLanguage?: string,
 ) {
-  recognition.lang = language ?? options?.language ?? "en-US";
+  recognition.lang = requestedLanguage ?? options?.language ?? "en-US";
   recognition.continuous = options?.continuous ?? false;
   recognition.interimResults = false;
 }
 
 function listenForCameraCommands(
-  context: ListenForCameraCommandsContext,
+  getContext: () => VoiceContext,
   requestedLanguage?: string,
   overrideCommand?: UseCameraOptions["onVoiceCommand"],
 ): void {
   const Constructor = speechConstructor();
+  const initial = getContext();
+  const { refs, setters } = initial;
 
   if (
     !Constructor ||
-    (!context.enableVoiceControl && requestedLanguage === undefined) ||
-    context.recognitionRef.current ||
-    !context.streamRef.current?.active
+    (!initial.enableVoiceControl && requestedLanguage === undefined) ||
+    refs.recognitionRef.current ||
+    !refs.streamRef.current?.active
   )
     return;
+
   const recognition = new Constructor();
-  context.recognitionRef.current = recognition;
+  refs.recognitionRef.current = recognition;
   configureCameraRecognition(
     recognition,
-    context.voiceOptions,
+    initial.voiceOptions,
     requestedLanguage,
   );
   recognition.onresult = (event) =>
-    acceptCameraSpeech(context, recognition, event, overrideCommand);
-  recognition.onend = () => {
-    if (context.recognitionRef.current !== recognition) return;
-    context.recognitionRef.current = null;
+    acceptCameraSpeech(getContext(), recognition, event, overrideCommand);
 
-    if (context.mountedRef.current) context.setIsVoiceListening(false);
+  recognition.onend = () => {
+    if (refs.recognitionRef.current !== recognition) return;
+    refs.recognitionRef.current = null;
+
+    if (refs.mountedRef.current) setters.setIsVoiceListening(false);
   };
 
   recognition.onerror = (event) => {
-    if (context.recognitionRef.current !== recognition) return;
-    context.stopVoiceListening();
+    if (refs.recognitionRef.current !== recognition) return;
+    const latest = getContext();
+    latest.stopVoiceListening();
 
     if (event.error !== "aborted")
-      context.createError(
+      latest.createError(
         "UNKNOWN_ERROR",
         "Voice control could not start.",
         "Allow microphone access or use the camera buttons.",
@@ -1435,21 +1174,20 @@ function listenForCameraCommands(
 
   try {
     recognition.start();
-    context.setIsVoiceListening(true);
+    setters.setIsVoiceListening(true);
   } catch {
-    context.stopVoiceListening();
-    context.createError(
+    initial.stopVoiceListening();
+    initial.createError(
       "UNKNOWN_ERROR",
       "Voice control is unavailable. Use the camera buttons.",
     );
   }
 }
 
-interface BindCameraKeyboardContext {
+interface KeyboardBindingContext {
   enableKeyboardShortcuts: boolean;
-  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
+  refs: CameraRefs;
   startTimer: () => void;
-  recordingRef: React.RefObject<RecordingSession | null>;
   stopRecording: () => Promise<Blob | null>;
   startRecording: () => void;
   switchCamera: () => Promise<void>;
@@ -1457,19 +1195,24 @@ interface BindCameraKeyboardContext {
   cancelTimer: () => void;
 }
 
-function bindCameraKeyboard({
-  enableKeyboardShortcuts,
-  gestureContainerRef,
-  startTimer,
-  recordingRef,
-  stopRecording,
-  startRecording,
-  switchCamera,
-  toggleFlash,
-  cancelTimer,
-}: BindCameraKeyboardContext) {
-  if (!enableKeyboardShortcuts) return;
-  const element = gestureContainerRef.current;
+function cameraShortcutAllowed(
+  event: KeyboardEvent,
+  element: HTMLElement,
+): boolean {
+  return !(
+    event.defaultPrevented ||
+    event.altKey ||
+    event.ctrlKey ||
+    event.metaKey ||
+    event.shiftKey ||
+    event.repeat ||
+    event.target !== element
+  );
+}
+
+function bindCameraKeyboard(context: KeyboardBindingContext) {
+  if (!context.enableKeyboardShortcuts) return;
+  const element = context.refs.gestureContainerRef.current;
 
   if (!element) return;
 
@@ -1479,25 +1222,25 @@ function bindCameraKeyboard({
     switch (event.key.toLowerCase()) {
       case KEYBOARD_SHORTCUTS.capture:
         event.preventDefault();
-        startTimer();
+        context.startTimer();
         break;
       case KEYBOARD_SHORTCUTS.record:
         event.preventDefault();
 
-        if (recordingRef.current) void stopRecording();
-        else startRecording();
+        if (context.refs.recordingRef.current) void context.stopRecording();
+        else context.startRecording();
         break;
       case KEYBOARD_SHORTCUTS.switchCamera:
         event.preventDefault();
-        void switchCamera();
+        void context.switchCamera();
         break;
       case KEYBOARD_SHORTCUTS.toggleFlash:
         event.preventDefault();
-        void toggleFlash();
+        void context.toggleFlash();
         break;
       case "escape":
         event.preventDefault();
-        cancelTimer();
+        context.cancelTimer();
         break;
     }
   };
@@ -1507,38 +1250,16 @@ function bindCameraKeyboard({
   return () => element.removeEventListener("keydown", keydown);
 }
 
-interface BindCameraGesturesContext {
+interface GestureBindingContext {
   enableGestures: boolean;
-  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  gestureOptions:
-    | {
-        enablePinchToZoom?: boolean;
-        enableTapToFocus?: boolean;
-        enableDoubleTapToCapture?: boolean;
-        enableSwipeToSwitch?: boolean;
-        zoomSensitivity?: number;
-        minZoom?: number;
-        maxZoom?: number;
-      }
-    | undefined;
-  zoomRef: React.RefObject<number>;
-  gestureStarted: (type: CameraGestureState["gestureType"]) => void | undefined;
+  refs: CameraRefs;
+  gestureOptions: UseCameraOptions["gestureOptions"];
+  gestureStarted: (type: CameraGestureState["gestureType"]) => void;
+  gestureEnded: (type: CameraGestureState["gestureType"]) => void;
   setZoom: (next: number) => void;
   switchCamera: () => Promise<void>;
-  gestureEnded: (type: CameraGestureState["gestureType"]) => void | undefined;
   startTimer: () => void;
   focusAt: (point: Point) => void;
-}
-
-interface CameraPointerSession {
-  pointers: Map<number, Point>;
-  origin: Point | null;
-  moved: boolean;
-  distance: number;
-  initialZoom: number;
-  lastTap: number;
-  gesture: CameraGestureState["gestureType"];
 }
 
 function pointerSeparation(pointers: Map<number, Point>) {
@@ -1548,7 +1269,7 @@ function pointerSeparation(pointers: Map<number, Point>) {
 }
 
 function beginCameraPointer(
-  context: BindCameraGesturesContext,
+  context: GestureBindingContext,
   element: HTMLElement,
   state: CameraPointerSession,
   event: PointerEvent,
@@ -1556,7 +1277,7 @@ function beginCameraPointer(
   if (
     !(event.target instanceof HTMLElement) ||
     event.target.closest("button,input,select,textarea,a,[role=slider]") ||
-    !context.streamRef.current?.active
+    !context.refs.streamRef.current?.active
   )
     return;
   state.pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -1571,16 +1292,20 @@ function beginCameraPointer(
     context.gestureOptions?.enablePinchToZoom !== false
   ) {
     state.distance = pointerSeparation(state.pointers);
-    state.initialZoom = context.zoomRef.current;
+    state.initialZoom = context.refs.zoomRef.current;
     state.gesture = "pinch";
     context.gestureStarted(state.gesture);
   }
 
-  element.setPointerCapture(event.pointerId);
+  try {
+    element.setPointerCapture(event.pointerId);
+  } catch {
+    /* Synthetic or rejected pointer capture should not abort gesture handling. */
+  }
 }
 
 function moveCameraPointer(
-  context: BindCameraGesturesContext,
+  context: GestureBindingContext,
   state: CameraPointerSession,
   event: PointerEvent,
 ) {
@@ -1603,25 +1328,8 @@ function moveCameraPointer(
   );
 }
 
-function focusCameraPointer(
-  context: BindCameraGesturesContext,
-  element: HTMLElement,
-  event: PointerEvent,
-) {
-  if (context.gestureOptions?.enableTapToFocus === false) return;
-  const rect = element.getBoundingClientRect();
-
-  if (rect.width <= 0 || rect.height <= 0) return;
-  context.gestureStarted("tap");
-  context.focusAt({
-    x: (event.clientX - rect.left) / rect.width,
-    y: (event.clientY - rect.top) / rect.height,
-  });
-  context.gestureEnded("tap");
-}
-
 function tapCameraPointer(
-  context: BindCameraGesturesContext,
+  context: GestureBindingContext,
   element: HTMLElement,
   state: CameraPointerSession,
   event: PointerEvent,
@@ -1641,11 +1349,21 @@ function tapCameraPointer(
   }
 
   state.lastTap = now;
-  focusCameraPointer(context, element, event);
+
+  if (context.gestureOptions?.enableTapToFocus === false) return;
+  const rect = element.getBoundingClientRect();
+
+  if (rect.width <= 0 || rect.height <= 0) return;
+  context.gestureStarted("tap");
+  context.focusAt({
+    x: (event.clientX - rect.left) / rect.width,
+    y: (event.clientY - rect.top) / rect.height,
+  });
+  context.gestureEnded("tap");
 }
 
 function releaseCameraPointer(
-  context: BindCameraGesturesContext,
+  context: GestureBindingContext,
   element: HTMLElement,
   state: CameraPointerSession,
   event: PointerEvent,
@@ -1663,37 +1381,14 @@ function releaseCameraPointer(
     context.gestureStarted("swipe");
     void context.switchCamera();
     context.gestureEnded("swipe");
-  } else if (!state.moved) tapCameraPointer(context, element, state, event);
+  } else if (!state.moved) {
+    tapCameraPointer(context, element, state, event);
+  }
 }
 
-function endCameraPointer(
-  context: BindCameraGesturesContext,
-  element: HTMLElement,
-  state: CameraPointerSession,
-  event: PointerEvent,
-) {
-  if (!state.pointers.has(event.pointerId)) return;
-  state.pointers.delete(event.pointerId);
-
-  if (
-    event.type !== "pointercancel" &&
-    event.type !== "lostpointercapture" &&
-    state.pointers.size === 0 &&
-    state.origin &&
-    state.gesture !== "pinch"
-  )
-    releaseCameraPointer(context, element, state, event);
-
-  if (state.pointers.size !== 0) return;
-
-  if (state.gesture) context.gestureEnded(state.gesture);
-  state.gesture = null;
-  state.origin = null;
-}
-
-function bindCameraGestures(context: BindCameraGesturesContext) {
+function bindCameraGestures(context: GestureBindingContext) {
   if (!context.enableGestures) return;
-  const element = context.gestureContainerRef.current;
+  const element = context.refs.gestureContainerRef.current;
 
   if (!element) return;
 
@@ -1713,8 +1408,25 @@ function bindCameraGestures(context: BindCameraGesturesContext) {
   const move = (event: PointerEvent) =>
     moveCameraPointer(context, state, event);
 
-  const end = (event: PointerEvent) =>
-    endCameraPointer(context, element, state, event);
+  const end = (event: PointerEvent) => {
+    if (!state.pointers.has(event.pointerId)) return;
+    state.pointers.delete(event.pointerId);
+
+    if (
+      event.type !== "pointercancel" &&
+      event.type !== "lostpointercapture" &&
+      state.pointers.size === 0 &&
+      state.origin &&
+      state.gesture !== "pinch"
+    )
+      releaseCameraPointer(context, element, state, event);
+
+    if (state.pointers.size !== 0) return;
+
+    if (state.gesture) context.gestureEnded(state.gesture);
+    state.gesture = null;
+    state.origin = null;
+  };
 
   element.addEventListener("pointerdown", down);
   element.addEventListener("pointermove", move, { passive: false });
@@ -1731,45 +1443,75 @@ function bindCameraGestures(context: BindCameraGesturesContext) {
   };
 }
 
-interface BindCameraVisibilityContext {
+interface VisibilityBindingContext {
+  refs: CameraRefs;
+  setters: CameraSetters;
   cancelTimer: () => void;
   stopVoiceListening: () => void;
-  recordingRef: React.RefObject<RecordingSession | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  streamRef: React.RefObject<MediaStream | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
   stop: () => Promise<void>;
 }
 
-function bindCameraVisibility({
-  cancelTimer,
-  stopVoiceListening,
-  recordingRef,
-  visibilityPausedRef,
-  streamRef,
-  setIsPaused,
-  setStatus,
-  stop,
-}: BindCameraVisibilityContext) {
-  const visibility = () => {
-    const context = {
-      cancelTimer,
-      stopVoiceListening,
-      recordingRef,
-      visibilityPausedRef,
-      streamRef,
-      setIsPaused,
-      setStatus,
-      stop,
-    };
+function suspendCameraVisibility(context: VisibilityBindingContext) {
+  const { refs, setters } = context;
+  context.cancelTimer();
+  context.stopVoiceListening();
 
+  if (refs.captureFeedbackRef.current) {
+    clearTimeout(refs.captureFeedbackRef.current);
+    refs.captureFeedbackRef.current = null;
+  }
+
+  const recorder = refs.recordingRef.current?.recorder;
+
+  if (recorder?.state === "recording") {
+    recorder.pause();
+    refs.recordingVisibilityPausedRef.current = true;
+  } else {
+    refs.recordingVisibilityPausedRef.current = false;
+  }
+
+  if (refs.streamRef.current) {
+    refs.visibilityPausedRef.current = true;
+    refs.streamRef.current.getVideoTracks().forEach((track) => {
+      track.enabled = false;
+    });
+    setters.setIsPaused(true);
+    setters.setStatus("paused");
+  }
+}
+
+function resumeCameraVisibility(context: VisibilityBindingContext) {
+  const { refs, setters } = context;
+  refs.visibilityPausedRef.current = false;
+
+  if (!refs.streamRef.current) {
+    refs.recordingVisibilityPausedRef.current = false;
+
+    return;
+  }
+
+  refs.streamRef.current.getVideoTracks().forEach((track) => {
+    track.enabled = true;
+  });
+
+  if (
+    refs.recordingVisibilityPausedRef.current &&
+    refs.recordingRef.current?.recorder.state === "paused"
+  )
+    refs.recordingRef.current.recorder.resume();
+  refs.recordingVisibilityPausedRef.current = false;
+  setters.setIsPaused(refs.recordingRef.current?.recorder.state === "paused");
+  setters.setStatus("ready");
+}
+
+function bindCameraVisibility(context: VisibilityBindingContext) {
+  const visibility = () => {
     if (document.hidden) suspendCameraVisibility(context);
     else resumeCameraVisibility(context);
   };
 
   const pagehide = () => {
-    void stop();
+    void context.stop();
   };
 
   document.addEventListener("visibilitychange", visibility);
@@ -1781,47 +1523,109 @@ function bindCameraVisibility({
   };
 }
 
-interface BindCameraDevicesContext {
-  refreshDevices: () => Promise<void>;
+function syncZoomRef(refs: CameraRefs, zoom: number) {
+  refs.zoomRef.current = zoom;
 }
 
-function bindCameraDevices({ refreshDevices }: BindCameraDevicesContext) {
-  if (!isMediaDevicesSupported()) return;
+function clearCameraTimer(refs: CameraRefs, setters: CameraSetters) {
+  if (refs.timerRef.current) clearInterval(refs.timerRef.current);
+  refs.timerRef.current = null;
 
-  const deviceChange = () => {
-    void refreshDevices();
+  if (refs.mountedRef.current) {
+    setters.setTimerRemaining(0);
+    setters.setIsTimerActive(false);
+  }
+}
+
+function abortCameraRecognition(refs: CameraRefs, setters: CameraSetters) {
+  const recognition = refs.recognitionRef.current;
+  refs.recognitionRef.current = null;
+
+  if (recognition) {
+    recognition.onresult = null;
+    recognition.onerror = null;
+    recognition.onend = null;
+    recognition.abort();
+  }
+
+  if (refs.mountedRef.current) setters.setIsVoiceListening(false);
+}
+
+function applyCameraZoom(
+  refs: CameraRefs,
+  setters: CameraSetters,
+  minZoom: number,
+  maxZoom: number,
+  next: number,
+) {
+  if (!Number.isFinite(next)) return;
+
+  const normalized = Math.max(minZoom, Math.min(maxZoom, next));
+  refs.zoomRef.current = normalized;
+  setters.setZoomState(normalized);
+}
+
+function clearCameraFocus(refs: CameraRefs, setters: CameraSetters) {
+  if (refs.focusTimerRef.current) clearTimeout(refs.focusTimerRef.current);
+  refs.focusTimerRef.current = null;
+  setters.setFocusPoint(null);
+  setters.setIsFocusing(false);
+}
+
+function startCameraCountdown(
+  refs: CameraRefs,
+  setters: CameraSetters,
+  timerDuration: CameraTimerDuration,
+  cancelTimer: () => void,
+  capture: () => CaptureResult | null,
+) {
+  if (
+    !refs.streamRef.current?.active ||
+    refs.timerRef.current ||
+    document.hidden
+  )
+    return;
+
+  if (timerDuration === 0) {
+    capture();
+
+    return;
+  }
+
+  let remaining: number = timerDuration;
+  setters.setTimerRemaining(remaining);
+  setters.setIsTimerActive(true);
+  refs.timerRef.current = setInterval(() => {
+    remaining -= 1;
+
+    if (remaining <= 0) {
+      cancelTimer();
+      capture();
+    } else setters.setTimerRemaining(remaining);
+  }, 1000);
+}
+
+function mountCameraLifecycle(refs: CameraRefs, stopUnmounted: () => void) {
+  refs.mountedRef.current = true;
+
+  return () => {
+    refs.mountedRef.current = false;
+    stopUnmounted();
   };
-
-  navigator.mediaDevices.addEventListener("devicechange", deviceChange);
-  void refreshDevices();
-
-  return () =>
-    navigator.mediaDevices.removeEventListener("devicechange", deviceChange);
 }
 
-interface MountCameraControllerContext {
-  mountedRef: React.RefObject<boolean>;
-  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
-  autoStart: boolean;
-  startVisible: () => void;
-  stopUnmounted: () => void;
-}
-
-function mountCameraController({
-  mountedRef,
-  gestureContainerRef,
-  autoStart,
-  startVisible,
-  stopUnmounted,
-}: MountCameraControllerContext) {
-  mountedRef.current = true;
-  const element = gestureContainerRef.current;
+function observeCameraAutoStart(
+  refs: CameraRefs,
+  autoStart: boolean,
+  startVisible: () => void,
+) {
+  if (!autoStart) return;
+  const element = refs.gestureContainerRef.current ?? refs.videoRef.current;
   let observer: IntersectionObserver | undefined;
   let intersecting = typeof IntersectionObserver === "undefined";
 
   const tryStart = () => {
     if (
-      autoStart &&
       intersecting &&
       element &&
       !document.hidden &&
@@ -1829,94 +1633,32 @@ function mountCameraController({
     ) {
       startVisible();
       observer?.disconnect();
+      document.removeEventListener("visibilitychange", tryStart);
     }
   };
 
-  if (autoStart && element && typeof IntersectionObserver !== "undefined") {
+  if (element && typeof IntersectionObserver !== "undefined") {
     observer = new IntersectionObserver((entries) => {
       intersecting = entries.some((entry) => entry.isIntersecting);
       tryStart();
     });
     observer.observe(element);
-  } else tryStart();
+  } else {
+    tryStart();
+  }
+
   document.addEventListener("visibilitychange", tryStart);
 
   return () => {
     observer?.disconnect();
     document.removeEventListener("visibilitychange", tryStart);
-    mountedRef.current = false;
-    stopUnmounted();
   };
 }
 
-function cameraConfiguration(options: UseCameraOptions) {
-  return {
-    ...options,
-    ...cameraSessionDefaults(options),
-    ...cameraControlDefaults(options),
-    ...cameraCaptureDefaults(options),
-  };
-}
-
-function cameraSessionDefaults(options: UseCameraOptions) {
-  return {
-    facingMode: options.facingMode ?? "user",
-    autoStart: options.autoStart ?? false,
-  };
-}
-
-function cameraControlDefaults(options: UseCameraOptions) {
-  return {
-    enableKeyboardShortcuts: options.enableKeyboardShortcuts ?? false,
-    enableGestures: options.enableGestures ?? false,
-    enableVoiceControl: options.enableVoiceControl ?? false,
-  };
-}
-
-function cameraCaptureDefaults(options: UseCameraOptions) {
-  return {
-    captureQuality: options.captureQuality ?? DEFAULT_CAPTURE_QUALITY,
-    captureFormat: options.captureFormat ?? DEFAULT_CAPTURE_FORMAT,
-    mirrorCapture: options.mirrorCapture ?? false,
-    enableHaptics: options.enableHaptics ?? true,
-  };
-}
-
-interface CameraSetupContext {
-  options: UseCameraOptions;
-}
-
-function useCameraSetup(context: CameraSetupContext) {
-  const {
-    facingMode: initialFacingMode,
-    constraints,
-    autoStart,
-    enableKeyboardShortcuts,
-    enableHaptics,
-    enableGestures,
-    enableVoiceControl,
-    captureQuality,
-    captureFormat,
-    mirrorCapture,
-    gestureOptions,
-    voiceOptions,
-    onCapture,
-    onError,
-    onStatusChange,
-    onVoiceCommand,
-    onGestureStart,
-    onGestureEnd,
-  } = cameraConfiguration(context.options);
-
-  const requestedMin = gestureOptions?.minZoom ?? 1;
-  const requestedMax = gestureOptions?.maxZoom ?? 4;
-  const minZoom = Math.max(1, Number.isFinite(requestedMin) ? requestedMin : 1);
-
-  const maxZoom = Math.max(
-    minZoom,
-    Number.isFinite(requestedMax) ? requestedMax : 4,
-  );
-
+function useCameraRefs(
+  initialFacingMode: CameraFacingMode,
+  minZoom: number,
+): CameraRefs {
   const videoRef = useRef<HTMLVideoElement>(null);
   const gestureContainerRef = useRef<HTMLDivElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -1930,71 +1672,120 @@ function useCameraSetup(context: CameraSetupContext) {
   const focusTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const recognitionRef = useRef<CameraSpeechRecognition | null>(null);
   const zoomRef = useRef(minZoom);
-
-  return {
-    initialFacingMode,
-    constraints,
-    autoStart,
-    enableKeyboardShortcuts,
-    enableHaptics,
-    enableGestures,
-    enableVoiceControl,
-    captureQuality,
-    captureFormat,
-    mirrorCapture,
-    gestureOptions,
-    voiceOptions,
-    onCapture,
-    onError,
-    onStatusChange,
-    onVoiceCommand,
-    onGestureStart,
-    onGestureEnd,
-    minZoom,
-    maxZoom,
-    videoRef,
-    gestureContainerRef,
-    streamRef,
-    mountedRef,
-    requestRef,
-    startupRef,
-    startupAbortRef,
-    recordingRef,
-    timerRef,
-    captureFeedbackRef,
-    focusTimerRef,
-    recognitionRef,
-    zoomRef,
-  };
-}
-
-interface CameraStateContext {
-  initialFacingMode: CameraFacingMode;
-  minZoom: number;
-  maxZoom: number;
-  zoomRef: React.RefObject<number>;
-}
-
-function useCameraState(context: CameraStateContext) {
-  const facingRef = useRef(context.initialFacingMode);
+  const facingRef = useRef(initialFacingMode);
   const visibilityPausedRef = useRef(false);
-  const [stream, setStream] = useState<MediaStream | null>(null);
-  const [status, setStatus] = useState<CameraStatus>("idle");
-  const [error, setError] = useState<CameraError | null>(null);
-  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
-  const [facingMode, setFacingMode] = useState(context.initialFacingMode);
-  const [isRecording, setIsRecording] = useState(false);
-  const [isPaused, setIsPaused] = useState(false);
-  const [isRetrying, setIsRetrying] = useState(false);
-  const [isFlashSupported, setIsFlashSupported] = useState(false);
-  const [isFlashOn, setIsFlashOn] = useState(false);
-  const [zoomState, setZoomState] = useState(context.minZoom);
-  const zoom = Math.max(context.minZoom, Math.min(context.maxZoom, zoomState));
-  useEffect(() => {
-    // oxlint-disable-next-line react/immutability -- This mutable useRef is owned by useCamera and synchronized only inside an effect.
-    context.zoomRef.current = zoom;
-  }, [zoom, context.zoomRef]);
+  const recordingVisibilityPausedRef = useRef(false);
+
+  return useMemo(
+    () => ({
+      videoRef,
+      gestureContainerRef,
+      streamRef,
+      mountedRef,
+      requestRef,
+      startupRef,
+      startupAbortRef,
+      recordingRef,
+      timerRef,
+      captureFeedbackRef,
+      focusTimerRef,
+      recognitionRef,
+      zoomRef,
+      facingRef,
+      visibilityPausedRef,
+      recordingVisibilityPausedRef,
+    }),
+    [],
+  );
+}
+
+async function enumerateCameraDevices(
+  refs: CameraRefs,
+  setDevices: CameraSetters["setDevices"],
+): Promise<void> {
+  if (!isMediaDevicesSupported()) return;
+
+  try {
+    const found = await navigator.mediaDevices.enumerateDevices();
+
+    if (!refs.mountedRef.current) return;
+    setDevices(
+      found
+        .filter((device) => device.kind === "videoinput")
+        .map((device, index) => ({
+          deviceId: device.deviceId,
+          kind: "videoinput",
+          label: device.label || "Camera " + (index + 1),
+          groupId: device.groupId,
+        })),
+    );
+  } catch {
+    /* Enumeration is optional; capture can still be available. */
+  }
+}
+
+async function restartCameraWithOverride(
+  refs: CameraRefs,
+  stop: () => Promise<void>,
+  start: (override?: CameraStreamOverride) => Promise<void>,
+  override: CameraStreamOverride,
+): Promise<void> {
+  const stopped = stop();
+  const request = refs.requestRef.current;
+  await stopped;
+  await delay(HARDWARE_RELEASE_DELAY_MS);
+
+  if (refs.mountedRef.current && request === refs.requestRef.current)
+    await start(override);
+}
+
+function reportCameraError(
+  refs: CameraRefs,
+  setError: CameraSetters["setError"],
+  onError: UseCameraOptions["onError"],
+  code: CameraErrorCode,
+  message: string,
+  suggestion?: string,
+) {
+  const next: CameraError = { code, message, recoverable: true, suggestion };
+
+  if (refs.mountedRef.current) setError(next);
+  onError?.(next);
+}
+
+function finishCameraRecording(refs: CameraRefs): Promise<Blob | null> {
+  const session = refs.recordingRef.current;
+
+  if (!session) return Promise.resolve(null);
+
+  if (session.recorder.state !== "inactive") session.recorder.stop();
+
+  return session.result;
+}
+
+async function toggleCameraFlash(
+  refs: CameraRefs,
+  setIsFlashOn: CameraSetters["setIsFlashOn"],
+  isFlashOn: boolean,
+) {
+  const track = refs.streamRef.current?.getVideoTracks()[0];
+
+  if (!track || !isTorchSupported(track)) return;
+  const request = refs.requestRef.current;
+
+  if (
+    (await toggleTorch(track, !isFlashOn)) &&
+    refs.mountedRef.current &&
+    request === refs.requestRef.current
+  )
+    setIsFlashOn(!isFlashOn);
+}
+
+const noopVoiceSubscribe = () => () => {};
+const getVoiceSupportedClient = () => !!speechConstructor();
+const getVoiceSupportedServer = () => false;
+
+function useCameraFeatureState() {
   const [focusPoint, setFocusPoint] = useState<Point | null>(null);
   const [isFocusing, setIsFocusing] = useState(false);
   const [isFocusSupported, setIsFocusSupported] = useState(false);
@@ -2002,672 +1793,463 @@ function useCameraState(context: CameraStateContext) {
   const [timerRemaining, setTimerRemaining] = useState(0);
   const [isTimerActive, setIsTimerActive] = useState(false);
   const [isVoiceListening, setIsVoiceListening] = useState(false);
-  const [isVoiceSupported] = useState(() => !!speechConstructor());
+
+  const isVoiceSupported = useSyncExternalStore(
+    noopVoiceSubscribe,
+    getVoiceSupportedClient,
+    getVoiceSupportedServer,
+  );
 
   const [lastVoiceCommand, setLastVoiceCommand] =
     useState<CameraVoiceCommand | null>(null);
 
-  return {
-    facingRef,
-    visibilityPausedRef,
-    stream,
-    setStream,
-    status,
-    setStatus,
-    error,
-    setError,
-    devices,
-    setDevices,
-    activeDeviceId,
-    setActiveDeviceId,
-    facingMode,
-    setFacingMode,
-    isRecording,
-    setIsRecording,
-    isPaused,
-    setIsPaused,
-    isRetrying,
-    setIsRetrying,
-    isFlashSupported,
-    setIsFlashSupported,
-    isFlashOn,
-    setIsFlashOn,
-    setZoomState,
-    zoom,
-    focusPoint,
-    setFocusPoint,
-    isFocusing,
-    setIsFocusing,
-    isFocusSupported,
-    setIsFocusSupported,
-    timerDuration,
-    setTimerDuration,
-    timerRemaining,
-    setTimerRemaining,
-    isTimerActive,
-    setIsTimerActive,
-    isVoiceListening,
-    setIsVoiceListening,
-    isVoiceSupported,
-    lastVoiceCommand,
-    setLastVoiceCommand,
-  };
-}
-
-interface CameraSessionActionsContext {
-  onStatusChange: ((status: CameraStatus) => void) | undefined;
-  status: CameraStatus;
-  mountedRef: React.RefObject<boolean>;
-  setError: React.Dispatch<React.SetStateAction<CameraError | null>>;
-  onError: ((error: CameraError) => void) | undefined;
-  setDevices: React.Dispatch<React.SetStateAction<MediaDeviceInfo[]>>;
-  timerRef: React.RefObject<ReturnType<typeof setInterval> | null>;
-  setTimerRemaining: React.Dispatch<React.SetStateAction<number>>;
-  setIsTimerActive: React.Dispatch<React.SetStateAction<boolean>>;
-  recognitionRef: React.RefObject<CameraSpeechRecognition | null>;
-  setIsVoiceListening: React.Dispatch<React.SetStateAction<boolean>>;
-  recordingRef: React.RefObject<RecordingSession | null>;
-}
-
-function useCameraSessionActions(context: CameraSessionActionsContext) {
   const [permissionState, setPermissionState] =
     useState<UseCameraReturn["permissionState"]>("unknown");
 
-  const reportStatus = useEffectEvent((next: CameraStatus) =>
-    context.onStatusChange?.(next),
+  const featureSetters = useMemo(
+    () => ({
+      setFocusPoint,
+      setIsFocusing,
+      setIsFocusSupported,
+      setTimerRemaining,
+      setIsTimerActive,
+      setIsVoiceListening,
+      setLastVoiceCommand,
+      setPermissionState,
+    }),
+    [],
   );
 
+  return {
+    setTimerDuration,
+    featureSetters,
+    featureState: {
+      focusPoint,
+      isFocusing,
+      isFocusSupported,
+      timerDuration,
+      timerRemaining,
+      isTimerActive,
+      isVoiceListening,
+      isVoiceSupported,
+      lastVoiceCommand,
+      permissionState,
+    },
+  };
+}
+
+function useCameraStateStore(config: CameraConfig, refs: CameraRefs) {
+  const [stream, setStream] = useState<MediaStream | null>(null);
+  const [status, setStatus] = useState<CameraStatus>("idle");
+  const [error, setError] = useState<CameraError | null>(null);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [activeDeviceId, setActiveDeviceId] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState(config.facingMode);
+  const [isRecording, setIsRecording] = useState(false);
+  const [isPaused, setIsPaused] = useState(false);
+  const [isRetrying, setIsRetrying] = useState(false);
+  const [isFlashSupported, setIsFlashSupported] = useState(false);
+  const [isFlashOn, setIsFlashOn] = useState(false);
+  const [zoomState, setZoomState] = useState(config.minZoom);
+
+  const { setTimerDuration, featureSetters, featureState } =
+    useCameraFeatureState();
+
+  const zoom = Math.max(config.minZoom, Math.min(config.maxZoom, zoomState));
+
   useEffect(() => {
-    reportStatus(context.status);
-  }, [context.status]);
+    syncZoomRef(refs, zoom);
+  }, [zoom, refs]);
+
+  const setters = useMemo<CameraSetters>(
+    () => ({
+      setStream,
+      setStatus,
+      setError,
+      setDevices,
+      setActiveDeviceId,
+      setFacingMode,
+      setIsRecording,
+      setIsPaused,
+      setIsRetrying,
+      setIsFlashSupported,
+      setIsFlashOn,
+      setZoomState,
+      ...featureSetters,
+    }),
+    [featureSetters],
+  );
+
+  return {
+    setters,
+    setTimerDuration,
+    state: {
+      stream,
+      status,
+      error,
+      devices,
+      activeDeviceId,
+      facingMode,
+      isRecording,
+      isPaused,
+      isRetrying,
+      isFlashSupported,
+      isFlashOn,
+      zoom,
+      ...featureState,
+    },
+  };
+}
+
+interface CoreActionsInput {
+  config: CameraConfig;
+  refs: CameraRefs;
+  setters: CameraSetters;
+  activeDeviceId: string | null;
+}
+
+function setRecordingPaused(
+  refs: CameraRefs,
+  setIsPaused: CameraSetters["setIsPaused"],
+  paused: boolean,
+) {
+  const recorder = refs.recordingRef.current?.recorder;
+
+  if (paused && recorder?.state === "recording") {
+    recorder.pause();
+    setIsPaused(true);
+  } else if (!paused && recorder?.state === "paused" && !document.hidden) {
+    recorder.resume();
+    setIsPaused(false);
+  }
+}
+
+function useMemoizedConstraints(
+  constraints: CameraConstraints | undefined,
+): CameraConstraints {
+  const width = constraints?.width;
+  const height = constraints?.height;
+  const aspectRatio = constraints?.aspectRatio;
+  const frameRate = constraints?.frameRate;
+
+  return useMemo(
+    () => ({ width, height, aspectRatio, frameRate }),
+    [width, height, aspectRatio, frameRate],
+  );
+}
+
+function useCameraCoreActions({
+  config,
+  refs,
+  setters,
+  activeDeviceId,
+}: CoreActionsInput) {
+  const { onError } = config;
+  const constraints = useMemoizedConstraints(config.constraints);
 
   const createError = useCallback(
     (code: CameraErrorCode, message: string, suggestion?: string) =>
       reportCameraError(
-        {
-          mountedRef: context.mountedRef,
-          setError: context.setError,
-          onError: context.onError,
-        },
+        refs,
+        setters.setError,
+        onError,
         code,
         message,
         suggestion,
       ),
-    [context.onError, context.mountedRef, context.setError],
+    [onError, refs, setters],
   );
 
   const refreshDevices = useCallback(
-    async () =>
-      enumerateCameraDevices({
-        mountedRef: context.mountedRef,
-        setDevices: context.setDevices,
-      }),
-    [context.mountedRef, context.setDevices],
+    () => enumerateCameraDevices(refs, setters.setDevices),
+    [refs, setters],
   );
 
   const cancelTimer = useCallback(
-    () =>
-      cancelCameraTimer({
-        timerRef: context.timerRef,
-        mountedRef: context.mountedRef,
-        setTimerRemaining: context.setTimerRemaining,
-        setIsTimerActive: context.setIsTimerActive,
-      }),
-    [
-      context.timerRef,
-      context.mountedRef,
-      context.setTimerRemaining,
-      context.setIsTimerActive,
-    ],
+    () => clearCameraTimer(refs, setters),
+    [refs, setters],
   );
 
   const stopVoiceListening = useCallback(
-    () =>
-      abortCameraRecognition({
-        recognitionRef: context.recognitionRef,
-        mountedRef: context.mountedRef,
-        setIsVoiceListening: context.setIsVoiceListening,
-      }),
-    [context.recognitionRef, context.mountedRef, context.setIsVoiceListening],
+    () => abortCameraRecognition(refs, setters),
+    [refs, setters],
   );
 
-  const stopRecording = useCallback(
-    (): Promise<Blob | null> =>
-      finishCameraRecording({ recordingRef: context.recordingRef }),
-    [context.recordingRef],
+  const stopRecording = useCallback(() => finishCameraRecording(refs), [refs]);
+
+  const stop = useCallback(
+    () =>
+      stopCameraStream({
+        refs,
+        setters,
+        cancelTimer,
+        stopVoiceListening,
+        stopRecording,
+      }),
+    [cancelTimer, refs, setters, stopRecording, stopVoiceListening],
+  );
+
+  const start = useCallback(
+    (override?: CameraStreamOverride) =>
+      startCameraStream(
+        {
+          refs,
+          setters,
+          activeDeviceId,
+          constraints,
+          createError,
+          stop,
+          refreshDevices,
+        },
+        override,
+      ),
+    [
+      activeDeviceId,
+      constraints,
+      createError,
+      refreshDevices,
+      refs,
+      setters,
+      stop,
+    ],
   );
 
   return {
-    permissionState,
-    setPermissionState,
     createError,
     refreshDevices,
     cancelTimer,
     stopVoiceListening,
     stopRecording,
+    stop,
+    start,
   };
 }
 
-interface CameraStopActionContext {
-  requestRef: React.RefObject<number>;
-  startupAbortRef: React.RefObject<AbortController | null>;
-  startupRef: React.RefObject<Promise<void> | null>;
-  cancelTimer: () => void;
-  stopVoiceListening: () => void;
-  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  captureFeedbackRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  stopRecording: () => Promise<Blob | null>;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  mountedRef: React.RefObject<boolean>;
-  setStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsRetrying: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFlashOn: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFlashSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
-  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsRecording: React.Dispatch<React.SetStateAction<boolean>>;
+interface CaptureDeviceActionsInput {
+  config: CameraConfig;
+  refs: CameraRefs;
+  setters: CameraSetters;
+  core: ReturnType<typeof useCameraCoreActions>;
+  isFlashOn: boolean;
 }
 
-function useCameraStopAction(context: CameraStopActionContext) {
-  const stop = useCallback(
-    async () =>
-      stopCameraStream({
-        requestRef: context.requestRef,
-        startupAbortRef: context.startupAbortRef,
-        startupRef: context.startupRef,
-        cancelTimer: context.cancelTimer,
-        stopVoiceListening: context.stopVoiceListening,
-        focusTimerRef: context.focusTimerRef,
-        captureFeedbackRef: context.captureFeedbackRef,
-        streamRef: context.streamRef,
-        stopRecording: context.stopRecording,
-        videoRef: context.videoRef,
-        visibilityPausedRef: context.visibilityPausedRef,
-        mountedRef: context.mountedRef,
-        setStream: context.setStream,
-        setStatus: context.setStatus,
-        setIsPaused: context.setIsPaused,
-        setIsRetrying: context.setIsRetrying,
-        setIsFlashOn: context.setIsFlashOn,
-        setIsFlashSupported: context.setIsFlashSupported,
-        setIsFocusSupported: context.setIsFocusSupported,
-        setFocusPoint: context.setFocusPoint,
-        setIsFocusing: context.setIsFocusing,
-        setIsRecording: context.setIsRecording,
-      }),
-    [
-      context.cancelTimer,
-      context.stopRecording,
-      context.stopVoiceListening,
-      context.requestRef,
-      context.startupAbortRef,
-      context.startupRef,
-      context.focusTimerRef,
-      context.captureFeedbackRef,
-      context.streamRef,
-      context.videoRef,
-      context.visibilityPausedRef,
-      context.mountedRef,
-      context.setStream,
-      context.setStatus,
-      context.setIsPaused,
-      context.setIsRetrying,
-      context.setIsFlashOn,
-      context.setIsFlashSupported,
-      context.setIsFocusSupported,
-      context.setFocusPoint,
-      context.setIsFocusing,
-      context.setIsRecording,
-    ],
-  );
+function useCameraCaptureAndDeviceActions({
+  config,
+  refs,
+  setters,
+  core,
+  isFlashOn,
+}: CaptureDeviceActionsInput) {
+  const { createError, stop, start } = core;
 
-  return { stop };
-}
-
-interface CameraStartActionContext {
-  startupRef: React.RefObject<Promise<void> | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  requestRef: React.RefObject<number>;
-  startupAbortRef: React.RefObject<AbortController | null>;
-  mountedRef: React.RefObject<boolean>;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  setError: React.Dispatch<React.SetStateAction<CameraError | null>>;
-  setIsRetrying: React.Dispatch<React.SetStateAction<boolean>>;
-  facingRef: React.RefObject<CameraFacingMode>;
-  activeDeviceId: string | null;
-  constraints: CameraConstraints | undefined;
-  setFacingMode: React.Dispatch<React.SetStateAction<"user" | "environment">>;
-  setStream: React.Dispatch<React.SetStateAction<MediaStream | null>>;
-  setPermissionState: React.Dispatch<
-    React.SetStateAction<"granted" | "denied" | "prompt" | "unknown">
-  >;
-  setActiveDeviceId: React.Dispatch<React.SetStateAction<string | null>>;
-  setIsFlashSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  stop: () => Promise<void>;
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  refreshDevices: () => Promise<void>;
-}
-
-function useCameraStartAction(context: CameraStartActionContext) {
-  const start = useCallback(
-    (override?: {
-      facingMode?: CameraFacingMode;
-      deviceId?: string | null;
-    }): Promise<void> =>
-      startCameraStream(
-        {
-          startupRef: context.startupRef,
-          streamRef: context.streamRef,
-          requestRef: context.requestRef,
-          startupAbortRef: context.startupAbortRef,
-          mountedRef: context.mountedRef,
-          createError: context.createError,
-          setStatus: context.setStatus,
-          setError: context.setError,
-          setIsRetrying: context.setIsRetrying,
-          facingRef: context.facingRef,
-          activeDeviceId: context.activeDeviceId,
-          constraints: {
-            width: context.constraints?.width,
-            height: context.constraints?.height,
-            aspectRatio: context.constraints?.aspectRatio,
-            frameRate: context.constraints?.frameRate,
-          },
-          setFacingMode: context.setFacingMode,
-          setStream: context.setStream,
-          setPermissionState: context.setPermissionState,
-          setActiveDeviceId: context.setActiveDeviceId,
-          setIsFlashSupported: context.setIsFlashSupported,
-          setIsFocusSupported: context.setIsFocusSupported,
-          stop: context.stop,
-          videoRef: context.videoRef,
-          setIsPaused: context.setIsPaused,
-          refreshDevices: context.refreshDevices,
-        },
-        override,
-      ),
-    [
-      context.activeDeviceId,
-      context.constraints?.width,
-      context.constraints?.height,
-      context.constraints?.aspectRatio,
-      context.constraints?.frameRate,
-      context.createError,
-      context.refreshDevices,
-      context.stop,
-      context.startupRef,
-      context.streamRef,
-      context.requestRef,
-      context.startupAbortRef,
-      context.mountedRef,
-      context.setStatus,
-      context.setError,
-      context.setIsRetrying,
-      context.facingRef,
-      context.setFacingMode,
-      context.setStream,
-      context.setPermissionState,
-      context.setActiveDeviceId,
-      context.setIsFlashSupported,
-      context.setIsFocusSupported,
-      context.videoRef,
-      context.setIsPaused,
-    ],
-  );
-
-  return { start };
-}
-
-interface CameraCaptureActionsContext {
-  videoRef: React.RefObject<HTMLVideoElement | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  zoomRef: React.RefObject<number>;
-  mirrorCapture: boolean;
-  captureFormat: "image/jpeg" | "image/png" | "image/webp";
-  captureQuality: number;
-  enableHaptics: boolean;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  captureFeedbackRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  onCapture: ((result: CaptureResult) => void) | undefined;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-  recordingRef: React.RefObject<RecordingSession | null>;
-  setIsRecording: React.Dispatch<React.SetStateAction<boolean>>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-}
-
-function useCameraCaptureActions(context: CameraCaptureActionsContext) {
   const capture = useCallback(
-    (): CaptureResult | null =>
+    () =>
       captureCameraFrame({
-        videoRef: context.videoRef,
-        streamRef: context.streamRef,
-        visibilityPausedRef: context.visibilityPausedRef,
-        zoomRef: context.zoomRef,
-        mirrorCapture: context.mirrorCapture,
-        captureFormat: context.captureFormat,
-        captureQuality: context.captureQuality,
-        enableHaptics: context.enableHaptics,
-        setStatus: context.setStatus,
-        captureFeedbackRef: context.captureFeedbackRef,
-        requestRef: context.requestRef,
-        mountedRef: context.mountedRef,
-        onCapture: context.onCapture,
-        createError: context.createError,
+        refs,
+        setters,
+        mirrorCapture: config.mirrorCapture,
+        captureFormat: config.captureFormat,
+        captureQuality: config.captureQuality,
+        enableHaptics: config.enableHaptics,
+        onCapture: config.onCapture,
+        createError,
       }),
     [
-      context.captureFormat,
-      context.captureQuality,
-      context.createError,
-      context.enableHaptics,
-      context.mirrorCapture,
-      context.onCapture,
-      context.videoRef,
-      context.streamRef,
-      context.visibilityPausedRef,
-      context.zoomRef,
-      context.setStatus,
-      context.captureFeedbackRef,
-      context.requestRef,
-      context.mountedRef,
+      config.captureFormat,
+      config.captureQuality,
+      config.enableHaptics,
+      config.mirrorCapture,
+      config.onCapture,
+      createError,
+      refs,
+      setters,
     ],
   );
 
   const startRecording = useCallback(
-    () =>
-      beginCameraRecording({
-        streamRef: context.streamRef,
-        recordingRef: context.recordingRef,
-        createError: context.createError,
-        mountedRef: context.mountedRef,
-        setIsRecording: context.setIsRecording,
-        setIsPaused: context.setIsPaused,
-      }),
-    [
-      context.createError,
-      context.streamRef,
-      context.recordingRef,
-      context.mountedRef,
-      context.setIsRecording,
-      context.setIsPaused,
-    ],
+    () => beginCameraRecording({ refs, setters, createError }),
+    [createError, refs, setters],
   );
 
   const pauseRecording = useCallback(
-    () =>
-      pauseCameraRecording({
-        recordingRef: context.recordingRef,
-        setIsPaused: context.setIsPaused,
-      }),
-    [context.recordingRef, context.setIsPaused],
+    () => setRecordingPaused(refs, setters.setIsPaused, true),
+    [refs, setters],
   );
 
   const resumeRecording = useCallback(
-    () =>
-      resumeCameraRecording({
-        recordingRef: context.recordingRef,
-        setIsPaused: context.setIsPaused,
-      }),
-    [context.recordingRef, context.setIsPaused],
+    () => setRecordingPaused(refs, setters.setIsPaused, false),
+    [refs, setters],
   );
 
-  return { capture, startRecording, pauseRecording, resumeRecording };
-}
-
-interface CameraDeviceActionsContext {
-  facingRef: React.RefObject<CameraFacingMode>;
-  stop: () => Promise<void>;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  start: (override?: {
-    facingMode?: CameraFacingMode;
-    deviceId?: string | null;
-  }) => Promise<void>;
-  streamRef: React.RefObject<MediaStream | null>;
-  isFlashOn: boolean;
-  setIsFlashOn: React.Dispatch<React.SetStateAction<boolean>>;
-  minZoom: number;
-  maxZoom: number;
-  zoomRef: React.RefObject<number>;
-  setZoomState: React.Dispatch<React.SetStateAction<number>>;
-}
-
-function useCameraDeviceActions(context: CameraDeviceActionsContext) {
   const switchCamera = useCallback(
-    async () =>
-      switchCameraFacing({
-        facingRef: context.facingRef,
-        stop: context.stop,
-        requestRef: context.requestRef,
-        mountedRef: context.mountedRef,
-        start: context.start,
+    () =>
+      restartCameraWithOverride(refs, stop, start, {
+        facingMode: refs.facingRef.current === "user" ? "environment" : "user",
+        deviceId: null,
       }),
-    [
-      context.start,
-      context.stop,
-      context.facingRef,
-      context.requestRef,
-      context.mountedRef,
-    ],
+    [refs, start, stop],
   );
 
   const switchDevice = useCallback(
-    async (deviceId: string) =>
-      switchCameraDevice(
-        {
-          stop: context.stop,
-          requestRef: context.requestRef,
-          mountedRef: context.mountedRef,
-          start: context.start,
-        },
-        deviceId,
-      ),
-    [context.start, context.stop, context.requestRef, context.mountedRef],
+    (deviceId: string) =>
+      restartCameraWithOverride(refs, stop, start, { deviceId }),
+    [refs, start, stop],
   );
 
   const toggleFlash = useCallback(
-    async () =>
-      toggleCameraTorch({
-        streamRef: context.streamRef,
-        requestRef: context.requestRef,
-        isFlashOn: context.isFlashOn,
-        mountedRef: context.mountedRef,
-        setIsFlashOn: context.setIsFlashOn,
-      }),
-    [
-      context.isFlashOn,
-      context.streamRef,
-      context.requestRef,
-      context.mountedRef,
-      context.setIsFlashOn,
-    ],
+    () => toggleCameraFlash(refs, setters.setIsFlashOn, isFlashOn),
+    [isFlashOn, refs, setters],
   );
 
-  const requestPermission = useCallback(
-    async () =>
-      requestCameraAccess({
-        start: context.start,
-        streamRef: context.streamRef,
-      }),
-    [context.start, context.streamRef],
-  );
+  const requestPermission = useCallback(async () => {
+    await start();
 
-  const setZoom = useCallback(
-    (next: number) =>
-      updateCameraZoom(
-        {
-          minZoom: context.minZoom,
-          maxZoom: context.maxZoom,
-          zoomRef: context.zoomRef,
-          setZoomState: context.setZoomState,
-        },
-        next,
-      ),
-    [context.minZoom, context.maxZoom, context.zoomRef, context.setZoomState],
-  );
+    return !!refs.streamRef.current?.active;
+  }, [refs, start]);
 
   return {
+    capture,
+    startRecording,
+    pauseRecording,
+    resumeRecording,
     switchCamera,
     switchDevice,
     toggleFlash,
     requestPermission,
-    setZoom,
   };
 }
 
-interface CameraFocusAndTimerActionsContext {
-  setZoom: (next: number) => void;
-  zoomRef: React.RefObject<number>;
-  focusTimerRef: React.RefObject<ReturnType<typeof setTimeout> | null>;
-  setFocusPoint: React.Dispatch<React.SetStateAction<Point | null>>;
-  setIsFocusing: React.Dispatch<React.SetStateAction<boolean>>;
-  streamRef: React.RefObject<MediaStream | null>;
-  isFocusSupported: boolean;
-  requestRef: React.RefObject<number>;
-  mountedRef: React.RefObject<boolean>;
-  setIsFocusSupported: React.Dispatch<React.SetStateAction<boolean>>;
-  timerRef: React.RefObject<ReturnType<typeof setInterval> | null>;
-  timerDuration: CameraTimerDuration;
-  capture: () => CaptureResult | null;
-  setTimerRemaining: React.Dispatch<React.SetStateAction<number>>;
-  setIsTimerActive: React.Dispatch<React.SetStateAction<boolean>>;
+interface FocusTimerActionsInput {
+  config: CameraConfig;
+  refs: CameraRefs;
+  setters: CameraSetters;
   cancelTimer: () => void;
+  capture: () => CaptureResult | null;
+  isFocusSupported: boolean;
+  timerDuration: CameraTimerDuration;
 }
 
-function useCameraFocusAndTimerActions(
-  context: CameraFocusAndTimerActionsContext,
-) {
-  const { setZoom } = context;
+function useCameraFocusAndTimerActions({
+  config,
+  refs,
+  setters,
+  cancelTimer,
+  capture,
+  isFocusSupported,
+  timerDuration,
+}: FocusTimerActionsInput) {
+  const { minZoom, maxZoom } = config;
+
+  const setZoom = useCallback(
+    (next: number) => applyCameraZoom(refs, setters, minZoom, maxZoom, next),
+    [maxZoom, minZoom, refs, setters],
+  );
 
   const zoomIn = useCallback(
-    (step = 0.5) => setZoom(context.zoomRef.current + step),
-    [setZoom, context.zoomRef],
+    (step = 0.5) => setZoom(refs.zoomRef.current + step),
+    [refs, setZoom],
   );
 
   const zoomOut = useCallback(
-    (step = 0.5) => setZoom(context.zoomRef.current - step),
-    [setZoom, context.zoomRef],
+    (step = 0.5) => setZoom(refs.zoomRef.current - step),
+    [refs, setZoom],
   );
 
   const resetZoom = useCallback(() => setZoom(1), [setZoom]);
 
   const unlockFocus = useCallback(
-    () =>
-      unlockCameraFocus({
-        focusTimerRef: context.focusTimerRef,
-        setFocusPoint: context.setFocusPoint,
-        setIsFocusing: context.setIsFocusing,
-      }),
-    [context.focusTimerRef, context.setFocusPoint, context.setIsFocusing],
+    () => clearCameraFocus(refs, setters),
+    [refs, setters],
   );
 
   const focusAt = useCallback(
-    (point: Point) =>
-      focusCameraAt(
-        {
-          streamRef: context.streamRef,
-          isFocusSupported: context.isFocusSupported,
-          requestRef: context.requestRef,
-          mountedRef: context.mountedRef,
-          setFocusPoint: context.setFocusPoint,
-          setIsFocusing: context.setIsFocusing,
-          focusTimerRef: context.focusTimerRef,
-          setIsFocusSupported: context.setIsFocusSupported,
-        },
-        point,
-      ),
-    [
-      context.isFocusSupported,
-      context.streamRef,
-      context.requestRef,
-      context.mountedRef,
-      context.setFocusPoint,
-      context.setIsFocusing,
-      context.focusTimerRef,
-      context.setIsFocusSupported,
-    ],
+    (point: Point) => focusCameraAt({ refs, setters, isFocusSupported }, point),
+    [isFocusSupported, refs, setters],
   );
 
   const startTimer = useCallback(
     () =>
-      startCameraTimer({
-        streamRef: context.streamRef,
-        timerRef: context.timerRef,
-        timerDuration: context.timerDuration,
-        capture: context.capture,
-        setTimerRemaining: context.setTimerRemaining,
-        setIsTimerActive: context.setIsTimerActive,
-        cancelTimer: context.cancelTimer,
-      }),
+      startCameraCountdown(refs, setters, timerDuration, cancelTimer, capture),
+    [cancelTimer, capture, refs, setters, timerDuration],
+  );
+
+  return {
+    setZoom,
+    zoomIn,
+    zoomOut,
+    resetZoom,
+    unlockFocus,
+    focusAt,
+    startTimer,
+  };
+}
+
+interface VoiceActionsInput {
+  config: CameraConfig;
+  refs: CameraRefs;
+  setters: CameraSetters;
+  core: ReturnType<typeof useCameraCoreActions>;
+  media: ReturnType<typeof useCameraCaptureAndDeviceActions> &
+    ReturnType<typeof useCameraFocusAndTimerActions>;
+}
+
+function useCameraVoiceActions({
+  config,
+  refs,
+  setters,
+  core,
+  media,
+}: VoiceActionsInput) {
+  const { stopVoiceListening, stopRecording, createError } = core;
+
+  const voiceContext: VoiceContext = useMemo(
+    () => ({
+      refs,
+      setters,
+      voiceOptions: {
+        language: config.voiceOptions?.language,
+        continuous: config.voiceOptions?.continuous,
+        confidenceThreshold: config.voiceOptions?.confidenceThreshold,
+      },
+      enableVoiceControl: config.enableVoiceControl,
+      onVoiceCommand: config.onVoiceCommand,
+      capture: media.capture,
+      startRecording: media.startRecording,
+      stopRecording,
+      switchCamera: media.switchCamera,
+      zoomIn: media.zoomIn,
+      zoomOut: media.zoomOut,
+      toggleFlash: media.toggleFlash,
+      startTimer: media.startTimer,
+      stopVoiceListening,
+      createError,
+    }),
     [
-      context.cancelTimer,
-      context.capture,
-      context.timerDuration,
-      context.streamRef,
-      context.timerRef,
-      context.setTimerRemaining,
-      context.setIsTimerActive,
+      config.enableVoiceControl,
+      config.onVoiceCommand,
+      config.voiceOptions?.confidenceThreshold,
+      config.voiceOptions?.continuous,
+      config.voiceOptions?.language,
+      createError,
+      media.capture,
+      media.startRecording,
+      media.startTimer,
+      media.switchCamera,
+      media.toggleFlash,
+      media.zoomIn,
+      media.zoomOut,
+      refs,
+      setters,
+      stopRecording,
+      stopVoiceListening,
     ],
   );
 
-  return { zoomIn, zoomOut, resetZoom, unlockFocus, focusAt, startTimer };
-}
+  const voiceContextRef = useRef(voiceContext);
 
-interface CameraVoiceActionsContext {
-  voiceOptions:
-    | { language?: string; confidenceThreshold?: number; continuous?: boolean }
-    | undefined;
-  enableVoiceControl: boolean;
-  recognitionRef: React.RefObject<CameraSpeechRecognition | null>;
-  streamRef: React.RefObject<MediaStream | null>;
-  mountedRef: React.RefObject<boolean>;
-  setLastVoiceCommand: React.Dispatch<
-    React.SetStateAction<CameraVoiceCommand | null>
-  >;
-  onVoiceCommand:
-    | ((
-        command: CameraVoiceCommand,
-        phrase: string,
-        confidence: number,
-      ) => void)
-    | undefined;
-  capture: () => CaptureResult | null;
-  startRecording: () => void;
-  stopRecording: () => Promise<Blob | null>;
-  switchCamera: () => Promise<void>;
-  zoomIn: (step?: number) => void;
-  zoomOut: (step?: number) => void;
-  toggleFlash: () => Promise<void>;
-  startTimer: () => void;
-  setIsVoiceListening: React.Dispatch<React.SetStateAction<boolean>>;
-  stopVoiceListening: () => void;
-  createError: (
-    code: CameraErrorCode,
-    message: string,
-    suggestion?: string,
-  ) => void;
-}
-
-function useCameraVoiceActions(context: CameraVoiceActionsContext) {
-  const { stopVoiceListening } = context;
+  useEffect(() => {
+    voiceContextRef.current = voiceContext;
+  }, [voiceContext]);
 
   const startVoiceListening = useCallback(
     (
@@ -2675,373 +2257,223 @@ function useCameraVoiceActions(context: CameraVoiceActionsContext) {
       overrideCommand?: UseCameraOptions["onVoiceCommand"],
     ) =>
       listenForCameraCommands(
-        {
-          voiceOptions: {
-            language: context.voiceOptions?.language,
-            continuous: context.voiceOptions?.continuous,
-            confidenceThreshold: context.voiceOptions?.confidenceThreshold,
-          },
-          enableVoiceControl: context.enableVoiceControl,
-          recognitionRef: context.recognitionRef,
-          streamRef: context.streamRef,
-          mountedRef: context.mountedRef,
-          setLastVoiceCommand: context.setLastVoiceCommand,
-          onVoiceCommand: context.onVoiceCommand,
-          capture: context.capture,
-          startRecording: context.startRecording,
-          stopRecording: context.stopRecording,
-          switchCamera: context.switchCamera,
-          zoomIn: context.zoomIn,
-          zoomOut: context.zoomOut,
-          toggleFlash: context.toggleFlash,
-          startTimer: context.startTimer,
-          setIsVoiceListening: context.setIsVoiceListening,
-          stopVoiceListening: stopVoiceListening,
-          createError: context.createError,
-        },
+        () => voiceContextRef.current,
         requestedLanguage,
         overrideCommand,
       ),
-    [
-      context.capture,
-      context.createError,
-      context.enableVoiceControl,
-      context.onVoiceCommand,
-      context.startRecording,
-      context.startTimer,
-      context.stopRecording,
-      stopVoiceListening,
-      context.switchCamera,
-      context.toggleFlash,
-      context.voiceOptions?.language,
-      context.voiceOptions?.continuous,
-      context.voiceOptions?.confidenceThreshold,
-      context.zoomIn,
-      context.zoomOut,
-      context.recognitionRef,
-      context.streamRef,
-      context.mountedRef,
-      context.setLastVoiceCommand,
-      context.setIsVoiceListening,
-    ],
+    [],
   );
 
   const toggleVoiceListening = useCallback(() => {
-    if (context.recognitionRef.current) stopVoiceListening();
+    if (refs.recognitionRef.current) stopVoiceListening();
     else startVoiceListening();
-  }, [startVoiceListening, stopVoiceListening, context.recognitionRef]);
+  }, [refs, startVoiceListening, stopVoiceListening]);
 
   return { startVoiceListening, toggleVoiceListening };
 }
 
-interface CameraInputEffectsContext {
-  enableKeyboardShortcuts: boolean;
-  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
-  startTimer: () => void;
-  recordingRef: React.RefObject<RecordingSession | null>;
-  stopRecording: () => Promise<Blob | null>;
-  startRecording: () => void;
-  switchCamera: () => Promise<void>;
-  toggleFlash: () => Promise<void>;
-  cancelTimer: () => void;
-  onGestureStart:
-    ((type: CameraGestureState["gestureType"]) => void) | undefined;
-  onGestureEnd: ((type: CameraGestureState["gestureType"]) => void) | undefined;
-  enableGestures: boolean;
-  streamRef: React.RefObject<MediaStream | null>;
-  gestureOptions:
-    | {
-        enablePinchToZoom?: boolean;
-        enableTapToFocus?: boolean;
-        enableDoubleTapToCapture?: boolean;
-        enableSwipeToSwitch?: boolean;
-        zoomSensitivity?: number;
-        minZoom?: number;
-        maxZoom?: number;
-      }
-    | undefined;
-  zoomRef: React.RefObject<number>;
-  setZoom: (next: number) => void;
-  focusAt: (point: Point) => void;
+interface EffectsInput {
+  config: CameraConfig;
+  refs: CameraRefs;
+  setters: CameraSetters;
+  status: CameraStatus;
+  core: ReturnType<typeof useCameraCoreActions>;
+  media: ReturnType<typeof useCameraCaptureAndDeviceActions> &
+    ReturnType<typeof useCameraFocusAndTimerActions>;
 }
 
-function useCameraInputEffects(context: CameraInputEffectsContext) {
+function useCameraInputEffects({ config, refs, core, media }: EffectsInput) {
   useEffect(
     () =>
       bindCameraKeyboard({
-        enableKeyboardShortcuts: context.enableKeyboardShortcuts,
-        gestureContainerRef: context.gestureContainerRef,
-        startTimer: context.startTimer,
-        recordingRef: context.recordingRef,
-        stopRecording: context.stopRecording,
-        startRecording: context.startRecording,
-        switchCamera: context.switchCamera,
-        toggleFlash: context.toggleFlash,
-        cancelTimer: context.cancelTimer,
+        enableKeyboardShortcuts: config.enableKeyboardShortcuts,
+        refs,
+        startTimer: media.startTimer,
+        stopRecording: core.stopRecording,
+        startRecording: media.startRecording,
+        switchCamera: media.switchCamera,
+        toggleFlash: media.toggleFlash,
+        cancelTimer: core.cancelTimer,
       }),
     [
-      context.enableKeyboardShortcuts,
-      context.cancelTimer,
-      context.startRecording,
-      context.startTimer,
-      context.stopRecording,
-      context.switchCamera,
-      context.toggleFlash,
-      context.gestureContainerRef,
-      context.recordingRef,
+      config.enableKeyboardShortcuts,
+      core.cancelTimer,
+      core.stopRecording,
+      media.startRecording,
+      media.startTimer,
+      media.switchCamera,
+      media.toggleFlash,
+      refs,
     ],
   );
 
   const gestureStarted = useEffectEvent(
-    (type: CameraGestureState["gestureType"]) => context.onGestureStart?.(type),
+    (type: CameraGestureState["gestureType"]) => config.onGestureStart?.(type),
   );
 
   const gestureEnded = useEffectEvent(
-    (type: CameraGestureState["gestureType"]) => context.onGestureEnd?.(type),
+    (type: CameraGestureState["gestureType"]) => config.onGestureEnd?.(type),
   );
+
+  const handleSetZoom = useEffectEvent((level: number) => media.setZoom(level));
+  const handleSwitchCamera = useEffectEvent(() => media.switchCamera());
+  const handleStartTimer = useEffectEvent(() => media.startTimer());
+  const handleFocusAt = useEffectEvent((point: Point) => media.focusAt(point));
 
   useEffect(
     () =>
       bindCameraGestures({
-        enableGestures: context.enableGestures,
-        gestureContainerRef: context.gestureContainerRef,
-        streamRef: context.streamRef,
+        enableGestures: config.enableGestures,
+        refs,
         gestureOptions: {
-          enablePinchToZoom: context.gestureOptions?.enablePinchToZoom,
-          enableTapToFocus: context.gestureOptions?.enableTapToFocus,
+          enablePinchToZoom: config.gestureOptions?.enablePinchToZoom,
+          enableTapToFocus: config.gestureOptions?.enableTapToFocus,
           enableDoubleTapToCapture:
-            context.gestureOptions?.enableDoubleTapToCapture,
-          enableSwipeToSwitch: context.gestureOptions?.enableSwipeToSwitch,
-          zoomSensitivity: context.gestureOptions?.zoomSensitivity,
+            config.gestureOptions?.enableDoubleTapToCapture,
+          enableSwipeToSwitch: config.gestureOptions?.enableSwipeToSwitch,
+          zoomSensitivity: config.gestureOptions?.zoomSensitivity,
         },
-        zoomRef: context.zoomRef,
         gestureStarted,
-        setZoom: context.setZoom,
-        switchCamera: context.switchCamera,
         gestureEnded,
-        startTimer: context.startTimer,
-        focusAt: context.focusAt,
+        setZoom: handleSetZoom,
+        switchCamera: handleSwitchCamera,
+        startTimer: handleStartTimer,
+        focusAt: handleFocusAt,
       }),
     [
-      context.enableGestures,
-      context.focusAt,
-      context.gestureOptions?.enablePinchToZoom,
-      context.gestureOptions?.enableTapToFocus,
-      context.gestureOptions?.enableDoubleTapToCapture,
-      context.gestureOptions?.enableSwipeToSwitch,
-      context.gestureOptions?.zoomSensitivity,
-      context.setZoom,
-      context.startTimer,
-      context.switchCamera,
-      context.gestureContainerRef,
-      context.streamRef,
-      context.zoomRef,
+      config.enableGestures,
+      config.gestureOptions?.enableDoubleTapToCapture,
+      config.gestureOptions?.enablePinchToZoom,
+      config.gestureOptions?.enableSwipeToSwitch,
+      config.gestureOptions?.enableTapToFocus,
+      config.gestureOptions?.zoomSensitivity,
+      refs,
     ],
   );
 }
 
-interface CameraLifecycleEffectsContext {
-  cancelTimer: () => void;
-  stopVoiceListening: () => void;
-  recordingRef: React.RefObject<RecordingSession | null>;
-  visibilityPausedRef: React.RefObject<boolean>;
-  streamRef: React.RefObject<MediaStream | null>;
-  setIsPaused: React.Dispatch<React.SetStateAction<boolean>>;
-  setStatus: React.Dispatch<React.SetStateAction<CameraStatus>>;
-  stop: () => Promise<void>;
-  refreshDevices: () => Promise<void>;
-  autoStart: boolean;
-  start: (override?: {
-    facingMode?: CameraFacingMode;
-    deviceId?: string | null;
-  }) => Promise<void>;
-  mountedRef: React.RefObject<boolean>;
-  gestureContainerRef: React.RefObject<HTMLDivElement | null>;
-}
+function useCameraLifecycleEffects({
+  config,
+  refs,
+  setters,
+  status,
+  core,
+}: EffectsInput) {
+  const { refreshDevices, cancelTimer, stopVoiceListening, stop } = core;
 
-function useCameraLifecycleEffects(context: CameraLifecycleEffectsContext) {
+  const reportStatus = useEffectEvent((next: CameraStatus) =>
+    config.onStatusChange?.(next),
+  );
+
+  useEffect(() => {
+    reportStatus(status);
+  }, [status]);
+
   useEffect(
     () =>
       bindCameraVisibility({
-        cancelTimer: context.cancelTimer,
-        stopVoiceListening: context.stopVoiceListening,
-        recordingRef: context.recordingRef,
-        visibilityPausedRef: context.visibilityPausedRef,
-        streamRef: context.streamRef,
-        setIsPaused: context.setIsPaused,
-        setStatus: context.setStatus,
-        stop: context.stop,
+        refs,
+        setters,
+        cancelTimer,
+        stopVoiceListening,
+        stop,
       }),
-    [
-      context.cancelTimer,
-      context.stop,
-      context.stopVoiceListening,
-      context.recordingRef,
-      context.visibilityPausedRef,
-      context.streamRef,
-      context.setIsPaused,
-      context.setStatus,
-    ],
-  );
-  useEffect(
-    () => bindCameraDevices({ refreshDevices: context.refreshDevices }),
-    [context.refreshDevices],
+    [cancelTimer, refs, setters, stop, stopVoiceListening],
   );
 
+  useEffect(() => {
+    if (!isMediaDevicesSupported()) return;
+
+    const deviceChange = () => {
+      void refreshDevices();
+    };
+
+    navigator.mediaDevices.addEventListener("devicechange", deviceChange);
+    void refreshDevices();
+
+    return () =>
+      navigator.mediaDevices.removeEventListener("devicechange", deviceChange);
+  }, [refreshDevices]);
+
   const startVisible = useEffectEvent(() => {
-    if (context.autoStart && !document.hidden) void context.start();
+    if (config.autoStart && !document.hidden) void core.start();
   });
 
   const stopUnmounted = useEffectEvent(() => {
-    void context.stop();
+    void core.stop();
   });
+
+  useEffect(() => mountCameraLifecycle(refs, stopUnmounted), [refs]);
 
   useEffect(
-    () =>
-      mountCameraController({
-        mountedRef: context.mountedRef,
-        gestureContainerRef: context.gestureContainerRef,
-        autoStart: context.autoStart,
-        startVisible,
-        stopUnmounted,
-      }),
-    [context.autoStart, context.mountedRef, context.gestureContainerRef],
+    () => observeCameraAutoStart(refs, config.autoStart, startVisible),
+    [config.autoStart, refs],
   );
 }
 
-function cameraPublicState(context: UseCameraReturn) {
-  return {
-    videoRef: context.videoRef,
-    gestureContainerRef: context.gestureContainerRef,
-    stream: context.stream,
-    status: context.status,
-    error: context.error,
-    devices: context.devices,
-    activeDeviceId: context.activeDeviceId,
-    facingMode: context.facingMode,
-    isRecording: context.isRecording,
-    isPaused: context.isPaused,
-    isRetrying: context.isRetrying,
-    isFlashSupported: context.isFlashSupported,
-    isFlashOn: context.isFlashOn,
-    zoom: context.zoom,
-    minZoom: context.minZoom,
-    maxZoom: context.maxZoom,
-    focusPoint: context.focusPoint,
-    isFocusing: context.isFocusing,
-    isFocusSupported: context.isFocusSupported,
-    timerDuration: context.timerDuration,
-    timerRemaining: context.timerRemaining,
-    isTimerActive: context.isTimerActive,
-    isVoiceListening: context.isVoiceListening,
-    isVoiceSupported: context.isVoiceSupported,
-    lastVoiceCommand: context.lastVoiceCommand,
-    permissionState: context.permissionState,
-    start: context.start,
-    stop: context.stop,
-    capture: context.capture,
-    startRecording: context.startRecording,
-    stopRecording: context.stopRecording,
-    pauseRecording: context.pauseRecording,
-    resumeRecording: context.resumeRecording,
-    switchCamera: context.switchCamera,
-    switchDevice: context.switchDevice,
-    toggleFlash: context.toggleFlash,
-    requestPermission: context.requestPermission,
-    refreshDevices: context.refreshDevices,
-    setZoom: context.setZoom,
-    zoomIn: context.zoomIn,
-    zoomOut: context.zoomOut,
-    resetZoom: context.resetZoom,
-    focusAt: context.focusAt,
-    unlockFocus: context.unlockFocus,
-    setTimerDuration: context.setTimerDuration,
-    startTimer: context.startTimer,
-    cancelTimer: context.cancelTimer,
-    startVoiceListening: context.startVoiceListening,
-    stopVoiceListening: context.stopVoiceListening,
-    toggleVoiceListening: context.toggleVoiceListening,
-  };
-}
+export function useCamera(options: UseCameraOptions = {}): UseCameraReturn {
+  const config = resolveCameraConfig(options);
+  const refs = useCameraRefs(config.facingMode, config.minZoom);
 
-function cameraShortcutAllowed(
-  event: KeyboardEvent,
-  element: HTMLElement,
-): boolean {
-  return !(
-    event.defaultPrevented ||
-    event.altKey ||
-    event.ctrlKey ||
-    event.metaKey ||
-    event.shiftKey ||
-    event.repeat ||
-    event.target !== element
+  const { setters, setTimerDuration, state } = useCameraStateStore(
+    config,
+    refs,
   );
-}
 
-function suspendCameraVisibility(context: BindCameraVisibilityContext) {
-  context.cancelTimer();
-  context.stopVoiceListening();
-  const recorder = context.recordingRef.current?.recorder;
-  context.visibilityPausedRef.current = recorder?.state !== "paused";
-
-  if (recorder?.state === "recording") recorder.pause();
-  context.streamRef.current?.getVideoTracks().forEach((track) => {
-    track.enabled = false;
+  const core = useCameraCoreActions({
+    config,
+    refs,
+    setters,
+    activeDeviceId: state.activeDeviceId,
   });
 
-  if (context.streamRef.current) {
-    context.setIsPaused(true);
-    context.setStatus("paused");
-  }
-}
-
-function resumeCameraVisibility(context: BindCameraVisibilityContext) {
-  if (!context.streamRef.current) return;
-  context.streamRef.current.getVideoTracks().forEach((track) => {
-    track.enabled = true;
+  const captureDevice = useCameraCaptureAndDeviceActions({
+    config,
+    refs,
+    setters,
+    core,
+    isFlashOn: state.isFlashOn,
   });
 
-  if (
-    context.visibilityPausedRef.current &&
-    context.recordingRef.current?.recorder.state === "paused"
-  )
-    context.recordingRef.current.recorder.resume();
-  context.visibilityPausedRef.current = false;
-  context.setIsPaused(
-    context.recordingRef.current?.recorder.state === "paused",
-  );
-  context.setStatus("ready");
-}
+  const focusTimer = useCameraFocusAndTimerActions({
+    config,
+    refs,
+    setters,
+    cancelTimer: core.cancelTimer,
+    capture: captureDevice.capture,
+    isFocusSupported: state.isFocusSupported,
+    timerDuration: state.timerDuration,
+  });
 
-function cameraStreamTarget(
-  context: StartCameraStreamContext,
-  override?: CameraStreamOverride,
-) {
-  return {
-    facing: override?.facingMode ?? context.facingRef.current,
-    device:
-      override?.deviceId === undefined
-        ? context.activeDeviceId
-        : override.deviceId,
+  const media = { ...captureDevice, ...focusTimer };
+  const voice = useCameraVoiceActions({ config, refs, setters, core, media });
+
+  const effectsInput: EffectsInput = {
+    config,
+    refs,
+    setters,
+    status: state.status,
+    core,
+    media,
   };
-}
 
-async function completeCameraStreamStartup(
-  context: StartCameraStreamContext,
-  session: CameraStartupSession,
-  acquired: MediaStream,
-  facing: CameraFacingMode,
-  device: string | null,
-) {
-  if (!session.current()) {
-    acquired.getTracks().forEach((track) => track.stop());
+  useCameraInputEffects(effectsInput);
+  useCameraLifecycleEffects(effectsInput);
 
-    return;
-  }
-
-  publishCameraStream(context, session, acquired, facing, device);
-  await attachCameraPreview(context.videoRef.current, acquired, session);
-
-  if (session.current()) finishCameraStartup(context, acquired);
+  return {
+    videoRef: refs.videoRef,
+    gestureContainerRef: refs.gestureContainerRef,
+    ...state,
+    minZoom: config.minZoom,
+    maxZoom: config.maxZoom,
+    start: core.start,
+    stop: core.stop,
+    refreshDevices: core.refreshDevices,
+    cancelTimer: core.cancelTimer,
+    stopVoiceListening: core.stopVoiceListening,
+    stopRecording: core.stopRecording,
+    ...media,
+    setTimerDuration,
+    ...voice,
+  };
 }

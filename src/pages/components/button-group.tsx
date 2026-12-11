@@ -1018,7 +1018,7 @@ export default function ButtonGroupPage() {
       <PageHeader
         title="Button Group"
         description="Groups buttons and toggle controls with RTL-safe connected seams, Base UI ToggleGroup keyboard navigation, segmented sliding pills, and toolbar wrappers."
-        version="v2.3.0"
+        version="v2.3.1"
       />
 
       <FeatureGrid
@@ -1788,6 +1788,19 @@ const buttonGroupPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const buttonGroupPageChangelogEntries = [
+  {
+    version: "2.3.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Animated entrance, group disabled propagation, toolbar fullWidth, and variant overrides",
+        description:
+          "Fixed animated entrance stalling under Button CSS transitions and React StrictMode by switching to gsap.fromTo with transition suspension and clearProps; ensured group-level disabled cannot be bypassed by item loading={false} or disabled={false}; allowed explicit variant='outline' on ToggleGroupItem to override group variants; preserved empty-string item values; forwarded fullWidth in KiraButtonGroup toolbar mode; and honored consumer aria-label on ButtonGroupToolbar.",
+      },
+    ],
+  },
   {
     version: "2.3.0",
     date: "17 October 2026",

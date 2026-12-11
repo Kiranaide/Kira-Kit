@@ -1,5 +1,20 @@
 # kira-kit
 
+## 0.10.0
+
+### Minor Changes
+
+- Added `motion-library` check in `kira-kit check` to flag `framer-motion` / `motion` imports in favor of `tw-animate-css` or GSAP.
+- Registry release `0.10.0`: added `clearable` to `KiraSelect`, locked format support to `ColorPicker`, typing badges and group refinements to `Avatar`, expanded `CarouselLightbox` controls, and completed a repository-wide UI component and hook simplification sweep.
+
+### Patch Changes
+
+- Fixed Windows item path preservation, nested dotted scan roots, UTF-8 BOM handling and redundant config writes, empty registry URL fallback, and case-insensitive `CI=false` / `CI=0` detection for interactive prompts.
+- Synced `@media (prefers-color-scheme: dark)` `:root` dark tokens only when a `:root` block is present so unrelated media-dark rules do not override `.dark`-based themes.
+- Mapped the carousel exit-fullscreen icon for Lucide conversion and bundled `table-reveal` CSS animation tokens on `@kira-kit/table`.
+- Fixed hook lifecycle and SSR issues across `useOptimisticCommit`, `useMenuAction`, `useCamera`, `useAnnounce`, `useVisibilityPause`, and `usePressBounce`.
+- Fixed accessibility, keyboard, and edge-case bugs across `Tabs`, `TimePicker`, `Select`, `Carousel`, `Spotlight`, `Accordion`, `DatePicker`, `Popover`, `Input`, `Badge`, `Avatar`, `Calendar`, `Alert`, `AlertDialog`, `ButtonGroup`, `Breadcrumb`, and `DataTable`.
+
 ## 0.9.0
 
 ### Minor Changes

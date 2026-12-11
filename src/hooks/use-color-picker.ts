@@ -25,12 +25,20 @@ export interface UseColorPickerOptions {
   readOnly?: boolean;
 }
 
+export interface SetColorOptions {
+  recordRecent?: boolean;
+}
+
 export interface UseColorPickerReturn {
   colorHsv: HsvaColor;
   alpha: number;
   recentColors: string[];
   harmonies: ColorHarmony[];
-  setColor: (color: HsvaColor, newAlpha?: number) => void;
+  setColor: (
+    color: HsvaColor,
+    newAlpha?: number,
+    options?: SetColorOptions,
+  ) => void;
   setColorFromHex: (hex: string) => void;
   setAlpha: (alpha: number) => void;
   addRecentColor: (hex: string) => void;
@@ -66,20 +74,22 @@ export function useColorPicker({
   );
 
   const setColor = React.useCallback(
-    (next: HsvaColor, alpha?: number) =>
+    (next: HsvaColor, alpha?: number, options?: SetColorOptions) =>
       commitColor(
         {
           disabled,
           readOnly,
           value,
           setInternal,
-          addRecentColor,
+          setRecentColors,
+          limit,
           onValueChange,
         },
         next,
         alpha,
+        options,
       ),
-    [addRecentColor, disabled, onValueChange, readOnly, value],
+    [disabled, limit, onValueChange, readOnly, value],
   );
 
   const setColorFromHex = React.useCallback(
@@ -98,10 +108,11 @@ export function useColorPicker({
 
   const clearRecentColors = React.useCallback(() => setRecentColors([]), []);
 
-  const reset = () => {
-    if (value === undefined) setInternal(initial());
+  const reset = React.useCallback(() => {
+    if (value === undefined)
+      setInternal(initialColor(defaultValue, defaultAlpha));
     setRecentColors([]);
-  };
+  }, [value, defaultValue, defaultAlpha]);
 
   const formatValue = React.useCallback(
     (format: ColorFormat) =>
@@ -147,9 +158,13 @@ function colorContrast(color: HsvaColor): UseColorPickerReturn["contrast"] {
   return {
     light,
     dark,
-    aa: light >= 4.5 && dark >= 4.5,
-    aaa: light >= 7 && dark >= 7,
+    aa: light >= 4.5 || dark >= 4.5,
+    aaa: light >= 7 || dark >= 7,
   };
+}
+
+function formatHex(color: HsvaColor): string {
+  return color.a < 1 ? hsvaToHexa(color) : hsvaToHex(color);
 }
 
 interface RememberColorContext {
@@ -157,20 +172,26 @@ interface RememberColorContext {
   limit: number;
 }
 
-function rememberColor(
+function pushRecentHex(
   { setRecentColors, limit }: RememberColorContext,
-  input: string,
+  hex: string,
 ): void {
+  if (limit === 0) return;
+  const lower = hex.toLowerCase();
+  setRecentColors((previous) =>
+    [hex, ...previous.filter((item) => item.toLowerCase() !== lower)].slice(
+      0,
+      limit,
+    ),
+  );
+}
+
+function rememberColor(context: RememberColorContext, input: string): void {
+  if (context.limit === 0) return;
   const parsed = parseColor(input);
 
   if (!parsed) return;
-  const hex = parsed.a < 1 ? hsvaToHexa(parsed) : hsvaToHex(parsed);
-  setRecentColors((previous) =>
-    [
-      hex,
-      ...previous.filter((item) => item.toLowerCase() !== hex.toLowerCase()),
-    ].slice(0, limit),
-  );
+  pushRecentHex(context, formatHex(parsed));
 }
 
 interface CommitColorContext {
@@ -178,7 +199,8 @@ interface CommitColorContext {
   readOnly: boolean;
   value: ColorInput | undefined;
   setInternal: React.Dispatch<React.SetStateAction<HsvaColor>>;
-  addRecentColor: (input: string) => void;
+  setRecentColors: React.Dispatch<React.SetStateAction<string[]>>;
+  limit: number;
   onValueChange: ((value: ColorPickerValue) => void) | undefined;
 }
 
@@ -188,11 +210,13 @@ function commitColor(
     readOnly,
     value,
     setInternal,
-    addRecentColor,
+    setRecentColors,
+    limit,
     onValueChange,
   }: CommitColorContext,
   next: HsvaColor,
   alpha?: number,
+  options?: SetColorOptions,
 ): void {
   if (disabled || readOnly) return;
 
@@ -201,7 +225,11 @@ function commitColor(
   if (!parsed) return;
 
   if (value === undefined) setInternal(parsed);
-  addRecentColor(parsed.a < 1 ? hsvaToHexa(parsed) : hsvaToHex(parsed));
+
+  if (options?.recordRecent !== false) {
+    pushRecentHex({ setRecentColors, limit }, formatHex(parsed));
+  }
+
   onValueChange?.(colorValue(parsed));
 }
 

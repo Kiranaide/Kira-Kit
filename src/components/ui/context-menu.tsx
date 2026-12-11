@@ -23,10 +23,8 @@ import { resolveComponentDefaults } from "@/lib/component-utils";
 
 export type ContextMenuProps = ContextMenuPrimitive.Root.Props;
 
-function ContextMenu({ children, ...props }: ContextMenuProps) {
-  return (
-    <ContextMenuPrimitive.Root {...props}>{children}</ContextMenuPrimitive.Root>
-  );
+function ContextMenu(props: ContextMenuProps) {
+  return <ContextMenuPrimitive.Root {...props} />;
 }
 
 export type ContextMenuTriggerProps = Omit<
@@ -132,11 +130,11 @@ const ContextMenuContent = React.forwardRef<
     align,
     side,
     keepMounted,
-    showBackdrop,
+    showBackdrop = false,
     portalProps,
     positionerProps,
     ...props
-  } = resolveComponentDefaults(input, CONTEXT_MENU_TSX_DEFAULTS_1);
+  } = resolveComponentDefaults(input, CONTEXT_MENU_POPUP_DEFAULTS);
 
   return (
     <ContextMenuPrimitive.Portal keepMounted={keepMounted} {...portalProps}>
@@ -255,7 +253,7 @@ function ContextMenuShortcut(props: ContextMenuShortcutProps) {
 
 export type ContextMenuSubProps = ContextMenuPrimitive.SubmenuRoot.Props;
 
-function ContextMenuSub({ ...props }: ContextMenuSubProps) {
+function ContextMenuSub(props: ContextMenuSubProps) {
   return <ContextMenuPrimitive.SubmenuRoot {...props} />;
 }
 
@@ -285,7 +283,7 @@ const ContextMenuSubContent = React.forwardRef<
   ContextMenuSubContentProps
 >(function ContextMenuSubContent(input, ref) {
   const { className, sideOffset, alignOffset, align, keepMounted, ...props } =
-    resolveComponentDefaults(input, CONTEXT_MENU_TSX_DEFAULTS_2);
+    resolveComponentDefaults(input, CONTEXT_MENU_POPUP_DEFAULTS);
 
   return (
     <ContextMenuPrimitive.Portal keepMounted={keepMounted}>
@@ -328,42 +326,6 @@ function KiraContextMenu({
   contentProps,
   onActionError,
 }: KiraContextMenuProps) {
-  const resolveValue1 = () => {
-    if (items) {
-      if (items.length === 0) {
-        return (
-          <p
-            data-slot="context-menu-empty"
-            className="px-2 py-1.5 text-sm text-muted-foreground"
-          >
-            No actions available.
-          </p>
-        );
-      }
-
-      return items.map((item) => (
-        <ContextMenuItem
-          key={item.id}
-          label={item.label}
-          icon={item.icon}
-          shortcut={item.shortcut}
-          variant={item.variant}
-          disabled={item.disabled || action.state === "pending"}
-          disabledReason={item.disabledReason}
-          loading={action.state === "pending" && action.activeId === item.id}
-          closeOnClick={false}
-          onClick={() => {
-            void action.run(item);
-          }}
-        >
-          {item.label}
-        </ContextMenuItem>
-      ));
-    }
-
-    return children;
-  };
-
   const [open, setOpen] = React.useState(false);
   const [announcement, setAnnouncement] = React.useState("");
 
@@ -377,17 +339,66 @@ function KiraContextMenu({
     onError: onActionError,
   });
 
-  return renderKiraContextMenuSectionPart1({
-    open,
-    setAnnouncement,
-    setOpen,
-    className,
-    trigger,
-    contentProps,
-    resolveValue1,
-    action,
-    announcement,
-  });
+  return (
+    <>
+      <ContextMenu
+        open={open}
+        onOpenChange={(next) => {
+          if (next) setAnnouncement("");
+          setOpen(next);
+        }}
+      >
+        <ContextMenuTrigger className={className}>{trigger}</ContextMenuTrigger>
+        <ContextMenuContent {...contentProps}>
+          {items?.length === 0 && (
+            <p
+              data-slot="context-menu-empty"
+              className="px-2 py-1.5 text-sm text-muted-foreground"
+            >
+              No actions available.
+            </p>
+          )}
+          {items
+            ? items.map((item) => (
+                <ContextMenuItem
+                  key={item.id}
+                  label={item.label}
+                  icon={item.icon}
+                  shortcut={item.shortcut}
+                  variant={item.variant}
+                  disabled={item.disabled || action.state === "pending"}
+                  disabledReason={item.disabledReason}
+                  loading={
+                    action.state === "pending" && action.activeId === item.id
+                  }
+                  closeOnClick={false}
+                  onClick={() => {
+                    void action.run(item);
+                  }}
+                >
+                  {item.label}
+                </ContextMenuItem>
+              ))
+            : children}
+          {action.state === "error" && (
+            <p
+              data-slot="context-menu-error"
+              className="px-2 py-1.5 text-sm text-destructive wrap-anywhere"
+            >
+              {action.message}
+            </p>
+          )}
+        </ContextMenuContent>
+      </ContextMenu>
+      <output
+        data-slot="context-menu-status"
+        aria-atomic="true"
+        className="sr-only"
+      >
+        {action.message || announcement}
+      </output>
+    </>
+  );
 }
 
 /** @deprecated Use KiraContextMenu with composed children or action items. */
@@ -441,74 +452,8 @@ export {
   contextMenuItemVariants,
 };
 
-type renderKiraContextMenuSectionPart1Args = {
-  open: boolean;
-  setAnnouncement: React.Dispatch<React.SetStateAction<string>>;
-  setOpen: React.Dispatch<React.SetStateAction<boolean>>;
-  className: KiraContextMenuProps["className"];
-  trigger: KiraContextMenuProps["trigger"];
-  contentProps: KiraContextMenuProps["contentProps"];
-  resolveValue1: () => React.ReactNode;
-  action: ReturnType<typeof useMenuAction>;
-  announcement: string;
-};
-
-function renderKiraContextMenuSectionPart1({
-  open,
-  setAnnouncement,
-  setOpen,
-  className,
-  trigger,
-  contentProps,
-  resolveValue1,
-  action,
-  announcement,
-}: renderKiraContextMenuSectionPart1Args) {
-  return (
-    <>
-      <ContextMenu
-        open={open}
-        onOpenChange={(next) => {
-          if (next) setAnnouncement("");
-          setOpen(next);
-        }}
-      >
-        <ContextMenuTrigger className={className}>{trigger}</ContextMenuTrigger>
-        <ContextMenuContent {...contentProps}>
-          {resolveValue1()}
-          {action.state === "error" && (
-            <p
-              data-slot="context-menu-error"
-              className="px-2 py-1.5 text-sm text-destructive wrap-anywhere"
-            >
-              {action.message}
-            </p>
-          )}
-        </ContextMenuContent>
-      </ContextMenu>
-      <output
-        data-slot="context-menu-status"
-
-        aria-atomic="true"
-        className="sr-only"
-      >
-        {action.message || announcement}
-      </output>
-    </>
-  );
-}
-
 // SAFETY: Immutable fallback tokens preserve the component's public default values.
-const CONTEXT_MENU_TSX_DEFAULTS_1 = {
-  sideOffset: 4,
-  alignOffset: 0,
-  align: "start",
-  keepMounted: false,
-  showBackdrop: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const CONTEXT_MENU_TSX_DEFAULTS_2 = {
+const CONTEXT_MENU_POPUP_DEFAULTS = {
   sideOffset: 4,
   alignOffset: 0,
   align: "start",

@@ -70,6 +70,94 @@ function clampPercent(value: number): number {
   return Math.min(100, Math.max(0, value));
 }
 
+function renderSpinnerGlyph(
+  state: SpinnerState,
+  determinate: number | null,
+  reducedMotion: ReturnType<typeof useReducedMotion>,
+) {
+  if (state === "success" || state === "error") {
+    const StatusIcon = state === "success" ? IconCheck : IconX;
+
+    return (
+      <StatusIcon
+        className={cn(
+          "size-full",
+          !reducedMotion && "animate-in zoom-in-95 motion-reduce:animate-none",
+        )}
+        stroke={3}
+        aria-hidden="true"
+      />
+    );
+  }
+
+  if (determinate == null) {
+    return (
+      <>
+        <circle
+          className="opacity-25"
+          cx="12"
+          cy="12"
+          r="10"
+          stroke="currentColor"
+          strokeWidth="4"
+        />
+        <path
+          data-slot="spinner-arc"
+          className="opacity-75"
+          fill="currentColor"
+          d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+        />
+      </>
+    );
+  }
+
+  return (
+    <>
+      <circle
+        className="opacity-25"
+        cx="12"
+        cy="12"
+        r={RADIUS}
+        stroke="currentColor"
+        strokeWidth="4"
+      />
+      <circle
+        data-slot="spinner-progress"
+        transform="rotate(-90 12 12)"
+        className={cn(
+          !reducedMotion && "transition-[stroke-dashoffset] duration-300",
+          "motion-reduce:transition-none",
+        )}
+        cx="12"
+        cy="12"
+        r={RADIUS}
+        stroke="currentColor"
+        strokeWidth="4"
+        strokeLinecap="round"
+        strokeDasharray={CIRCUMFERENCE}
+        strokeDashoffset={CIRCUMFERENCE * (1 - determinate / 100)}
+      />
+    </>
+  );
+}
+
+function getSpinnerA11y(
+  label: string | undefined,
+  determinate: number | null,
+): React.SVGProps<SVGSVGElement> {
+  if (label && determinate != null) {
+    return {
+      role: "progressbar",
+      "aria-label": label,
+      "aria-valuenow": Math.round(determinate),
+      "aria-valuemin": 0,
+      "aria-valuemax": 100,
+    };
+  }
+
+  return { "aria-hidden": true };
+}
+
 function Spinner({
   className,
   size,
@@ -79,81 +167,46 @@ function Spinner({
   state = "loading",
   ...props
 }: SpinnerProps) {
-  const resolveA11y1 = () => {
-    if (label) {
-      if (determinate == null) {
-        return { "aria-hidden": true };
-      }
-
-      return {
-        role: "progressbar",
-        "aria-label": label,
-        "aria-valuenow": Math.round(determinate),
-        "aria-valuemin": 0,
-        "aria-valuemax": 100,
-      };
-    }
-
-    return { "aria-hidden": true };
-  };
-
-  const resolveValue2 = () => {
-    if (state === "success") {
-      return (
-        <IconCheck
-          className={cn(
-            "size-full",
-            !reducedMotion &&
-              "animate-in zoom-in-95 motion-reduce:animate-none",
-          )}
-          stroke={3}
-          aria-hidden="true"
-        />
-      );
-    }
-
-    if (state === "error") {
-      return (
-        <IconX
-          className={cn(
-            "size-full",
-            !reducedMotion &&
-              "animate-in zoom-in-95 motion-reduce:animate-none",
-          )}
-          stroke={3}
-          aria-hidden="true"
-        />
-      );
-    }
-
-    if (determinate == null) {
-      return renderResolveValue2SectionPart1();
-    }
-
-    return renderResolveValue2SectionPart2({ reducedMotion, determinate });
-  };
-
   const reducedMotion = useReducedMotion();
   const visible = useDocumentVisible();
 
   const determinate =
     state === "loading" && isNumberProp(value) ? clampPercent(value) : null;
 
-  const a11y = resolveA11y1();
+  const indeterminate = state === "loading" && determinate == null;
 
-  return renderSpinnerSectionPart3({
-    label,
-    determinate,
-    state,
-    size,
-    variant,
-    reducedMotion,
-    visible,
-    className,
-    a11y,
-    props,
-    resolveValue2,
-  });
+  return (
+    <>
+      {label && determinate == null && (
+        <output
+          data-slot="spinner-status"
+          aria-atomic="true"
+          className="sr-only"
+        >
+          {label}
+        </output>
+      )}
+      <svg
+        data-slot="spinner"
+        data-state={state}
+        className={cn(
+          spinnerVariants({ size, variant }),
+          !reducedMotion &&
+            indeterminate &&
+            "animate-spin motion-reduce:animate-none",
+          !visible && "paused **:paused",
+          className,
+        )}
+        xmlns="http://www.w3.org/2000/svg"
+        fill="none"
+        viewBox="0 0 24 24"
+        {...getSpinnerA11y(label, determinate)}
+        {...props}
+      >
+        {renderSpinnerGlyph(state, determinate, reducedMotion)}
+      </svg>
+    </>
+  );
 }
 
 export interface KiraProgressSpinnerProps extends VariantProps<
@@ -217,145 +270,3 @@ function KiraProgressSpinner({
 }
 
 export { Spinner, KiraProgressSpinner, spinnerVariants };
-
-function renderResolveValue2SectionPart1() {
-  return (
-    <>
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r="10"
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <path
-        data-slot="spinner-arc"
-        className="opacity-75"
-        fill="currentColor"
-        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-      />
-    </>
-  );
-}
-
-type renderResolveValue2SectionPart2Args = {
-  reducedMotion: ReturnType<typeof useReducedMotion>;
-  determinate: number;
-};
-
-function renderResolveValue2SectionPart2({
-  reducedMotion,
-  determinate,
-}: renderResolveValue2SectionPart2Args) {
-  return (
-    <>
-      <circle
-        className="opacity-25"
-        cx="12"
-        cy="12"
-        r={RADIUS}
-        stroke="currentColor"
-        strokeWidth="4"
-      />
-      <circle
-        data-slot="spinner-progress"
-        transform="rotate(-90 12 12)"
-        className={cn(
-          !reducedMotion && "transition-[stroke-dashoffset] duration-300",
-          "motion-reduce:transition-none",
-        )}
-        cx="12"
-        cy="12"
-        r={RADIUS}
-        stroke="currentColor"
-        strokeWidth="4"
-        strokeLinecap="round"
-        strokeDasharray={CIRCUMFERENCE}
-        strokeDashoffset={CIRCUMFERENCE * (1 - determinate / 100)}
-      />
-    </>
-  );
-}
-
-type renderSpinnerSectionPart3Args = {
-  label: SpinnerProps["label"];
-  determinate: number | null;
-  state: Exclude<SpinnerProps["state"], undefined>;
-  size: SpinnerProps["size"];
-  variant: SpinnerProps["variant"];
-  reducedMotion: ReturnType<typeof useReducedMotion>;
-  visible: boolean;
-  className: SpinnerProps["className"];
-  a11y:
-    | {
-        "aria-hidden": boolean;
-        role?: undefined;
-        "aria-label"?: undefined;
-        "aria-valuenow"?: undefined;
-        "aria-valuemin"?: undefined;
-        "aria-valuemax"?: undefined;
-      }
-    | {
-        role: string;
-        "aria-label": string;
-        "aria-valuenow": number;
-        "aria-valuemin": number;
-        "aria-valuemax": number;
-        "aria-hidden"?: undefined;
-      };
-  props: Omit<
-    SpinnerProps,
-    "className" | "size" | "variant" | "label" | "value" | "state"
-  >;
-  resolveValue2: () => React.JSX.Element;
-};
-
-function renderSpinnerSectionPart3({
-  label,
-  determinate,
-  state,
-  size,
-  variant,
-  reducedMotion,
-  visible,
-  className,
-  a11y,
-  props,
-  resolveValue2,
-}: renderSpinnerSectionPart3Args) {
-  return (
-    <>
-      {label && determinate == null && (
-        <output
-          data-slot="spinner-status"
-
-          aria-atomic="true"
-          className="sr-only"
-        >
-          {label}
-        </output>
-      )}
-      <svg
-        data-slot="spinner"
-        data-state={state}
-        className={cn(
-          spinnerVariants({ size, variant }),
-          !reducedMotion &&
-            state === "loading" &&
-            determinate == null &&
-            "animate-spin motion-reduce:animate-none",
-          !visible && "paused **:paused",
-          className,
-        )}
-        xmlns="http://www.w3.org/2000/svg"
-        fill="none"
-        viewBox="0 0 24 24"
-        {...a11y}
-        {...props}
-      >
-        {resolveValue2()}
-      </svg>
-    </>
-  );
-}

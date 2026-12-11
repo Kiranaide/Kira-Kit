@@ -78,6 +78,7 @@ export const TABLER_TO_LUCIDE = {
   IconMessageCircle: "MessageCircle",
   IconMicrophone: "Mic",
   IconMicrophoneOff: "MicOff",
+  IconMinimize: "Minimize",
   IconMinus: "Minus",
   IconMoon: "Moon",
   IconMusic: "Music",

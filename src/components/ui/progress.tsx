@@ -842,36 +842,13 @@ function ProgressStatusLine({ status, phase, ref }: ProgressStatusLineProps) {
   );
 }
 
-function kiraProgressRange({
-  phases,
-  value,
-  min,
-  max,
-  bufferValue,
-}: Pick<
-  KiraProgressProps,
-  "phases" | "value" | "min" | "max" | "bufferValue"
->) {
-  if (phases)
-    return {
-      value: weightedPhaseProgress(phases),
-      min: 0,
-      max: 100,
-      bufferValue: undefined,
-    };
-
-  return { value, min, max, bufferValue };
-}
-
-interface ProgressActionButtonsProps {
-  actions: ProgressAction[];
-  onFocusCapture: React.FocusEventHandler<HTMLDivElement>;
-}
-
 function ProgressActionButtons({
   actions,
   onFocusCapture,
-}: ProgressActionButtonsProps) {
+}: {
+  actions: ProgressAction[];
+  onFocusCapture: React.FocusEventHandler<HTMLDivElement>;
+}) {
   return (
     <div
       data-slot="progress-actions"
@@ -892,59 +869,47 @@ function ProgressActionButtons({
   );
 }
 
-function KiraProgress(allProps: KiraProgressProps) {
-  const {
-    label,
-    status,
-    description,
-    phases,
-    currentPhaseId,
-    onPause: _onPause,
-    onResume: _onResume,
-    onCancel: _onCancel,
-    onRetry: _onRetry,
-    value: _value,
-    min: _min,
-    max: _max,
-    locale,
-    format,
-    bufferValue: _bufferValue,
-    ...props
-  } = allProps;
-
+function KiraProgress({
+  label,
+  status,
+  description,
+  phases,
+  currentPhaseId,
+  onPause,
+  onResume,
+  onCancel,
+  onRetry,
+  value,
+  min,
+  max,
+  bufferValue,
+  ...props
+}: KiraProgressProps) {
   const id = React.useId();
-  const focus = useProgressActionFocus();
+  const { rootRef, summaryRef, onActionFocus } = useProgressActionFocus();
 
-  const range = kiraProgressRange(allProps);
+  const range = phases
+    ? {
+        value: weightedPhaseProgress(phases),
+        min: 0,
+        max: 100,
+        bufferValue: undefined,
+      }
+    : { value, min, max, bufferValue };
 
   const currentPhase = phases?.find((phase) => phase.id === currentPhaseId);
 
-  const actions = progressActions(allProps);
+  const actions = progressActions({
+    status,
+    onPause,
+    onResume,
+    onCancel,
+    onRetry,
+  });
 
-  const buildMeasurement = () => (
-    <Progress
-      {...props}
-      {...range}
-      locale={locale}
-      format={format}
-      aria-labelledby={id + "-label"}
-      aria-describedby={description ? id + "-description" : undefined}
-      showLabel
-      paused={status !== "running"}
-      animated={status === "running" && props.animated}
-    />
-  );
-
-  const buildActions = () => (
-    <ProgressActionButtons
-      actions={actions}
-      onFocusCapture={focus.onActionFocus}
-    />
-  );
-
-  const wrapProgress = () => (
+  return (
     <div
-      ref={focus.rootRef}
+      ref={rootRef}
       data-slot="kira-progress"
       data-status={status}
       className="min-w-0 space-y-2"
@@ -961,17 +926,23 @@ function KiraProgress(allProps: KiraProgressProps) {
           {description}
         </p>
       )}
-      {buildMeasurement()}
+      <Progress
+        {...props}
+        {...range}
+        aria-labelledby={id + "-label"}
+        aria-describedby={description ? id + "-description" : undefined}
+        showLabel
+        paused={status !== "running"}
+        animated={status === "running" && props.animated}
+      />
       <ProgressStatusLine
         status={status}
         phase={currentPhase}
-        ref={focus.summaryRef}
+        ref={summaryRef}
       />
-      {buildActions()}
+      <ProgressActionButtons actions={actions} onFocusCapture={onActionFocus} />
     </div>
   );
-
-  return wrapProgress();
 }
 
 export {

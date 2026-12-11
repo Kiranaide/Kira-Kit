@@ -22,6 +22,7 @@ import { registryMetadata } from "./registry-metadata";
 import { baseUiOnly } from "./base-ui-only";
 import { cnSource } from "./cn-source";
 import { libResolution } from "./lib-resolution";
+import { motionLibrary } from "./motion-library";
 import { checkRegistryGraph } from "./registry-graph";
 
 const CHECKS = [
@@ -38,6 +39,7 @@ const CHECKS = [
   baseUiOnly,
   cnSource,
   libResolution,
+  motionLibrary,
 ];
 
 const SKIP_FILES = new Set(["registry", "index"]);

@@ -31,6 +31,20 @@ const SCOPE_SELECTOR: Record<Scope, string> = {
   theme: "@theme inline",
 };
 
+const MEDIA_DARK_SELECTOR = "@media (prefers-color-scheme: dark)";
+
+function isMediaDarkSelector(selector: string): boolean {
+  return /^@media\s*\(\s*prefers-color-scheme\s*:\s*dark\s*\)$/.test(
+    normalizeSelector(selector),
+  );
+}
+
+function usesMediaDarkVariant(css: string): boolean {
+  return /@custom-variant\s+dark\b[^;]*prefers-color-scheme\s*:\s*dark/.test(
+    maskComments(css),
+  );
+}
+
 /** Blank out comments without shifting indices, so scans stay aligned. */
 export function maskComments(css: string): string {
   return css.replace(/\/\*[\s\S]*?\*\//g, (match) => " ".repeat(match.length));
@@ -156,19 +170,102 @@ export function upsertDeclarations(
   return next;
 }
 
+function formatIndentedDeclarations(
+  vars: Record<string, string>,
+  indent: string,
+): string {
+  return Object.entries(vars)
+    .map(([key, value]) => `${indent}${key}: ${value};`)
+    .join("\n");
+}
+
+function mergeMediaDarkScope(
+  css: string,
+  vars: Record<string, string>,
+): string {
+  const mediaBlock = topLevelBlocks(css).find((b) =>
+    isMediaDarkSelector(b.selector),
+  );
+
+  if (!mediaBlock) {
+    const declarations = formatIndentedDeclarations(vars, "    ");
+
+    return `${css.replace(/\s*$/, "")}\n\n${MEDIA_DARK_SELECTOR} {\n  :root {\n${declarations}\n  }\n}\n`;
+  }
+
+  const inner = css.slice(mediaBlock.open + 1, mediaBlock.close);
+
+  const rootBlock = topLevelBlocks(inner).find(
+    (b) => normalizeSelector(b.selector) === ":root",
+  );
+
+  if (!rootBlock) {
+    const declarations = formatIndentedDeclarations(vars, "    ");
+    const nextInner = `${inner.replace(/\s*$/, "")}\n  :root {\n${declarations}\n  }\n`;
+
+    return (
+      css.slice(0, mediaBlock.open + 1) +
+      nextInner +
+      css.slice(mediaBlock.close)
+    );
+  }
+
+  const rootBody = inner.slice(rootBlock.open + 1, rootBlock.close);
+  const mergedRoot = upsertDeclarations(rootBody, vars);
+
+  const nextInner =
+    inner.slice(0, rootBlock.open + 1) +
+    mergedRoot +
+    inner.slice(rootBlock.close);
+
+  return (
+    css.slice(0, mediaBlock.open + 1) + nextInner + css.slice(mediaBlock.close)
+  );
+}
+
+function hasMediaDarkRootBlock(
+  css: string,
+  blocks: ReturnType<typeof topLevelBlocks>,
+): boolean {
+  return blocks.some((b) => {
+    if (!isMediaDarkSelector(b.selector)) return false;
+
+    const inner = css.slice(b.open + 1, b.close);
+
+    return topLevelBlocks(inner).some(
+      (child) => normalizeSelector(child.selector) === ":root",
+    );
+  });
+}
+
 function mergeScope(
   css: string,
   scope: Scope,
   vars: Record<string, string>,
 ): string {
-  const block = topLevelBlocks(css).find((b) =>
-    matchesSelector(b.selector, scope),
-  );
+  const blocks = topLevelBlocks(css);
+  const block = blocks.find((b) => matchesSelector(b.selector, scope));
+
+  if (scope === "dark") {
+    const hasMediaDarkRoot = hasMediaDarkRootBlock(css, blocks);
+
+    if (!block && (hasMediaDarkRoot || usesMediaDarkVariant(css))) {
+      return mergeMediaDarkScope(css, vars);
+    }
+
+    if (block) {
+      const body = css.slice(block.open + 1, block.close);
+      const merged = upsertDeclarations(body, vars);
+
+      const next =
+        css.slice(0, block.open + 1) + merged + css.slice(block.close);
+
+      return hasMediaDarkRoot ? mergeMediaDarkScope(next, vars) : next;
+    }
+  }
 
   if (!block) {
-    const declarations = Object.entries(vars)
-      .map(([key, value]) => `  ${key}: ${value};`)
-      .join("\n");
+    const declarations = formatIndentedDeclarations(vars, "  ");
 
     return `${css.replace(/\s*$/, "")}\n\n${SCOPE_SELECTOR[scope]} {\n${declarations}\n}\n`;
   }

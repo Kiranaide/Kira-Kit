@@ -1392,7 +1392,7 @@ export default function CommandPage() {
       <PageHeader
         title="Command"
         description="Searchable actions for the current task, with clear execution and recovery."
-        version="v2.0.2"
+        version="v2.0.3"
       />
 
       <FeatureGrid
@@ -2060,6 +2060,19 @@ const commandPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const commandPageChangelogEntries = [
+  {
+    version: "2.0.3",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Default dialog trigger forwarding, busy indicator fallback, and shortcut guard",
+        description:
+          "Forwarded Base UI DialogTrigger props and ref through CommandDialogDefaultTrigger so the default trigger button and Cmd/Ctrl+K open the dialog, guarded IntersectionObserver usage and preserved caller styles in CommandBusyIndicator, stopped Cmd/Ctrl+K from swallowing events when disabled, and preserved listProps aria-busy.",
+      },
+    ],
+  },
   {
     version: "2.0.2",
     date: "27 November 2026",
