@@ -208,32 +208,52 @@ function useBadgeDismiss(
 ) {
   const [isVisible, setIsVisible] = React.useState(true);
   const [isClosing, setIsClosing] = React.useState(false);
+  const timerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const handleClose = React.useCallback(() => {
-    if (loading || disabled) return;
-    setIsClosing(true);
-    setTimeout(
-      () => {
-        setIsVisible(false);
-        onClose?.();
-      },
-      reducedMotion ? 0 : 150,
-    );
-  }, [loading, disabled, onClose, reducedMotion]);
+  React.useEffect(
+    () => () => {
+      if (timerRef.current !== null) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+    },
+    [],
+  );
+
+  const handleClose = React.useCallback(
+    (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+
+      if (loading || disabled || timerRef.current !== null) return;
+
+      setIsClosing(true);
+      timerRef.current = setTimeout(
+        () => {
+          timerRef.current = null;
+          setIsVisible(false);
+          onClose?.();
+        },
+        reducedMotion ? 0 : 150,
+      );
+    },
+    [loading, disabled, onClose, reducedMotion],
+  );
 
   return { isVisible, isClosing, handleClose };
 }
 
 function useBadgeModel({
   className,
-  variant = "default",
+  variant,
   size = "default",
+  clickable,
   icon,
   iconPosition,
   dot,
   dotPulse,
   dismissible,
   onClose,
+  onClick,
   loading,
   disabled,
   closeLabel,
@@ -256,16 +276,18 @@ function useBadgeModel({
 
   // Preset shorthands: resolve variant + default content when not overridden.
   const presetConfig = preset ? BADGE_PRESETS[preset] : undefined;
-  const resolvedVariant = presetConfig?.variant ?? variant;
+  const resolvedVariant = variant ?? presetConfig?.variant ?? "default";
   const resolvedChildren = children ?? presetConfig?.label;
 
   return {
     className,
     size,
+    clickable,
     iconPosition,
     dot,
     dotPulse,
     dismissible,
+    onClick,
     loading,
     disabled,
     closeLabel,
@@ -290,8 +312,11 @@ function Badge(input: BadgeProps) {
   const {
     className,
     size,
+    clickable,
     iconPosition,
     dot,
+    dismissible,
+    onClick,
     loading,
     disabled,
     shimmer,
@@ -311,24 +336,25 @@ function Badge(input: BadgeProps) {
     <BadgeMainContentView {...model} hasDot={hasDot} dotColor={dotColor} />
   );
 
-  const { defaultTagName, ariaPressed, isInteractive, isNativeRendered } =
-    badgeInteraction({
-      visible: isVisible,
-      disabled,
-      onClick: props.onClick,
-      render,
-      pressed,
-    });
+  const interaction = badgeInteraction({
+    visible: isVisible,
+    dismissible,
+    disabled,
+    clickable,
+    onClick,
+    render,
+    pressed,
+  });
 
   return useRender({
-    defaultTagName,
+    defaultTagName: interaction.defaultTagName,
     props: mergeProps<"span">(
       {
         className: cn(
           badgeVariants({
             variant: resolvedVariant,
             size,
-            clickable: Boolean(props.onClick),
+            clickable: interaction.isClickable,
             disabled,
             shimmer: Boolean(shimmer) && !reducedMotion,
           }),
@@ -340,10 +366,11 @@ function Badge(input: BadgeProps) {
           { hidden: !isVisible },
           className,
         ),
+        onClick: interaction.onClick,
         "aria-disabled": disabled || undefined,
         "aria-busy": loading || undefined,
-        ...(isInteractive && isNativeRendered && { type: "button" as const }),
-        "aria-pressed": ariaPressed,
+        ...interaction.nativeButtonProps,
+        "aria-pressed": interaction.ariaPressed,
         children: badgeContent,
       },
       props,
@@ -353,7 +380,7 @@ function Badge(input: BadgeProps) {
       slot: "badge",
       variant: resolvedVariant,
       size,
-      pressed: isInteractive && pressed === true,
+      pressed: interaction.isPressed,
     },
   });
 }
@@ -695,7 +722,9 @@ function KiraBadge({
         pulse={pulse}
         label={rest.label}
         className={rest.className}
-      />
+      >
+        {rest.children}
+      </KiraStatusBadge>
     );
   }
 
@@ -725,6 +754,9 @@ function KiraBadge({
         size={rest.size}
         icon={rest.icon}
         iconPosition={rest.iconPosition}
+        trend={rest.trend}
+        shimmer={rest.shimmer}
+        preset={rest.preset}
         removable={rest.dismissible}
         onRemove={rest.onClose}
         className={rest.className}
@@ -895,26 +927,41 @@ function BadgeMainContentView({
   );
 }
 
+function getNativeButtonProps(
+  isNativeButton: boolean,
+  disabled: boolean | undefined,
+) {
+  if (!isNativeButton) return undefined;
+
+  return { type: "button" as const, disabled: disabled || undefined };
+}
+
 function badgeInteraction({
   visible,
+  dismissible,
   disabled,
+  clickable,
   onClick,
   render,
   pressed,
-}: Pick<BadgeProps, "disabled" | "onClick" | "render" | "pressed"> & {
+}: Pick<
+  BadgeProps,
+  "dismissible" | "disabled" | "clickable" | "onClick" | "render" | "pressed"
+> & {
   visible: boolean;
 }) {
-  const isInteractive = Boolean(onClick) && !disabled;
-  const isNativeRendered = render == null;
-  let defaultTagName: "button" | "span" | "div" = "span";
+  const hasClick = Boolean(onClick);
+  const isNativeButton = hasClick && render == null && !dismissible;
 
-  if (!visible) defaultTagName = "div";
-  else if (isInteractive && isNativeRendered) defaultTagName = "button";
+  const defaultTagName: "button" | "span" =
+    visible && isNativeButton ? "button" : "span";
 
   return {
     defaultTagName,
-    isInteractive,
-    isNativeRendered,
-    ariaPressed: isInteractive ? pressed : undefined,
+    isClickable: clickable ?? (hasClick && !disabled),
+    onClick: disabled ? undefined : onClick,
+    nativeButtonProps: getNativeButtonProps(isNativeButton, disabled),
+    ariaPressed: hasClick ? pressed : undefined,
+    isPressed: hasClick && pressed === true,
   };
 }
