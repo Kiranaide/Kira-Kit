@@ -9,7 +9,7 @@ const cardSurfaceVariants = cva("", {
       default:
         "ring-foreground/10 bg-card shadow-[var(--shadow-card,0_0_transparent)]",
       interactive:
-        "ring-foreground/10 bg-card hover:shadow-[var(--shadow-card,var(--shadow-lg))] hover:-translate-y-1 transition-[box-shadow,translate] duration-200 cursor-pointer",
+        "ring-foreground/10 bg-card hover:shadow-[var(--shadow-card,var(--shadow-lg))] hover:-translate-y-1 transition-[box-shadow,translate] duration-200 motion-reduce:transition-none motion-reduce:hover:translate-y-0 cursor-pointer",
       gradient:
         "bg-gradient-to-br from-primary/10 via-secondary/10 to-primary/5 ring-primary/20",
       glass:
@@ -143,7 +143,7 @@ function CardSkeleton({
       data-size={size}
       aria-busy="true"
       className={cn(
-        "rounded-xl border bg-card animate-pulse ring-1 ring-foreground/10",
+        "rounded-xl border bg-card animate-pulse motion-reduce:animate-none ring-1 ring-foreground/10",
         size === "sm" ? "p-4" : "p-6",
         className,
       )}
