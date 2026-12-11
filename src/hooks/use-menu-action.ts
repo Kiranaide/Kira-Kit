@@ -1,6 +1,5 @@
 import * as React from "react";
-
-/*                          Menu action data contract                         */
+import { useDocumentVisible } from "@/hooks/use-visibility-pause";
 
 export interface MenuActionContext {
   signal: AbortSignal;
@@ -91,58 +90,11 @@ export type MenuItemData =
 
 export type MenuActionState = "idle" | "pending" | "success" | "error";
 
-/*                               ID validation                                */
-
-/*                            Document visibility                             */
-
-function subscribeVisibility(onChange: () => void): () => void {
-  document.addEventListener("visibilitychange", onChange);
-
-  return () => document.removeEventListener("visibilitychange", onChange);
-}
-
-const getVisibilitySnapshot = () => !document.hidden;
-
-const getVisibilityServerSnapshot = () => true;
-
-function useDocumentVisible(): boolean {
-  return React.useSyncExternalStore(
-    subscribeVisibility,
-    getVisibilitySnapshot,
-    getVisibilityServerSnapshot,
-  );
-}
-
-/*                                  The hook                                  */
-
 export interface UseMenuActionOptions {
   /** Changing this invalidates any in-flight operation (opening session). */
   sessionKey: unknown;
   onSuccess?: (item: MenuActionItem) => void;
   onError?: (cause: unknown, item: MenuActionItem) => void;
-}
-
-/** Result envelope handed to the executor after a successful user callback. */
-interface FinishFn {
-  (nextState: MenuActionState, nextMessage: string, success: boolean): void;
-}
-
-/**
- * Invokes the callback once and funnels outcomes through `finish`. Promise
- * success closes the menu (dismissal aborts, invalidation runs on close)
- * and the announcement stays in the stable outer status region; a
- * synchronous success shows no spinner. `onSelect` is `void | Promise<void>`.
- */
-async function runMenuActionItem(
-  item: MenuActionItem,
-  signal: AbortSignal,
-  finish: FinishFn,
-): Promise<void> {
-  const result = item.onSelect({ signal });
-
-  if (result != null) await result;
-
-  finish("success", item.successMessage ?? `${item.label} completed.`, true);
 }
 
 export interface UseMenuActionResult {
@@ -156,10 +108,9 @@ export interface UseMenuActionResult {
 }
 
 /**
- * One bounded async action model for dropdown and menubar: a ref lock makes
- * activation single-flight, each invocation gets an AbortController aborted
- * on close/switch/session change, and a generation guard keeps late results
- * from updating a newer session. `animatePending` freezes while hidden.
+ * Bounded async action model for dropdown and menubar: single-flight ref lock,
+ * per-invocation AbortController aborted on close/switch/session change, and a
+ * generation guard preventing late results from updating a newer session.
  */
 export function useMenuAction({
   sessionKey,
@@ -192,7 +143,7 @@ export function useMenuAction({
     setMessage("");
   }
 
-  const invalidate = React.useCallback(() => {
+  const reset = React.useCallback(() => {
     const request = operation.current;
     request.generation += 1;
     request.locked = false;
@@ -203,7 +154,6 @@ export function useMenuAction({
     setMessage("");
   }, []);
 
-  // Cleanup only invalidates the operation; it never schedules state on unmount.
   React.useLayoutEffect(() => {
     const request = operation.current;
 
@@ -223,10 +173,6 @@ export function useMenuAction({
       ),
     [onSuccess, onError],
   );
-
-  const reset = React.useCallback(() => {
-    invalidate();
-  }, [invalidate]);
 
   return {
     state,
@@ -249,6 +195,13 @@ interface ExecuteMenuActionContext {
   setMessage: React.Dispatch<React.SetStateAction<string>>;
   onSuccess: ((item: MenuActionItem) => void) | undefined;
   onError: ((cause: unknown, item: MenuActionItem) => void) | undefined;
+}
+
+function releaseMenuRequest(
+  request: ExecuteMenuActionContext["operation"]["current"],
+) {
+  request.locked = false;
+  request.controller = null;
 }
 
 async function executeMenuAction(
@@ -275,33 +228,25 @@ async function executeMenuAction(
   setActiveId(item.id);
   setMessage(`Running ${item.label}…`);
 
-  const finish = (
-    nextState: MenuActionState,
-    nextMessage: string,
-    success: boolean,
-  ) => {
-    // A newer run or an invalidated session owns this state now.
-    if (request.generation !== generation) return;
-    request.locked = false;
-    request.controller = null;
-    setState(nextState);
-    setActiveId(null);
-    setMessage(nextMessage);
-
-    if (success) onSuccess?.(item);
-  };
-
   try {
-    await runMenuActionItem(item, controller.signal, finish);
+    await item.onSelect({ signal: controller.signal });
   } catch (error) {
     if (request.generation !== generation) return;
-    request.locked = false;
-    request.controller = null;
+    releaseMenuRequest(request);
     setState("error");
     setActiveId(item.id);
     setMessage(
       item.errorMessage ?? `Could not complete ${item.label}. Try again.`,
     );
     onError?.(error, item);
+
+    return;
   }
+
+  if (request.generation !== generation) return;
+  releaseMenuRequest(request);
+  setState("success");
+  setActiveId(null);
+  setMessage(item.successMessage ?? `${item.label} completed.`);
+  onSuccess?.(item);
 }

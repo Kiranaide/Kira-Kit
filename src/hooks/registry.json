@@ -48,6 +48,7 @@
       "title": "useMenuAction",
       "description": "Runs dropdown or menubar actions as single-flight, abortable operations, passing an AbortSignal to each item's onSelect callback. Given a sessionKey and optional success/error callbacks, it returns run and reset plus state, activeId, message, and animatePending for rendering pending, success, and error feedback without stale sessions overwriting newer state.",
       "categories": ["hooks", "overlay"],
+      "registryDependencies": ["@kira-kit/use-visibility-pause"],
       "files": [
         {
           "path": "use-menu-action.ts",

@@ -8,6 +8,10 @@ Runs dropdown or menubar actions as single-flight, abortable operations, passing
 kira-kit add @kira-kit/use-menu-action
 ```
 
+## Registry dependencies
+
+- @kira-kit/use-visibility-pause
+
 ## Usage
 
 ```tsx
