@@ -205,7 +205,7 @@ function CollapsibleContent({
       data-slot="collapsible-panel"
       {...props}
       keepMounted={keepMounted ?? (lazyMount && hasOpened)}
-      aria-busy={loading || undefined}
+      aria-busy={loading || props["aria-busy"] || undefined}
       className={(state) =>
         cn(
           "min-w-0 overflow-hidden",
@@ -278,25 +278,26 @@ function KiraCollapsible({
 }: KiraCollapsibleProps) {
   const descriptionId = React.useId();
 
+  const helperText =
+    props.disabled && disabledReason ? disabledReason : description;
+
   return (
     <Collapsible {...props}>
       <CollapsibleTrigger
         variant={variant}
         size={size}
         icon={icon}
-        aria-describedby={
-          description || disabledReason ? descriptionId : undefined
-        }
+        aria-describedby={helperText ? descriptionId : undefined}
       >
         {title}
       </CollapsibleTrigger>
-      {(description || disabledReason) && (
+      {helperText && (
         <p
           data-slot="collapsible-description"
           id={descriptionId}
           className="px-4 py-2 text-sm text-muted-foreground"
         >
-          {props.disabled && disabledReason ? disabledReason : description}
+          {helperText}
         </p>
       )}
       <CollapsibleContent
