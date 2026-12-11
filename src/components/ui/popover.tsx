@@ -339,13 +339,15 @@ function usePopoverDraftGuard<Payload>({
   const [confirmation, setConfirmation] =
     React.useState<PopoverDismissal | null>(null);
 
+  const activeConfirmation = dirty ? confirmation : null;
+
   const activeTrigger = React.useRef<Element | undefined>(undefined);
   const bypass = React.useRef(false);
   const lastFocused = React.useRef<HTMLElement | null>(null);
   const keepRef = React.useRef<HTMLButtonElement>(null);
   React.useEffect(() => {
-    if (confirmation) keepRef.current?.focus();
-  }, [confirmation]);
+    if (activeConfirmation) keepRef.current?.focus();
+  }, [activeConfirmation]);
 
   const change: NonNullable<PopoverProps<Payload>["onOpenChange"]> = (
     next,
@@ -396,7 +398,7 @@ function usePopoverDraftGuard<Payload>({
     else handle.close();
   };
 
-  const confirmationContent = confirmation && (
+  const confirmationContent = activeConfirmation && (
     <PopoverDiscardConfirmation
       keepRef={keepRef}
       onKeep={keepEditing}
@@ -597,9 +599,10 @@ function KiraPopoverFlow({
       onOpenChangeComplete={(open) => {
         onOpenChangeComplete?.(open);
 
-        if (!open && value === undefined) {
-          setLocalValue(initial);
+        if (!open) {
           history.current = [];
+
+          if (value === undefined) setLocalValue(initial);
         }
       }}
     >
