@@ -867,7 +867,7 @@ export default function DrawerPage() {
       <PageHeader
         title="Drawer"
         description="An edge panel for details and mobile sheets, with visible alternatives to swipe gestures."
-        version="v2.3.0"
+        version="v2.3.1"
       />
 
       <FeatureGrid
@@ -1469,6 +1469,19 @@ const drawerPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const drawerPageChangelogEntries = [
+  {
+    version: "2.3.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Non-modal dismissal, trap-focus data attribute, and empty slots",
+        description:
+          "Destructured disablePointerDismissal in Drawer so forwarding an explicit undefined prop no longer overrides the non-modal default; preserved modal='trap-focus' on data-modal instead of reporting false; and skipped empty description/footer slots in KiraDrawer for boolean or empty-string values.",
+      },
+    ],
+  },
   {
     version: "2.3.0",
     date: "5 November 2026",
