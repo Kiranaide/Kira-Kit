@@ -236,7 +236,12 @@ function createCycleControls(state: RouteLoadingState, timings: CycleTimings) {
   };
 
   const finish = () => {
-    if (state.phase === "settling") return;
+    if (
+      state.phase === "settling" ||
+      (state.phase === "idle" && state.startedAt === null)
+    ) {
+      return;
+    }
 
     state.epoch += 1;
     const token = state.epoch;
@@ -535,6 +540,9 @@ function useElapsedSeconds(
 
     const read = () =>
       getElapsedMs ? getElapsedMs() : Math.max(0, performance.now() - started);
+
+    // oxlint-disable-next-line react/set-state-in-effect -- syncs initial elapsed seconds immediately on reveal so the counter is not blank for the first interval tick.
+    setSeconds(Math.floor(read() / 1000));
 
     const id = globalThis.setInterval(() => {
       setSeconds(Math.floor(read() / 1000));
