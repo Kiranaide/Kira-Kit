@@ -2,10 +2,9 @@
 
 import * as React from "react";
 import {
+  isFunctionProp,
   isNumberProp,
   isStringProp,
-  omitComponentProps,
-  resolveComponentDefaults,
   withOccurrenceKeys,
 } from "@/lib/component-utils";
 import { Field as FieldPrimitive } from "@base-ui/react/field";
@@ -375,61 +374,42 @@ interface FieldCharacterCountProps extends React.ComponentProps<"span"> {
   announce?: boolean;
 }
 
-function FieldCharacterCount(inputProps: FieldCharacterCountProps) {
-  const {
-    current,
-    max,
-    warningThreshold,
-    showOnlyNearLimit,
-    announce,
-    className,
-    ...props
-  } = resolveComponentDefaults(inputProps, {
-    warningThreshold: 80,
-    showOnlyNearLimit: false,
-    announce: true,
-  });
+function getCharacterCountFeedback(
+  count: number,
+  limit: number,
+  isError: boolean,
+  isWarning: boolean,
+) {
+  if (isError) {
+    return {
+      prefix: "Over limit · ",
+      announcement: `Character limit exceeded. Shorten your text to ${limit} characters.`,
+    };
+  }
 
-  const resolvePercentage1 = () => {
-    if (limit > 0) {
-      return (count / limit) * 100;
-    }
+  if (count === limit) {
+    return {
+      prefix: isWarning ? "Near limit · " : "",
+      announcement: `The ${limit} character limit has been reached.`,
+    };
+  }
 
-    if (count > 0) {
-      return 100 as const;
-    }
+  if (isWarning) {
+    return {
+      prefix: "Near limit · ",
+      announcement: `Approaching the ${limit} character limit.`,
+    };
+  }
 
-    return 0 as const;
-  };
+  return { prefix: "", announcement: "" };
+}
 
-  const resolveAnnouncement2 = () => {
-    if (isError) {
-      return `Character limit exceeded. Shorten your text to ${limit} characters.`;
-    }
-
-    if (count === limit) {
-      return `The ${limit} character limit has been reached.`;
-    }
-
-    if (isWarning) {
-      return `Approaching the ${limit} character limit.`;
-    }
-
-    return "" as const;
-  };
-
-  const resolveValue3 = () => {
-    if (isError) {
-      return "Over limit · " as const;
-    }
-
-    if (isWarning) {
-      return "Near limit · " as const;
-    }
-
-    return "" as const;
-  };
-
+function resolveCharacterCountState(
+  current: number,
+  max: number,
+  warningThreshold: number,
+  showOnlyNearLimit: boolean,
+) {
   const count = Number.isFinite(current) ? Math.max(0, Math.floor(current)) : 0;
   const limit = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 0;
 
@@ -437,26 +417,85 @@ function FieldCharacterCount(inputProps: FieldCharacterCountProps) {
     ? Math.max(0, Math.min(100, warningThreshold))
     : 80;
 
-  const percentage = resolvePercentage1();
+  let percentage = 0;
+
+  if (limit > 0) {
+    percentage = (count / limit) * 100;
+  } else if (count > 0) {
+    percentage = 100;
+  }
+
   const isError = count > limit;
   const isWarning = percentage >= threshold && !isError;
   const nearLimit = percentage >= threshold || count === limit;
 
-  const announcement = resolveAnnouncement2();
-
-  return renderFieldCharacterCountPart1({
-    isWarning,
-    isError,
-    className,
-    props,
-    showOnlyNearLimit,
-    nearLimit,
+  return {
     count,
     limit,
-    resolveValue3,
-    announce,
+    isError,
+    isWarning,
+    valueHidden: showOnlyNearLimit && !nearLimit,
+    ...getCharacterCountFeedback(count, limit, isError, isWarning),
+  };
+}
+
+function FieldCharacterCount({
+  current,
+  max,
+  warningThreshold = 80,
+  showOnlyNearLimit = false,
+  announce = true,
+  className,
+  ...props
+}: FieldCharacterCountProps) {
+  const {
+    count,
+    limit,
+    isError,
+    isWarning,
+    valueHidden,
+    prefix,
     announcement,
-  });
+  } = resolveCharacterCountState(
+    current,
+    max,
+    warningThreshold,
+    showOnlyNearLimit,
+  );
+
+  return (
+    <span
+      data-slot="field-character-count"
+      data-warning={isWarning || undefined}
+      data-error={isError || undefined}
+      className={cn(
+        "shrink-0 text-xs text-muted-foreground tabular-nums",
+        isWarning && "font-medium text-foreground",
+        isError && "font-medium text-destructive",
+        className,
+      )}
+      {...props}
+    >
+      <span
+        data-slot="field-character-count-value"
+        className={cn(valueHidden && "sr-only")}
+        aria-label={`${count} of ${limit} characters`}
+      >
+        {prefix}
+        {count}/{limit}
+      </span>
+      {announce && (
+        <output
+          data-slot="field-character-count-status"
+          className="sr-only"
+          aria-live="polite"
+          aria-atomic="true"
+        >
+          {announcement}
+        </output>
+      )}
+    </span>
+  );
 }
 
 function FieldSeparator({
@@ -541,95 +580,44 @@ interface FieldErrorProps extends Omit<
   showIcon?: boolean;
 }
 
-function FieldError({
-  className,
-  children,
-  errors,
-  field,
-  showErrors = true,
-  showIcon = false,
-  match,
-  ...props
-}: FieldErrorProps) {
-  if (!showErrors) return null;
+function resolveFieldErrorContent(
+  children: React.ReactNode,
+  suppliedErrors:
+    Array<string | { message?: string } | undefined> | null | undefined,
+) {
+  const hasExternalContent = children != null || suppliedErrors != null;
 
-  const presentation = resolveFieldErrorPresentation({
-    children,
-    errors,
-    field,
-  });
+  if (children != null) return { hasExternalContent, content: children };
 
-  if (presentation.hasExternalContent && !presentation.content) return null;
-
-  return (
-    <FieldPrimitive.Error
-      data-slot="field-error"
-      match={match ?? (presentation.hasExternalContent ? true : undefined)}
-      aria-live="polite"
-      className={cn(
-        "flex items-start gap-2 text-sm leading-relaxed text-destructive wrap-anywhere",
-        className,
-      )}
-      {...props}
-    >
-      {renderFieldErrorAdornment({
-        showIcon,
-        hasExternalContent: presentation.hasExternalContent,
-        content: presentation.content,
-      })}
-    </FieldPrimitive.Error>
+  const messages = Array.from(
+    new Set(
+      (suppliedErrors ?? [])
+        .map((error) => (isStringProp(error) ? error : error?.message))
+        .filter((message): message is string => Boolean(message)),
+    ),
   );
+
+  const content =
+    messages.length <= 1 ? (
+      messages[0]
+    ) : (
+      <ul data-slot="field-error-list" className="ms-4 list-disc space-y-1">
+        {messages.map((message) => (
+          <li data-slot="field-error-item" key={message}>
+            {message}
+          </li>
+        ))}
+      </ul>
+    );
+
+  return { hasExternalContent, content };
 }
 
-function resolveFieldErrorPresentation({
-  children,
-  errors,
-  field,
-}: Pick<FieldErrorProps, "children" | "errors" | "field">) {
-  const suppliedErrors = field ? field.state.meta.errors : errors;
-  const messages = fieldErrorMessages({ suppliedErrors });
-
-  const hasExternalContent =
-    (children !== undefined && children !== null) ||
-    (suppliedErrors !== undefined && suppliedErrors !== null);
-
-  return {
-    hasExternalContent,
-    content: renderFieldErrorMessages({ children, messages }),
-  };
-}
-
-function renderFieldErrorMessages({
-  children,
-  messages,
-}: {
-  children: React.ReactNode;
-  messages: string[];
-}) {
-  if (children !== undefined && children !== null) return children;
-
-  if (messages.length <= 1) return messages[0];
-
-  return (
-    <ul data-slot="field-error-list" className="ms-4 list-disc space-y-1">
-      {messages.map((message) => (
-        <li data-slot="field-error-item" key={message}>
-          {message}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
-function renderFieldErrorAdornment({
-  showIcon,
-  hasExternalContent,
-  content,
-}: {
-  showIcon: boolean;
-  hasExternalContent: boolean;
-  content: React.ReactNode;
-}) {
+function renderFieldErrorBody(
+  showIcon: boolean,
+  hasExternalContent: boolean,
+  content: React.ReactNode,
+) {
   if (hasExternalContent) {
     return (
       <>
@@ -657,11 +645,54 @@ function renderFieldErrorAdornment({
   );
 }
 
+function FieldError({
+  className,
+  children,
+  errors,
+  field,
+  showErrors = true,
+  showIcon = false,
+  match,
+  ...props
+}: FieldErrorProps) {
+  if (!showErrors) return null;
+
+  const suppliedErrors = field ? field.state.meta.errors : errors;
+
+  const { hasExternalContent, content } = resolveFieldErrorContent(
+    children,
+    suppliedErrors,
+  );
+
+  if (hasExternalContent && !content) return null;
+
+  return (
+    <FieldPrimitive.Error
+      data-slot="field-error"
+      match={match ?? (hasExternalContent ? true : undefined)}
+      aria-live="polite"
+      className={cn(
+        "flex items-start gap-2 text-sm leading-relaxed text-destructive wrap-anywhere",
+        className,
+      )}
+      {...props}
+    >
+      {renderFieldErrorBody(showIcon, hasExternalContent, content)}
+    </FieldPrimitive.Error>
+  );
+}
+
 const FieldErrorText = FieldError;
 const FieldValidity = FieldPrimitive.Validity;
 
 type FieldStatusProps = FieldDescriptionProps & {
   state: FieldValidationIconProps["state"];
+};
+
+const fieldStatusLabels: Record<FieldStatusProps["state"], string> = {
+  valid: "Looks good.",
+  validating: "Checking this value…",
+  invalid: "Check this value.",
 };
 
 function FieldStatus({
@@ -670,18 +701,6 @@ function FieldStatus({
   children,
   ...props
 }: FieldStatusProps) {
-  const resolveValue6 = () => {
-    if (state === "valid") {
-      return "Looks good." as const;
-    }
-
-    if (state === "validating") {
-      return "Checking this value…" as const;
-    }
-
-    return "Check this value." as const;
-  };
-
   return (
     <FieldDescription
       data-slot="field-status"
@@ -700,7 +719,7 @@ function FieldStatus({
     >
       <FieldValidationIcon state={state} size="sm" className="mt-1" />
       <span data-slot="field-status-content">
-        {children ?? resolveValue6()}
+        {children ?? fieldStatusLabels[state]}
       </span>
     </FieldDescription>
   );
@@ -742,7 +761,9 @@ function createZodValidator<T>(
   if (options.onChange === true) validators.onChange = validate;
 
   if (isNumberProp(options.onChange)) {
-    validators.onChangeAsyncDebounceMs = Math.max(0, options.onChange);
+    validators.onChangeAsyncDebounceMs = Number.isFinite(options.onChange)
+      ? Math.max(0, options.onChange)
+      : 0;
     validators.onChangeAsync = async ({ value, signal }) => {
       if (signal.aborted) return undefined;
       const parsed = await schema.safeParseAsync(value);
@@ -870,10 +891,298 @@ function useUncontrolledFieldValue(
   return React.useSyncExternalStore(subscribe, getSnapshot, () => fallback);
 }
 
-function FieldInput(input0: FieldInputProps) {
-  const state0 = useFieldInputSetup(input0);
+type FieldInputControlProps = Omit<
+  FieldPrimitive.Control.Props,
+  "className"
+> & {
+  className?: string;
+  "data-slot": string;
+};
 
-  return renderFieldInput(state0);
+type FieldInputRestProps = Omit<
+  FieldInputProps,
+  | "field"
+  | "label"
+  | "description"
+  | "error"
+  | "showCharacterCount"
+  | "maxLength"
+  | "className"
+  | "id"
+  | "disabled"
+  | "required"
+  | "readOnly"
+  | "value"
+  | "defaultValue"
+  | "onValueChange"
+  | "onBlur"
+  | "render"
+  | "size"
+  | "prefix"
+  | "suffix"
+  | "showClear"
+  | "onClear"
+  | "showCopy"
+  | "onCopySuccess"
+  | "onCopyError"
+  | "aria-describedby"
+>;
+
+function isStyledFieldControlRender(render: FieldInputProps["render"]) {
+  return (
+    React.isValidElement(render) &&
+    (render.type === Input || render.type === Textarea)
+  );
+}
+
+function useFieldInputValue(
+  inputId: string,
+  describedBy: string | undefined,
+  counterId: string,
+  {
+    field,
+    defaultValue,
+    showCharacterCount,
+    maxLength,
+    value,
+  }: Pick<
+    FieldInputProps,
+    "field" | "defaultValue" | "showCharacterCount" | "maxLength" | "value"
+  >,
+) {
+  const counted = Boolean(showCharacterCount && maxLength !== undefined);
+
+  const uncontrolledValue = useUncontrolledFieldValue(
+    inputId,
+    String(defaultValue ?? ""),
+    counted && !field && value === undefined,
+  );
+
+  const fieldValue = field ? (field.state.value ?? "") : value;
+  const currentValue = String(fieldValue ?? uncontrolledValue);
+
+  const ariaDescribedBy =
+    [describedBy, counted ? counterId : undefined].filter(Boolean).join(" ") ||
+    undefined;
+
+  return { counted, fieldValue, currentValue, ariaDescribedBy };
+}
+
+function buildFieldInputControlProps(
+  props: FieldInputRestProps,
+  inputId: string,
+  fieldValue: FieldInputProps["value"],
+  ariaDescribedBy: string | undefined,
+  context: FieldContextValue | null,
+  {
+    field,
+    defaultValue,
+    disabled,
+    required,
+    readOnly,
+    maxLength,
+    className,
+    onValueChange,
+    onBlur,
+  }: Pick<
+    FieldInputProps,
+    | "field"
+    | "defaultValue"
+    | "disabled"
+    | "required"
+    | "readOnly"
+    | "maxLength"
+    | "className"
+    | "onValueChange"
+    | "onBlur"
+  >,
+): FieldInputControlProps {
+  return {
+    ...props,
+    id: inputId,
+    "data-slot": "field-input",
+    value: fieldValue,
+    defaultValue: field ? undefined : defaultValue,
+    disabled: disabled || context?.disabled,
+    required: required ?? context?.required,
+    readOnly: readOnly ?? context?.readOnly,
+    maxLength,
+    "aria-describedby": ariaDescribedBy,
+    className,
+    onValueChange: (
+      next: string,
+      details: FieldPrimitive.Control.ChangeEventDetails,
+    ) => {
+      onValueChange?.(next, details);
+
+      if (details.isCanceled) return;
+      field?.handleChange(next);
+    },
+    onBlur: (event) => {
+      onBlur?.(event);
+
+      if (!event.defaultPrevented) field?.handleBlur();
+    },
+  };
+}
+
+function FieldInputControl({
+  controlProps,
+  inputProps: {
+    render,
+    className,
+    size,
+    prefix,
+    suffix,
+    showClear,
+    onClear,
+    showCopy,
+    onCopySuccess,
+    onCopyError,
+  },
+}: {
+  controlProps: FieldInputControlProps;
+  inputProps: Pick<
+    FieldInputProps,
+    | "render"
+    | "className"
+    | "size"
+    | "prefix"
+    | "suffix"
+    | "showClear"
+    | "onClear"
+    | "showCopy"
+    | "onCopySuccess"
+    | "onCopyError"
+  >;
+}) {
+  if (render) {
+    return (
+      <FieldPrimitive.Control
+        {...controlProps}
+        render={render}
+        className={cn(
+          !isStyledFieldControlRender(render) && [
+            fieldControlVariants(),
+            "min-h-9",
+          ],
+          className,
+        )}
+      />
+    );
+  }
+
+  return (
+    <Input
+      {...controlProps}
+      size={size}
+      prefix={prefix}
+      suffix={suffix}
+      showClear={showClear}
+      onClear={onClear}
+      showCopy={showCopy}
+      onCopySuccess={onCopySuccess}
+      onCopyError={onCopyError}
+    />
+  );
+}
+
+function FieldInputMetadata({
+  description,
+  counted,
+  counterId,
+  currentLength,
+  maxLength,
+}: {
+  description: React.ReactNode;
+  counted: boolean;
+  counterId: string;
+  currentLength: number;
+  maxLength: number | undefined;
+}) {
+  if (description == null && !counted) return null;
+
+  return (
+    <div
+      data-slot="field-metadata"
+      className="flex min-w-0 items-start justify-between gap-3"
+    >
+      {description != null && (
+        <FieldDescription>{description}</FieldDescription>
+      )}
+      {counted && maxLength !== undefined && (
+        <FieldCharacterCount
+          id={counterId}
+          current={currentLength}
+          max={maxLength}
+          className="ms-auto"
+        />
+      )}
+    </div>
+  );
+}
+
+function FieldInput(allProps: FieldInputProps) {
+  const {
+    field: _field,
+    label,
+    description,
+    error,
+    showCharacterCount: _showCharacterCount,
+    maxLength,
+    className: _className,
+    id,
+    disabled: _disabled,
+    required: _required,
+    readOnly: _readOnly,
+    value: _value,
+    defaultValue: _defaultValue,
+    onValueChange: _onValueChange,
+    onBlur: _onBlur,
+    render: _render,
+    size: _size,
+    prefix: _prefix,
+    suffix: _suffix,
+    showClear: _showClear,
+    onClear: _onClear,
+    showCopy: _showCopy,
+    onCopySuccess: _onCopySuccess,
+    onCopyError: _onCopyError,
+    "aria-describedby": describedBy,
+    ...props
+  } = allProps;
+
+  const context = useFieldContext();
+  const generatedId = React.useId();
+  const inputId = id ?? context?.id ?? generatedId;
+  const counterId = `${inputId}-count`;
+
+  const { counted, fieldValue, currentValue, ariaDescribedBy } =
+    useFieldInputValue(inputId, describedBy, counterId, allProps);
+
+  const controlProps = buildFieldInputControlProps(
+    props,
+    inputId,
+    fieldValue,
+    ariaDescribedBy,
+    context,
+    allProps,
+  );
+
+  return (
+    <>
+      {label != null && <FieldLabel htmlFor={inputId}>{label}</FieldLabel>}
+      <FieldInputControl controlProps={controlProps} inputProps={allProps} />
+      <FieldInputMetadata
+        description={description}
+        counted={counted}
+        counterId={counterId}
+        currentLength={currentValue.length}
+        maxLength={maxLength}
+      />
+      {error != null && <FieldError showIcon>{error}</FieldError>}
+    </>
+  );
 }
 
 interface FieldRowProps extends React.ComponentProps<"div"> {
@@ -951,12 +1260,261 @@ interface KiraFieldCustomProps extends KiraFieldBaseProps {
 
 type KiraFieldProps = KiraFieldInputProps | KiraFieldCustomProps;
 
-function KiraField(input0: KiraFieldProps) {
-  const state0 = useFieldSetup(input0);
-  const state1 = useFieldState2(state0);
-  const state2 = useFieldActions(state1);
+function resolveKiraFieldValidation({
+  error,
+  field,
+  invalid,
+  validating,
+}: Pick<KiraFieldProps, "error" | "field" | "invalid" | "validating">) {
+  const hasExternalError = React.Children.toArray(error).some(
+    (content) => content !== "",
+  );
 
-  return renderField(state2);
+  let resolvedInvalid = field
+    ? !field.state.meta.isValid && field.state.meta.isTouched
+    : undefined;
+
+  if (hasExternalError) resolvedInvalid = true;
+
+  return {
+    hasExternalError,
+    externalInvalid: invalid ?? resolvedInvalid,
+    isValidating: validating ?? field?.state.meta.isValidating,
+  };
+}
+
+function useKiraFieldMeta({
+  id,
+  controlId,
+  inputProps,
+  name,
+  field,
+}: Pick<KiraFieldProps, "id" | "controlId" | "inputProps" | "name" | "field">) {
+  const generatedId = React.useId();
+  const rootId = id ?? generatedId;
+
+  return {
+    rootId,
+    inputId: controlId ?? inputProps?.id ?? `${rootId}-control`,
+    fieldName: name ?? field?.name,
+  };
+}
+
+function resolveKiraFieldRender(
+  inputProps: KiraFieldInputProps["inputProps"],
+  multiline: boolean,
+  rows: number,
+) {
+  if (inputProps?.render !== undefined) return inputProps.render;
+
+  if (!multiline) return undefined;
+
+  return (
+    <Textarea
+      rows={rows}
+      minRows={rows}
+      size={inputProps?.size === "xs" ? "sm" : inputProps?.size}
+      resize="vertical"
+    />
+  );
+}
+
+function resolveKiraFieldCount(
+  maxLength: number | undefined,
+  showCharacterCount: boolean | undefined,
+  inputProps: KiraFieldInputProps["inputProps"],
+) {
+  const resolvedMaxLength = maxLength ?? inputProps?.maxLength;
+
+  const resolvedShowCharacterCount =
+    showCharacterCount ??
+    inputProps?.showCharacterCount ??
+    resolvedMaxLength !== undefined;
+
+  return { resolvedMaxLength, resolvedShowCharacterCount };
+}
+
+function KiraFieldControl({
+  inputId,
+  fieldName,
+  fieldProps,
+}: {
+  inputId: string;
+  fieldName: string | undefined;
+  fieldProps: KiraFieldProps;
+}) {
+  const {
+    control,
+    description,
+    disabled,
+    required,
+    readOnly,
+    inputProps,
+    field,
+    value,
+    defaultValue,
+    onValueChange,
+    maxLength,
+    showCharacterCount,
+    multiline = false,
+    rows = 3,
+  } = fieldProps;
+
+  if (control) {
+    return (
+      <>
+        {control({
+          id: inputId,
+          name: fieldName,
+          disabled: Boolean(disabled),
+          required: Boolean(required),
+          readOnly: Boolean(readOnly),
+        })}
+        {description != null && (
+          <FieldDescription>{description}</FieldDescription>
+        )}
+      </>
+    );
+  }
+
+  const { resolvedMaxLength, resolvedShowCharacterCount } =
+    resolveKiraFieldCount(maxLength, showCharacterCount, inputProps);
+
+  return (
+    <FieldInput
+      {...inputProps}
+      id={inputId}
+      field={field}
+      value={value}
+      defaultValue={defaultValue}
+      onValueChange={onValueChange}
+      description={description}
+      maxLength={resolvedMaxLength}
+      showCharacterCount={resolvedShowCharacterCount}
+      render={resolveKiraFieldRender(inputProps, multiline, rows)}
+      className={cn(multiline && "resize-y", inputProps?.className)}
+    />
+  );
+}
+
+function KiraFieldFeedback({
+  isValidating,
+  field,
+  hasExternalError,
+  error,
+  successMessage,
+  externalInvalid,
+  disabled,
+}: {
+  isValidating: boolean | undefined;
+  field: KiraFieldProps["field"];
+  hasExternalError: boolean;
+  error: KiraFieldProps["error"];
+  successMessage: KiraFieldProps["successMessage"];
+  externalInvalid: boolean | undefined;
+  disabled: KiraFieldProps["disabled"];
+}) {
+  if (isValidating) return <FieldStatus state="validating" />;
+
+  return (
+    <>
+      {field || hasExternalError ? (
+        <FieldError field={hasExternalError ? undefined : field} showIcon>
+          {hasExternalError ? error : undefined}
+        </FieldError>
+      ) : (
+        <FieldError showIcon />
+      )}
+      {successMessage != null && !externalInvalid && !disabled && (
+        <FieldValidity>
+          {({ validity, value: checkedValue }) =>
+            validity.valid === true &&
+            checkedValue !== "" &&
+            checkedValue != null ? (
+              <FieldStatus state="valid">{successMessage}</FieldStatus>
+            ) : null
+          }
+        </FieldValidity>
+      )}
+    </>
+  );
+}
+
+function KiraField(allProps: KiraFieldProps) {
+  const {
+    label,
+    labelProps,
+    control,
+    description: _description,
+    error,
+    successMessage,
+    field,
+    controlId: _controlId,
+    value: _value,
+    defaultValue: _defaultValue,
+    onValueChange: _onValueChange,
+    inputProps: _inputProps,
+    maxLength: _maxLength,
+    showCharacterCount: _showCharacterCount,
+    multiline: _multiline,
+    rows: _rows,
+    validationMode = "onBlur",
+    id: _id,
+    name: _name,
+    invalid: _invalid,
+    dirty,
+    touched,
+    validating: _validating,
+    disabled,
+    required,
+    readOnly,
+    children,
+    ...props
+  } = allProps;
+
+  const meta = useKiraFieldMeta(allProps);
+  const validation = resolveKiraFieldValidation(allProps);
+
+  return (
+    <Field
+      {...props}
+      id={meta.rootId}
+      name={meta.fieldName}
+      validationMode={validationMode}
+      invalid={validation.externalInvalid}
+      dirty={dirty ?? field?.state.meta.isDirty}
+      touched={touched ?? field?.state.meta.isTouched}
+      validating={validation.isValidating}
+      disabled={disabled}
+      required={required}
+      readOnly={readOnly}
+      data-kira-field=""
+    >
+      <FieldLabel
+        {...(control ? {} : { htmlFor: meta.inputId })}
+        {...labelProps}
+      >
+        {label}
+      </FieldLabel>
+      <FieldContent>
+        <KiraFieldControl
+          inputId={meta.inputId}
+          fieldName={meta.fieldName}
+          fieldProps={allProps}
+        />
+        <KiraFieldFeedback
+          isValidating={validation.isValidating}
+          field={field}
+          hasExternalError={validation.hasExternalError}
+          error={error}
+          successMessage={successMessage}
+          externalInvalid={validation.externalInvalid}
+          disabled={disabled}
+        />
+        {children}
+      </FieldContent>
+    </Field>
+  );
 }
 
 interface FieldSummaryError {
@@ -983,6 +1541,7 @@ function FieldErrorSummary({
   focusOnError = false,
   focusKey,
   className,
+  ref,
   ...props
 }: FieldErrorSummaryProps) {
   const summaryRef = React.useRef<HTMLDivElement>(null);
@@ -992,12 +1551,20 @@ function FieldErrorSummary({
     if (focusOnError && hasErrors) summaryRef.current?.focus();
   }, [focusOnError, hasErrors, focusKey]);
 
+  const attachSummary = (element: HTMLDivElement | null) => {
+    summaryRef.current = element;
+
+    if (isFunctionProp(ref)) return ref(element);
+
+    if (ref) ref.current = element;
+  };
+
   if (!hasErrors) return null;
 
   return (
     <div
       {...props}
-      ref={summaryRef}
+      ref={attachSummary}
       data-slot="field-error-summary"
       tabIndex={-1}
       aria-labelledby={titleId}
@@ -1109,883 +1676,3 @@ export type {
 };
 
 export type { AnyFieldApi as FieldApi };
-
-type renderFieldCharacterCountPart1Args = {
-  isWarning: boolean;
-  isError: boolean;
-  className: FieldCharacterCountProps["className"];
-  props: Omit<
-    FieldCharacterCountProps,
-    | "current"
-    | "max"
-    | "warningThreshold"
-    | "showOnlyNearLimit"
-    | "announce"
-    | "className"
-  >;
-  showOnlyNearLimit: Exclude<
-    FieldCharacterCountProps["showOnlyNearLimit"],
-    undefined
-  >;
-  nearLimit: boolean;
-  count: number;
-  limit: number;
-  resolveValue3: () => "" | "Over limit · " | "Near limit · ";
-  announce: Exclude<FieldCharacterCountProps["announce"], undefined>;
-  announcement: string;
-};
-
-function renderFieldCharacterCountPart1({
-  isWarning,
-  isError,
-  className,
-  props,
-  showOnlyNearLimit,
-  nearLimit,
-  count,
-  limit,
-  resolveValue3,
-  announce,
-  announcement,
-}: renderFieldCharacterCountPart1Args) {
-  return (
-    <span
-      data-slot="field-character-count"
-      data-warning={isWarning || undefined}
-      data-error={isError || undefined}
-      className={cn(
-        "shrink-0 text-xs text-muted-foreground tabular-nums",
-        isWarning && "font-medium text-foreground",
-        isError && "font-medium text-destructive",
-        className,
-      )}
-      {...props}
-    >
-      <span
-        data-slot="field-character-count-value"
-        className={cn(showOnlyNearLimit && !nearLimit && "sr-only")}
-        aria-label={`${count} of ${limit} characters`}
-      >
-        {resolveValue3()}
-        {count}/{limit}
-      </span>
-      {announce && (
-        <output
-          data-slot="field-character-count-status"
-          className="sr-only"
-
-          aria-live="polite"
-          aria-atomic="true"
-        >
-          {announcement}
-        </output>
-      )}
-    </span>
-  );
-}
-
-type renderFieldInputSectionPart2Args = {
-  label: FieldInputProps["label"];
-  inputId: string;
-  render: FieldInputProps["render"];
-  controlProps: Omit<FieldPrimitive.Control.Props, "className"> & {
-    className?: string;
-    "data-slot": string;
-  };
-  className: FieldInputProps["className"];
-  size: FieldInputProps["size"];
-  prefix: FieldInputProps["prefix"];
-  suffix: FieldInputProps["suffix"];
-  showClear: FieldInputProps["showClear"];
-  onClear: FieldInputProps["onClear"];
-  showCopy: FieldInputProps["showCopy"];
-  onCopySuccess: FieldInputProps["onCopySuccess"];
-  onCopyError: FieldInputProps["onCopyError"];
-  description: FieldInputProps["description"];
-  counted: boolean | undefined;
-  counterId: string;
-  currentValue: string;
-  maxLength: FieldInputProps["maxLength"];
-  error: FieldInputProps["error"];
-};
-
-// oxlint-disable-next-line eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderFieldInputSectionPart2({
-  label,
-  inputId,
-  render,
-  controlProps,
-  className,
-  size,
-  prefix,
-  suffix,
-  showClear,
-  onClear,
-  showCopy,
-  onCopySuccess,
-  onCopyError,
-  description,
-  counted,
-  counterId,
-  currentValue,
-  maxLength,
-  error,
-}: renderFieldInputSectionPart2Args) {
-  return (
-    <>
-      {label != null && <FieldLabel htmlFor={inputId}>{label}</FieldLabel>}
-      {render ? (
-        <FieldPrimitive.Control
-          {...controlProps}
-          render={render}
-          className={cn(
-            !(
-              React.isValidElement(render) &&
-              (render.type === Input || render.type === Textarea)
-            ) && [fieldControlVariants(), "min-h-9"],
-            className,
-          )}
-        />
-      ) : (
-        <Input
-          {...controlProps}
-          size={size}
-          prefix={prefix}
-          suffix={suffix}
-          showClear={showClear}
-          onClear={onClear}
-          showCopy={showCopy}
-          onCopySuccess={onCopySuccess}
-          onCopyError={onCopyError}
-        />
-      )}
-      {(description != null || counted) && (
-        <div
-          data-slot="field-metadata"
-          className="flex min-w-0 items-start justify-between gap-3"
-        >
-          {description != null && (
-            <FieldDescription>{description}</FieldDescription>
-          )}
-          {counted && maxLength !== undefined && (
-            <FieldCharacterCount
-              id={counterId}
-              current={currentValue.length}
-              max={maxLength}
-              className="ms-auto"
-            />
-          )}
-        </div>
-      )}
-      {error != null && <FieldError showIcon>{error}</FieldError>}
-    </>
-  );
-}
-
-type renderBuildFeedbackSectionPart3Args = {
-  field: KiraFieldProps["field"];
-  hasExternalError: boolean;
-  error: KiraFieldProps["error"];
-  successMessage: KiraFieldProps["successMessage"];
-  externalInvalid: boolean | undefined;
-  disabled: KiraFieldProps["disabled"];
-};
-
-function renderBuildFeedbackSectionPart3({
-  field,
-  hasExternalError,
-  error,
-  successMessage,
-  externalInvalid,
-  disabled,
-}: renderBuildFeedbackSectionPart3Args) {
-  return (
-    <>
-      {field || hasExternalError ? (
-        <FieldError field={hasExternalError ? undefined : field} showIcon>
-          {hasExternalError ? error : undefined}
-        </FieldError>
-      ) : (
-        <FieldError showIcon />
-      )}
-      {successMessage != null && !externalInvalid && !disabled && (
-        <FieldValidity>
-          {({ validity, value: checkedValue }) =>
-            validity.valid === true &&
-            checkedValue !== "" &&
-            checkedValue != null ? (
-              <FieldStatus state="valid">{successMessage}</FieldStatus>
-            ) : null
-          }
-        </FieldValidity>
-      )}
-    </>
-  );
-}
-
-type renderKiraFieldSectionPart4Args = {
-  props: Omit<
-    KiraFieldProps,
-    | "label"
-    | "labelProps"
-    | "control"
-    | "description"
-    | "error"
-    | "successMessage"
-    | "field"
-    | "controlId"
-    | "value"
-    | "defaultValue"
-    | "onValueChange"
-    | "inputProps"
-    | "maxLength"
-    | "showCharacterCount"
-    | "multiline"
-    | "rows"
-    | "validationMode"
-    | "id"
-    | "name"
-    | "invalid"
-    | "dirty"
-    | "touched"
-    | "validating"
-    | "disabled"
-    | "required"
-    | "readOnly"
-    | "children"
-  >;
-  rootId: string;
-  name: KiraFieldProps["name"];
-  field: KiraFieldProps["field"];
-  validationMode: FieldProps["validationMode"];
-  externalInvalid: boolean | undefined;
-  dirty: KiraFieldProps["dirty"];
-  touched: KiraFieldProps["touched"];
-  isValidating: boolean | undefined;
-  disabled: KiraFieldProps["disabled"];
-  required: KiraFieldProps["required"];
-  readOnly: KiraFieldProps["readOnly"];
-  buildLabel: () => React.JSX.Element;
-  buildControl: () => React.JSX.Element;
-  buildFeedback: () => React.JSX.Element;
-  children: KiraFieldProps["children"];
-};
-
-function renderKiraFieldSectionPart4({
-  props,
-  rootId,
-  name,
-  field,
-  validationMode,
-  externalInvalid,
-  dirty,
-  touched,
-  isValidating,
-  disabled,
-  required,
-  readOnly,
-  buildLabel,
-  buildControl,
-  buildFeedback,
-  children,
-}: renderKiraFieldSectionPart4Args) {
-  return (
-    <Field
-      {...props}
-      id={rootId}
-      name={name ?? field?.name}
-      validationMode={validationMode}
-      invalid={externalInvalid}
-      dirty={dirty ?? field?.state.meta.isDirty}
-      touched={touched ?? field?.state.meta.isTouched}
-      validating={isValidating}
-      disabled={disabled}
-      required={required}
-      readOnly={readOnly}
-      data-kira-field=""
-    >
-      <>
-        {buildLabel()}
-        <FieldContent>
-          {buildControl()}
-          {buildFeedback()}
-          {children}
-        </FieldContent>
-      </>
-    </Field>
-  );
-}
-
-function useFieldInputValue({
-  inputId,
-  field,
-  defaultValue,
-  showCharacterCount,
-  maxLength,
-  value,
-}: Pick<
-  FieldInputProps,
-  "field" | "defaultValue" | "showCharacterCount" | "maxLength" | "value"
-> & { inputId: string }) {
-  const counted = showCharacterCount && maxLength !== undefined;
-
-  const uncontrolledValue = useUncontrolledFieldValue(
-    inputId,
-    String(defaultValue ?? ""),
-    Boolean(counted && !field && value === undefined),
-  );
-
-  const currentValue = String(
-    field ? (field.state.value ?? "") : (value ?? uncontrolledValue),
-  );
-
-  return { counted, currentValue };
-}
-
-function useFieldInputSetup({
-  field,
-  label,
-  description,
-  error,
-  showCharacterCount,
-  maxLength,
-  className,
-  id,
-  disabled,
-  required,
-  readOnly,
-  value,
-  defaultValue,
-  onValueChange,
-  onBlur,
-  render,
-  size,
-  prefix,
-  suffix,
-  showClear,
-  onClear,
-  showCopy,
-  onCopySuccess,
-  onCopyError,
-  "aria-describedby": describedBy,
-  ...props
-}: FieldInputProps) {
-  const context = useFieldContext();
-  const generatedId = React.useId();
-  const inputId = id ?? context?.id ?? generatedId;
-  const counterId = `${inputId}-count`;
-
-  const { counted, currentValue } = useFieldInputValue({
-    inputId,
-    field,
-    defaultValue,
-    showCharacterCount,
-    maxLength,
-    value,
-  });
-
-  const controlProps = fieldInputControlProps({
-    props,
-    inputId,
-    field,
-    value,
-    defaultValue,
-    disabled,
-    context,
-    required,
-    readOnly,
-    maxLength,
-    describedBy,
-    counted,
-    counterId,
-    className,
-    onValueChange,
-    onBlur,
-  });
-
-  return {
-    label,
-    description,
-    error,
-    maxLength,
-    className,
-    render,
-    size,
-    prefix,
-    suffix,
-    showClear,
-    onClear,
-    showCopy,
-    onCopySuccess,
-    onCopyError,
-    inputId,
-    counted,
-    counterId,
-    currentValue,
-    controlProps,
-  };
-}
-
-function renderFieldInput({
-  label,
-  description,
-  error,
-  maxLength,
-  className,
-  render,
-  size,
-  prefix,
-  suffix,
-  showClear,
-  onClear,
-  showCopy,
-  onCopySuccess,
-  onCopyError,
-  inputId,
-  counted,
-  counterId,
-  currentValue,
-  controlProps,
-}: ReturnType<typeof useFieldInputSetup>) {
-  return renderFieldInputSectionPart2({
-    label,
-    inputId,
-    render,
-    controlProps,
-    className,
-    size,
-    prefix,
-    suffix,
-    showClear,
-    onClear,
-    showCopy,
-    onCopySuccess,
-    onCopyError,
-    description,
-    counted,
-    counterId,
-    currentValue,
-    maxLength,
-    error,
-  });
-}
-
-type fieldInputControlPropsArgs = {
-  props: Omit<
-    FieldInputProps,
-    | "field"
-    | "label"
-    | "description"
-    | "error"
-    | "showCharacterCount"
-    | "maxLength"
-    | "className"
-    | "id"
-    | "disabled"
-    | "required"
-    | "readOnly"
-    | "value"
-    | "defaultValue"
-    | "onValueChange"
-    | "onBlur"
-    | "render"
-    | "size"
-    | "prefix"
-    | "suffix"
-    | "showClear"
-    | "onClear"
-    | "showCopy"
-    | "onCopySuccess"
-    | "onCopyError"
-    | "aria-describedby"
-  >;
-  inputId: string;
-  field: FieldInputProps["field"];
-  value: FieldInputProps["value"];
-  defaultValue: FieldInputProps["defaultValue"];
-  disabled: FieldInputProps["disabled"];
-  context: FieldContextValue | null;
-  required: FieldInputProps["required"];
-  readOnly: FieldInputProps["readOnly"];
-  maxLength: FieldInputProps["maxLength"];
-  describedBy: FieldInputProps["aria-describedby"];
-  counted: boolean | undefined;
-  counterId: string;
-  className: FieldInputProps["className"];
-  onValueChange: FieldInputProps["onValueChange"];
-  onBlur: FieldInputProps["onBlur"];
-};
-
-function fieldInputControlStateProps({
-  field,
-  value,
-  defaultValue,
-  disabled,
-  context,
-  required,
-  readOnly,
-  maxLength,
-  describedBy,
-  counted,
-  counterId,
-}: Pick<
-  fieldInputControlPropsArgs,
-  | "field"
-  | "value"
-  | "defaultValue"
-  | "disabled"
-  | "context"
-  | "required"
-  | "readOnly"
-  | "maxLength"
-  | "describedBy"
-  | "counted"
-  | "counterId"
->) {
-  return {
-    ...fieldInputValueProps({ field, value, defaultValue }),
-    ...fieldInputRequirementProps({
-      disabled,
-      context,
-      required,
-      readOnly,
-      maxLength,
-    }),
-    ...fieldInputDescribedByProps({ describedBy, counted, counterId }),
-  };
-}
-
-function fieldInputValueProps({
-  field,
-  value,
-  defaultValue,
-}: Pick<fieldInputControlPropsArgs, "field" | "value" | "defaultValue">) {
-  return {
-    value: field ? (field.state.value ?? "") : value,
-    defaultValue: field ? undefined : defaultValue,
-  };
-}
-
-function fieldInputRequirementProps({
-  disabled,
-  context,
-  required,
-  readOnly,
-  maxLength,
-}: Pick<
-  fieldInputControlPropsArgs,
-  "disabled" | "context" | "required" | "readOnly" | "maxLength"
->) {
-  return {
-    disabled: disabled || context?.disabled,
-    required: required ?? context?.required,
-    readOnly: readOnly ?? context?.readOnly,
-    maxLength,
-  };
-}
-
-function fieldInputDescribedByProps({
-  describedBy,
-  counted,
-  counterId,
-}: Pick<fieldInputControlPropsArgs, "describedBy" | "counted" | "counterId">) {
-  return {
-    "aria-describedby":
-      [describedBy, counted ? counterId : undefined]
-        .filter(Boolean)
-        .join(" ") || undefined,
-  };
-}
-
-function fieldInputControlProps({
-  props,
-  inputId,
-  field,
-  value,
-  defaultValue,
-  disabled,
-  context,
-  required,
-  readOnly,
-  maxLength,
-  describedBy,
-  counted,
-  counterId,
-  className,
-  onValueChange,
-  onBlur,
-}: fieldInputControlPropsArgs): Omit<
-  FieldPrimitive.Control.Props,
-  "className"
-> & {
-  className?: string;
-  "data-slot": string;
-} {
-  return {
-    ...props,
-    id: inputId,
-    "data-slot": "field-input",
-    ...fieldInputControlStateProps({
-      field,
-      value,
-      defaultValue,
-      disabled,
-      context,
-      required,
-      readOnly,
-      maxLength,
-      describedBy,
-      counted,
-      counterId,
-    }),
-    className,
-    onValueChange: (
-      next: string,
-      details: FieldPrimitive.Control.ChangeEventDetails,
-    ) => {
-      onValueChange?.(next, details);
-
-      if (details.isCanceled) return;
-      field?.handleChange(next);
-    },
-    onBlur: (event) => {
-      onBlur?.(event);
-
-      if (!event.defaultPrevented) field?.handleBlur();
-    },
-  };
-}
-
-function useFieldSetup(input: KiraFieldProps) {
-  const resolvedProps = resolveComponentDefaults(input, {
-    showCharacterCount: input.maxLength !== undefined,
-    multiline: false,
-    rows: 3,
-    validationMode: "onBlur",
-  });
-
-  const { error, field, controlId, inputProps, id } = resolvedProps;
-  // SAFETY: The excluded keys are exactly those removed by the original native-prop rest binding.
-
-  const props = omitComponentProps(resolvedProps, [
-    "label",
-    "labelProps",
-    "control",
-    "description",
-    "error",
-    "successMessage",
-    "field",
-    "controlId",
-    "value",
-    "defaultValue",
-    "onValueChange",
-    "inputProps",
-    "maxLength",
-    "showCharacterCount",
-    "multiline",
-    "rows",
-    "validationMode",
-    "id",
-    "name",
-    "invalid",
-    "dirty",
-    "touched",
-    "validating",
-    "disabled",
-    "required",
-    "readOnly",
-    "children",
-  ] as const);
-
-  const resolveExternalInvalid7 = () => {
-    if (hasExternalError) {
-      return true;
-    }
-
-    if (field) {
-      return !field.state.meta.isValid && field.state.meta.isTouched;
-    }
-
-    return undefined;
-  };
-
-  const generatedId = React.useId();
-
-  const rootId = id ?? generatedId;
-
-  const inputId = controlId ?? inputProps?.id ?? `${rootId}-control`;
-
-  const hasExternalError = React.Children.toArray(error).some(
-    (content) => content !== "",
-  );
-
-  return {
-    ...resolvedProps,
-    props,
-    resolveExternalInvalid7,
-    rootId,
-    inputId,
-    hasExternalError,
-  };
-}
-
-function useFieldState2(state: ReturnType<typeof useFieldSetup>) {
-  const {
-    label,
-    labelProps,
-    control,
-    description,
-    field,
-    value,
-    defaultValue,
-    onValueChange,
-    inputProps,
-    maxLength,
-    showCharacterCount,
-    multiline,
-    rows,
-    name,
-    invalid,
-    validating,
-    disabled,
-    required,
-    readOnly,
-    resolveExternalInvalid7,
-    inputId,
-  } = state;
-
-  const externalInvalid = invalid ?? resolveExternalInvalid7();
-
-  const isValidating = validating ?? field?.state.meta.isValidating;
-
-  const buildLabel = () => (
-    <FieldLabel {...(control ? {} : { htmlFor: inputId })} {...labelProps}>
-      {label}
-    </FieldLabel>
-  );
-
-  // oxlint-disable-next-line eslint/complexity -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-  const buildControl = () =>
-    control ? (
-      <>
-        {control({
-          id: inputId,
-          name: name ?? field?.name,
-          disabled: Boolean(disabled),
-          required: Boolean(required),
-          readOnly: Boolean(readOnly),
-        })}
-        {description != null && (
-          <FieldDescription>{description}</FieldDescription>
-        )}
-      </>
-    ) : (
-      <FieldInput
-        {...inputProps}
-        id={inputId}
-        field={field}
-        value={value}
-        defaultValue={defaultValue}
-        onValueChange={onValueChange}
-        description={description}
-        maxLength={maxLength ?? inputProps?.maxLength}
-        showCharacterCount={showCharacterCount}
-        render={
-          inputProps?.render ??
-          (multiline ? (
-            <Textarea
-              rows={rows}
-              minRows={rows}
-              size={inputProps?.size === "xs" ? "sm" : inputProps?.size}
-              resize="vertical"
-            />
-          ) : undefined)
-        }
-        className={cn(multiline && "resize-y", inputProps?.className)}
-      />
-    );
-
-  return { ...state, externalInvalid, isValidating, buildLabel, buildControl };
-}
-
-function useFieldActions(state: ReturnType<typeof useFieldState2>) {
-  const {
-    error,
-    successMessage,
-    field,
-    disabled,
-    hasExternalError,
-    externalInvalid,
-    isValidating,
-  } = state;
-
-  const buildFeedback = () =>
-    isValidating ? (
-      <FieldStatus state="validating" />
-    ) : (
-      renderBuildFeedbackSectionPart3({
-        field,
-        hasExternalError,
-        error,
-        successMessage,
-        externalInvalid,
-        disabled,
-      })
-    );
-
-  return { ...state, buildFeedback };
-}
-
-function renderField({
-  field,
-  validationMode,
-  name,
-  dirty,
-  touched,
-  disabled,
-  required,
-  readOnly,
-  children,
-  props,
-  rootId,
-  externalInvalid,
-  isValidating,
-  buildLabel,
-  buildControl,
-  buildFeedback,
-}: ReturnType<typeof useFieldActions>) {
-  return renderKiraFieldSectionPart4({
-    props,
-    rootId,
-    name,
-    field,
-    validationMode,
-    externalInvalid,
-    dirty,
-    touched,
-    isValidating,
-    disabled,
-    required,
-    readOnly,
-    buildLabel,
-    buildControl,
-    buildFeedback,
-    children,
-  });
-}
-
-type FieldErrorMessage = string | { message?: string } | undefined;
-
-type fieldErrorMessagesArgs = {
-  suppliedErrors: FieldErrorMessage[] | null | undefined;
-};
-
-function fieldErrorMessages({ suppliedErrors }: fieldErrorMessagesArgs) {
-  return Array.from(
-    new Set(
-      (suppliedErrors ?? [])
-        .map((error) => (isStringProp(error) ? error : error?.message))
-        .filter((message): message is string => Boolean(message)),
-    ),
-  );
-}

@@ -188,16 +188,10 @@ function CloseButtonDemo() {
 }
 
 function TypeToConfirmDemo() {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="flex justify-center py-8">
-      <Button variant="destructive" onClick={() => setOpen(true)}>
-        Delete project
-      </Button>
       <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
+        trigger={<Button variant="destructive">Delete project</Button>}
         variant="destructive"
         title="Delete project"
         description="This permanently deletes the project and all its data."
@@ -212,16 +206,10 @@ function TypeToConfirmDemo() {
 }
 
 function TimedConfirmDemo() {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="flex justify-center py-8">
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        Wipe cache
-      </Button>
       <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
+        trigger={<Button variant="outline">Wipe cache</Button>}
         variant="warning"
         title="Wipe cache?"
         description="The confirm button unlocks after a short cooldown."
@@ -236,16 +224,10 @@ function TimedConfirmDemo() {
 }
 
 function AsyncConfirmDemo() {
-  const [open, setOpen] = useState(false);
-
   return (
     <div className="flex justify-center py-8">
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        Save changes
-      </Button>
       <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
+        trigger={<Button variant="outline">Save changes</Button>}
         variant="info"
         title="Save changes?"
         description="Shows a pending state, then a checkmark before closing."
@@ -515,91 +497,64 @@ export function CloseButtonDemo() {
   )
 }`;
 
-const typeConfirmCode = `import { useState } from "react"
-import { KiraAlertDialog } from "@/components/ui/alert-dialog"
+const typeConfirmCode = `import { KiraAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 
 export function TypeToConfirmDemo() {
-  const [open, setOpen] = useState(false)
-
   return (
-    <>
-      <Button variant="destructive" onClick={() => setOpen(true)}>
-        Delete project
-      </Button>
-      <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
-        variant="destructive"
-        title="Delete project"
-        description="This permanently deletes the project and all its data."
-        confirmText="DELETE"
-        confirmLabel="Delete project"
-        onConfirm={() => {
-          toast.success("Project deleted")
-        }}
-      />
-    </>
+    <KiraAlertDialog
+      trigger={<Button variant="destructive">Delete project</Button>}
+      variant="destructive"
+      title="Delete project"
+      description="This permanently deletes the project and all its data."
+      confirmText="DELETE"
+      confirmLabel="Delete project"
+      onConfirm={() => {
+        toast.success("Project deleted")
+      }}
+    />
   )
 }`;
 
-const timedConfirmCode = `import { useState } from "react"
-import { KiraAlertDialog } from "@/components/ui/alert-dialog"
+const timedConfirmCode = `import { KiraAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/toast"
 
 export function TimedConfirmDemo() {
-  const [open, setOpen] = useState(false)
-
   return (
-    <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        Wipe cache
-      </Button>
-      <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
-        variant="warning"
-        title="Wipe cache?"
-        description="The confirm button unlocks after a short cooldown."
-        confirmDelay={3}
-        confirmLabel="Wipe now"
-        onConfirm={() => {
-          toast.success("Cache wiped")
-        }}
-      />
-    </>
+    <KiraAlertDialog
+      trigger={<Button variant="outline">Wipe cache</Button>}
+      variant="warning"
+      title="Wipe cache?"
+      description="The confirm button unlocks after a short cooldown."
+      confirmDelay={3}
+      confirmLabel="Wipe now"
+      onConfirm={() => {
+        toast.success("Cache wiped")
+      }}
+    />
   )
 }`;
 
-const asyncConfirmCode = `import { useState } from "react"
-import { KiraAlertDialog } from "@/components/ui/alert-dialog"
+const asyncConfirmCode = `import { KiraAlertDialog } from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 
 export function AsyncConfirmDemo() {
-  const [open, setOpen] = useState(false)
-
   return (
-    <>
-      <Button variant="outline" onClick={() => setOpen(true)}>
-        Save changes
-      </Button>
-      <KiraAlertDialog
-        open={open}
-        onOpenChange={setOpen}
-        variant="info"
-        title="Save changes?"
-        description="Shows a pending state, then a checkmark before closing."
-        confirmLabel="Save"
-        shortcut="⌘↵"
-        onConfirmAsync={() =>
-          new Promise<void>((resolve) => {
-            window.setTimeout(resolve, 1200)
-          })
-        }
-      />
-    </>
+    <KiraAlertDialog
+      trigger={<Button variant="outline">Save changes</Button>}
+      variant="info"
+      title="Save changes?"
+      description="Shows a pending state, then a checkmark before closing."
+      confirmLabel="Save"
+      shortcut="⌘↵"
+      onConfirmAsync={() =>
+        new Promise<void>((resolve) => {
+          window.setTimeout(resolve, 1200)
+        })
+      }
+    />
   )
 }`;
 
@@ -747,7 +702,7 @@ export default function AlertDialogPage() {
       <PageHeader
         title="Alert Dialog"
         description="Modal dialog for important confirmations that require user action."
-        version="v2.1.0"
+        version="v2.1.1"
       />
 
       <FeatureGrid
@@ -1429,6 +1384,19 @@ const alertDialogPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const alertDialogPageChangelogEntries = [
+  {
+    version: "2.1.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Idle status spacing, non-finite guards, empty confirmText, and custom action shortcuts",
+        description:
+          "Collapsed the empty KiraAlertDialog status live region with sr-only so idle dialogs have no blank gap above the footer; guarded confirmDelay and duration against NaN/non-finite values; treated empty confirmText as disabled so initial focus stays on Cancel; and avoided calling preventDefault on Cmd/Ctrl+Enter when a custom action owns confirmation.",
+      },
+    ],
+  },
   {
     version: "2.1.0",
     date: "05 November 2026",

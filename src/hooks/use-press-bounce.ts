@@ -14,17 +14,36 @@ export function usePressBounce(
   enabled: boolean,
 ): () => void {
   const reducedMotion = useReducedMotion();
+  const activeElementRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(
+    () => () => {
+      if (activeElementRef.current) {
+        gsap.killTweensOf(activeElementRef.current);
+        activeElementRef.current = null;
+      }
+    },
+    [],
+  );
 
   return React.useCallback(() => {
-    if (!enabled || reducedMotion || !ref.current) return;
+    const element = ref.current;
 
-    gsap.to(ref.current, {
-      scale: 0.95,
-      duration: 0.075,
-      ease: "power2.out",
-      yoyo: true,
-      repeat: 1,
-      overwrite: "auto",
-    });
+    if (!enabled || reducedMotion || !element) return;
+
+    activeElementRef.current = element;
+    gsap.fromTo(
+      element,
+      { scale: 1 },
+      {
+        scale: 0.95,
+        duration: 0.075,
+        ease: "power2.out",
+        yoyo: true,
+        repeat: 1,
+        overwrite: "auto",
+        clearProps: "transform",
+      },
+    );
   }, [enabled, reducedMotion, ref]);
 }

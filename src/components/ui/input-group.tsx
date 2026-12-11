@@ -46,6 +46,7 @@ const inputGroupAddonVariants = cva(
 function InputGroupAddon({
   className,
   align = "inline-start",
+  onClick,
   ...props
 }: React.ComponentProps<"div"> & VariantProps<typeof inputGroupAddonVariants>) {
   return (
@@ -57,7 +58,10 @@ function InputGroupAddon({
       data-align={align}
       className={cn(inputGroupAddonVariants({ align }), className)}
       onClick={(e) => {
+        onClick?.(e);
+
         if (
+          e.defaultPrevented ||
           !(e.target instanceof Element) ||
           e.target.closest("button, a, input, textarea, select")
         ) {
@@ -65,7 +69,9 @@ function InputGroupAddon({
         }
 
         e.currentTarget.parentElement
-          ?.querySelector<HTMLElement>("input, textarea")
+          ?.querySelector<HTMLElement>(
+            "[data-slot=input-group-control]:not(:disabled), input:not([type=hidden]):not(:disabled), textarea:not(:disabled)",
+          )
           ?.focus();
       }}
       {...props}

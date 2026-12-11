@@ -365,7 +365,7 @@ export default function TimePickerPage() {
       <PageHeader
         title="Time Picker"
         description="A time-of-day picker with quick-pick presets, tappable hour/minute cell grids, and typeable stepper fields — anchored in the kit Popover or rendered inline as an embeddable panel."
-        version="v1.0.2"
+        version="v1.0.3"
       />
 
       <FeatureGrid
@@ -728,6 +728,18 @@ const timePickerPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const timePickerPageChangelogEntries = [
+  {
+    version: "1.0.3",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Enforce time bounds, 12-hour grid PM hours, and popover state",
+        description:
+          "Stepper increments and AM/PM toggles now respect minTime/maxTime/disabledTimes, empty and 12-hour grids expose valid AM/PM options, and toggling popover mode preserves open state.",
+      },
+    ],
+  },
   {
     version: "1.0.2",
     date: "26 November 2026",

@@ -1168,7 +1168,7 @@ export default function DropdownMenuPage() {
       <PageHeader
         title="Dropdown Menu"
         description="A contextual menu component that displays a list of actions or options triggered by a button. Built on Base UI primitives with full keyboard navigation and WAI-ARIA support."
-        version="v2.1.0"
+        version="v2.1.1"
       />
 
       <FeatureGrid
@@ -2175,6 +2175,18 @@ const dropdownMenuPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const dropdownMenuPageChangelogEntries = [
+  {
+    version: "2.1.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Gate disabledReason rendering on disabled state",
+        description:
+          "Only rendered disabledReason and its aria-describedby link on DropdownMenuItem, DropdownMenuSubTrigger, DropdownMenuCheckboxItem, and DropdownMenuRadioItem when the row is disabled.",
+      },
+    ],
+  },
   {
     version: "2.1.0",
     date: "18 November 2026",

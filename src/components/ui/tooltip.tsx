@@ -237,42 +237,76 @@ interface TooltipContentProps
   children?: React.ReactNode;
 }
 
-function TooltipContent({
+function TooltipPopup({
   className,
   style,
-  side: sideInput,
-  align: alignInput,
-  sideOffset: sideOffsetInput,
-  alignOffset: alignOffsetInput,
-  collisionPadding: collisionPaddingInput,
-  positionerProps,
-  portalProps,
-  maxWidth: maxWidthInput,
-  showArrow: showArrowInput,
+  maxWidth,
+  showArrow,
   shortcut,
   variant,
   size,
   children,
   ...props
-}: TooltipContentProps) {
-  const { side, align, sideOffset, alignOffset, collisionPadding, maxWidth } =
-    useTooltipContentOptions({
-      side: sideInput,
-      align: alignInput,
-      sideOffset: sideOffsetInput,
-      alignOffset: alignOffsetInput,
-      collisionPadding: collisionPaddingInput,
-      maxWidth: maxWidthInput,
-    });
-
-  const { showArrow } = useTooltipContentOptions2({
-    showArrow: showArrowInput,
-  });
-
+}: Omit<
+  TooltipContentProps,
+  | "side"
+  | "align"
+  | "sideOffset"
+  | "alignOffset"
+  | "collisionPadding"
+  | "positionerProps"
+  | "portalProps"
+> & { maxWidth: number | string; showArrow: boolean }) {
   const ctx = React.useContext(TooltipContext);
   const resolvedVariant = variant ?? ctx.variant ?? "default";
   const resolvedSize = size ?? ctx.size ?? "default";
 
+  return (
+    <TooltipPrimitive.Popup
+      data-slot="tooltip-content"
+      className={cn(
+        tooltipContentVariants({
+          variant: resolvedVariant,
+          size: resolvedSize,
+        }),
+        className,
+      )}
+      style={{
+        // SAFETY: only the custom `--tooltip-max-width` key is added; it is a
+        // valid CSSProperties key (CSS custom property) whose value is
+        // always a string produced by toCssLength above.
+        ...({
+          "--tooltip-max-width": toCssLength(maxWidth),
+        } as React.CSSProperties),
+        ...style,
+      }}
+      {...props}
+    >
+      {showArrow && <TooltipArrow variant={resolvedVariant} />}
+      {shortcut ? (
+        <span className="flex items-center gap-2">
+          {children}
+          <TooltipShortcut keys={shortcut} />
+        </span>
+      ) : (
+        children
+      )}
+    </TooltipPrimitive.Popup>
+  );
+}
+
+function TooltipContent({
+  side = "top",
+  align = "center",
+  sideOffset = 8,
+  alignOffset = 0,
+  collisionPadding = 8,
+  positionerProps,
+  portalProps,
+  maxWidth = 250,
+  showArrow = true,
+  ...popupProps
+}: TooltipContentProps) {
   return (
     <TooltipPrimitive.Portal {...portalProps}>
       <TooltipPrimitive.Positioner
@@ -285,36 +319,11 @@ function TooltipContent({
         {...positionerProps}
         className={cn("z-50", positionerProps?.className)}
       >
-        <TooltipPrimitive.Popup
-          data-slot="tooltip-content"
-          className={cn(
-            tooltipContentVariants({
-              variant: resolvedVariant,
-              size: resolvedSize,
-            }),
-            className,
-          )}
-          style={{
-            // SAFETY: only the custom `--tooltip-max-width` key is added; it is a
-            // valid CSSProperties key (CSS custom property) whose value is
-            // always a string produced by toCssLength above.
-            ...({
-              "--tooltip-max-width": toCssLength(maxWidth),
-            } as React.CSSProperties),
-            ...style,
-          }}
-          {...props}
-        >
-          {showArrow && <TooltipArrow variant={resolvedVariant} />}
-          {shortcut ? (
-            <span className="flex items-center gap-2">
-              {children}
-              <TooltipShortcut keys={shortcut} />
-            </span>
-          ) : (
-            children
-          )}
-        </TooltipPrimitive.Popup>
+        <TooltipPopup
+          maxWidth={maxWidth}
+          showArrow={showArrow}
+          {...popupProps}
+        />
       </TooltipPrimitive.Positioner>
     </TooltipPrimitive.Portal>
   );
@@ -535,67 +544,3 @@ export type {
   SharedTooltipPayload,
   SimpleTooltipProps,
 };
-
-function resolveTooltipContentOptions({
-  side = "top",
-  align = "center",
-  sideOffset = 8,
-  alignOffset = 0,
-  collisionPadding = 8,
-  maxWidth = 250,
-}: {
-  side?: TooltipContentProps["side"];
-  align?: TooltipContentProps["align"];
-  sideOffset?: TooltipContentProps["sideOffset"];
-  alignOffset?: TooltipContentProps["alignOffset"];
-  collisionPadding?: TooltipContentProps["collisionPadding"];
-  maxWidth?: TooltipContentProps["maxWidth"];
-}) {
-  return { side, align, sideOffset, alignOffset, collisionPadding, maxWidth };
-}
-
-function resolveTooltipContentOptions2({
-  showArrow = true,
-}: {
-  showArrow?: TooltipContentProps["showArrow"];
-}) {
-  return { showArrow };
-}
-
-function useTooltipContentOptions({
-  side: sideInput,
-  align: alignInput,
-  sideOffset: sideOffsetInput,
-  alignOffset: alignOffsetInput,
-  collisionPadding: collisionPaddingInput,
-  maxWidth: maxWidthInput,
-}: Parameters<typeof resolveTooltipContentOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveTooltipContentOptions({
-        side: sideInput,
-        align: alignInput,
-        sideOffset: sideOffsetInput,
-        alignOffset: alignOffsetInput,
-        collisionPadding: collisionPaddingInput,
-        maxWidth: maxWidthInput,
-      }),
-    [
-      sideInput,
-      alignInput,
-      sideOffsetInput,
-      alignOffsetInput,
-      collisionPaddingInput,
-      maxWidthInput,
-    ],
-  );
-}
-
-function useTooltipContentOptions2({
-  showArrow: showArrowInput,
-}: Parameters<typeof resolveTooltipContentOptions2>[0]) {
-  return React.useMemo(
-    () => resolveTooltipContentOptions2({ showArrow: showArrowInput }),
-    [showArrowInput],
-  );
-}

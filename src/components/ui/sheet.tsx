@@ -78,27 +78,18 @@ function KiraSheet({
   description,
   children,
   footer,
-  responsive: responsiveInput,
-  side: sideInput,
-  mobileSide: mobileSideInput,
+  responsive = true,
+  side = "right",
+  mobileSide = "bottom",
   rootProps,
   contentProps,
   closeDisabledReason,
-  loading: loadingInput,
-  loadingLabel: loadingLabelInput,
+  loading = false,
+  loadingLabel = "Loading details…",
   loadingContent,
   error,
   onRetry,
 }: KiraSheetProps) {
-  const { responsive, side, mobileSide, loading, loadingLabel } =
-    useKiraSheetOptions({
-      responsive: responsiveInput,
-      side: sideInput,
-      mobileSide: mobileSideInput,
-      loading: loadingInput,
-      loadingLabel: loadingLabelInput,
-    });
-
   const desktop = React.useSyncExternalStore(
     subscribeSheetViewport,
     getSheetDesktopSnapshot,
@@ -112,47 +103,32 @@ function KiraSheet({
     rootProps?.onOpenChange?.(next, details);
   };
 
-  const buildHeader = () => (
-    <SheetHeader>
-      <SheetTitle>{title}</SheetTitle>
-      {description != null && (
-        <SheetDescription>{description}</SheetDescription>
-      )}
-    </SheetHeader>
-  );
-
-  const buildBody = () => (
-    <SheetStatusView
-      closeDisabledReason={closeDisabledReason}
-      loading={loading}
-      loadingLabel={loadingLabel}
-      error={error}
-      onRetry={onRetry}
-      loadingContent={loadingContent}
-    >
-      {children}
-    </SheetStatusView>
-  );
-
-  const buildFooter = () =>
-    footer != null && <SheetFooter>{footer}</SheetFooter>;
-
-  const wrapContent = () => (
-    <SheetContent
-      {...contentProps}
-      data-slot="kira-sheet"
-      data-side={activeSide}
-    >
-      {buildHeader()}
-      {buildBody()}
-      {buildFooter()}
-    </SheetContent>
-  );
-
   return (
     <Sheet {...rootProps} side={activeSide} onOpenChange={change}>
       <SheetTrigger render={trigger} />
-      {wrapContent()}
+      <SheetContent
+        {...contentProps}
+        data-slot="kira-sheet"
+        data-side={activeSide}
+      >
+        <SheetHeader>
+          <SheetTitle>{title}</SheetTitle>
+          {description != null && (
+            <SheetDescription>{description}</SheetDescription>
+          )}
+        </SheetHeader>
+        <SheetStatusView
+          closeDisabledReason={closeDisabledReason}
+          loading={loading}
+          loadingLabel={loadingLabel}
+          error={error}
+          onRetry={onRetry}
+          loadingContent={loadingContent}
+        >
+          {children}
+        </SheetStatusView>
+        {footer != null && <SheetFooter>{footer}</SheetFooter>}
+      </SheetContent>
     </Sheet>
   );
 }
@@ -182,22 +158,6 @@ export type {
   KiraSheetRootProps,
   KiraSheetProps,
 };
-
-function resolveKiraSheetOptions({
-  responsive = true,
-  side = "right",
-  mobileSide = "bottom",
-  loading = false,
-  loadingLabel = "Loading details…",
-}: {
-  responsive?: KiraSheetProps["responsive"];
-  side?: KiraSheetProps["side"];
-  mobileSide?: KiraSheetProps["mobileSide"];
-  loading?: KiraSheetProps["loading"];
-  loadingLabel?: KiraSheetProps["loadingLabel"];
-}) {
-  return { responsive, side, mobileSide, loading, loadingLabel };
-}
 
 // oxlint-disable-next-line eslint/complexity -- Pure JSX presentation keeps these related slots and accessibility attributes together.
 function SheetStatusView({
@@ -277,31 +237,5 @@ function SheetStatusView({
         )}
       </div>
     </SheetBody>
-  );
-}
-
-function useKiraSheetOptions({
-  responsive: responsiveInput,
-  side: sideInput,
-  mobileSide: mobileSideInput,
-  loading: loadingInput,
-  loadingLabel: loadingLabelInput,
-}: Parameters<typeof resolveKiraSheetOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveKiraSheetOptions({
-        responsive: responsiveInput,
-        side: sideInput,
-        mobileSide: mobileSideInput,
-        loading: loadingInput,
-        loadingLabel: loadingLabelInput,
-      }),
-    [
-      responsiveInput,
-      sideInput,
-      mobileSideInput,
-      loadingInput,
-      loadingLabelInput,
-    ],
   );
 }

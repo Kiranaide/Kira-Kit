@@ -450,7 +450,7 @@ export default function CalendarPage() {
       <PageHeader
         title="Calendar"
         description="Inline calendar and month/year grid built on DayPicker v10 with single, multiple, and range selection, booking rules, day markers, and IANA time zones."
-        version="v2.0.1"
+        version="v2.0.2"
       />
 
       <FeatureGrid
@@ -878,6 +878,19 @@ const calendarPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const calendarPageChangelogEntries = [
+  {
+    version: "2.0.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "DST-safe range bounds, hover listener cleanup, and Today edge cases",
+        description:
+          "Replaced millisecond stepping in range-end disabled matching and hover bands with DST-safe UTC day indices, returned a cleanup function from the hover delegation ref callback and guarded intra-cell mouseout flicker and malformed data-day values, guarded formatDateValue against Invalid Date, and kept Today enabled during pending range spans while respecting multiple-mode max.",
+      },
+    ],
+  },
   {
     version: "2.0.1",
     date: "20 November 2026",

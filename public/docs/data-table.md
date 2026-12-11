@@ -26,7 +26,6 @@ kira-kit add @kira-kit/data-table
 - @kira-kit/button
 - @kira-kit/card
 - @kira-kit/checkbox
-- @kira-kit/collapsible
 - @kira-kit/component-utils
 - @kira-kit/dropdown-menu
 - @kira-kit/empty

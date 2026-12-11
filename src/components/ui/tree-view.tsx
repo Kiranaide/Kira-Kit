@@ -95,91 +95,38 @@ function preserveTreeFocus(element: HTMLDivElement | null) {
   };
 }
 
-function useTreeViewSettings({
+const EMPTY_IDS: string[] = [];
+
+type TreeViewModelProps = Omit<
+  TreeViewProps,
+  | "size"
+  | "className"
+  | "loading"
+  | "emptyMessage"
+  | "aria-label"
+  | "aria-describedby"
+> & {
+  selectionMode: "single" | "multiple";
+  showLines: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+};
+
+function useTreeViewModel({
   data,
-  defaultExpandedNodes: defaultExpandedNodesInput,
+  defaultExpandedNodes = EMPTY_IDS,
   expandedNodes: controlledExpanded,
   onExpandedNodesChange,
-  defaultSelectedNodes: defaultSelectedNodesInput,
+  defaultSelectedNodes = EMPTY_IDS,
   selectedNodes: controlledSelected,
   onSelectionChange,
   onSelect,
-  selectionMode: selectionModeInput,
-  showLines: showLinesInput,
-  disabled: disabledInput,
-  readOnly: readOnlyInput,
-  loading: loadingInput,
-  emptyMessage: emptyMessageInput,
-  filter: filterInput,
-  size,
-  className,
-  "aria-label": ariaLabelInput,
-  "aria-describedby": describedBy,
-}: TreeViewProps) {
-  const {
-    defaultExpandedNodes,
-    defaultSelectedNodes,
-    selectionMode,
-    showLines,
-    disabled,
-    readOnly,
-  } = useTreeViewOptions({
-    defaultExpandedNodes: defaultExpandedNodesInput,
-    defaultSelectedNodes: defaultSelectedNodesInput,
-    selectionMode: selectionModeInput,
-    showLines: showLinesInput,
-    disabled: disabledInput,
-    readOnly: readOnlyInput,
-  });
-
-  const { loading, emptyMessage, filter, ariaLabel } = useTreeViewOptions2({
-    loading: loadingInput,
-    emptyMessage: emptyMessageInput,
-    filter: filterInput,
-    ariaLabel: ariaLabelInput,
-  });
-
-  return {
-    data,
-    controlledExpanded,
-    onExpandedNodesChange,
-    controlledSelected,
-    onSelectionChange,
-    onSelect,
-    size,
-    className,
-    describedBy,
-    defaultExpandedNodes,
-    defaultSelectedNodes,
-    selectionMode,
-    showLines,
-    disabled,
-    readOnly,
-    loading,
-    emptyMessage,
-    filter,
-    ariaLabel,
-  };
-}
-
-function useTreeViewModel(input: TreeViewProps) {
-  const settings = useTreeViewSettings(input);
-
-  const {
-    data,
-    controlledExpanded,
-    onExpandedNodesChange,
-    controlledSelected,
-    onSelectionChange,
-    onSelect,
-    defaultExpandedNodes,
-    defaultSelectedNodes,
-    selectionMode,
-    disabled,
-    readOnly,
-    filter,
-  } = settings;
-
+  selectionMode,
+  showLines,
+  disabled,
+  readOnly,
+  filter = "",
+}: TreeViewModelProps) {
   const reduced = useReducedMotion();
   const readOnlyDescriptionId = React.useId();
 
@@ -237,7 +184,11 @@ function useTreeViewModel(input: TreeViewProps) {
   };
 
   return {
-    ...settings,
+    data,
+    selectionMode,
+    showLines,
+    disabled,
+    readOnly,
     ...catalog,
     query,
     expanded,
@@ -258,9 +209,26 @@ function useTreeViewModel(input: TreeViewProps) {
 
 type TreeViewModel = ReturnType<typeof useTreeViewModel>;
 
-function TreeView(input: TreeViewProps) {
-  const model = useTreeViewModel(input);
-  const { size, className, readOnly, readOnlyDescriptionId } = model;
+function TreeView({
+  size,
+  className,
+  loading = false,
+  emptyMessage = "No items to display.",
+  "aria-label": ariaLabel = "Files",
+  "aria-describedby": describedBy,
+  selectionMode = "single",
+  showLines = true,
+  disabled = false,
+  readOnly = false,
+  ...modelProps
+}: TreeViewProps) {
+  const model = useTreeViewModel({
+    ...modelProps,
+    selectionMode,
+    showLines,
+    disabled,
+    readOnly,
+  });
 
   return (
     <div
@@ -269,14 +237,20 @@ function TreeView(input: TreeViewProps) {
     >
       {readOnly && (
         <span
-          id={readOnlyDescriptionId}
+          id={model.readOnlyDescriptionId}
           data-slot="tree-view-readonly-description"
           className="sr-only"
         >
           Read only. Browse folders; selection cannot be changed.
         </span>
       )}
-      <TreeViewContents model={model} />
+      <TreeViewContents
+        model={model}
+        loading={loading}
+        emptyMessage={emptyMessage}
+        ariaLabel={ariaLabel}
+        describedBy={describedBy}
+      />
     </div>
   );
 }
@@ -290,7 +264,7 @@ function KiraTreeView({
   title = "Documents",
   searchLabel = "Find documents",
   selectedNodes,
-  defaultSelectedNodes = [],
+  defaultSelectedNodes = EMPTY_IDS,
   onSelectionChange,
   className,
   ...props
@@ -374,61 +348,14 @@ export { TreeView, KiraTreeView, treeViewVariants };
 
 export type { TreeViewProps, KiraTreeViewProps };
 
-function resolveTreeViewOptions({
-  defaultExpandedNodes = [],
-  defaultSelectedNodes = [],
-  selectionMode = "single",
-  showLines = true,
-  disabled = false,
-  readOnly = false,
-}: {
-  defaultExpandedNodes?: TreeViewProps["defaultExpandedNodes"];
-  defaultSelectedNodes?: TreeViewProps["defaultSelectedNodes"];
-  selectionMode?: TreeViewProps["selectionMode"];
-  showLines?: TreeViewProps["showLines"];
-  disabled?: TreeViewProps["disabled"];
-  readOnly?: TreeViewProps["readOnly"];
-}) {
-  return {
-    defaultExpandedNodes,
-    defaultSelectedNodes,
-    selectionMode,
-    showLines,
-    disabled,
-    readOnly,
-  };
-}
-
-function resolveTreeViewOptions2({
-  loading = false,
-  emptyMessage = "No items to display.",
-  filter = "",
-  ariaLabel = "Files",
-}: {
-  loading?: TreeViewProps["loading"];
-  emptyMessage?: TreeViewProps["emptyMessage"];
-  filter?: TreeViewProps["filter"];
-  ariaLabel?: TreeViewProps["aria-label"];
-}) {
-  return { loading, emptyMessage, filter, ariaLabel };
-}
-
-function TreeViewToggleView({
-  disabled,
-  query,
+function TreeViewToggle({
   node,
-  setKeyboardDisclosure,
-  focus,
   open,
-  reduced,
+  model: { disabled, query, setKeyboardDisclosure, focus, reduced },
 }: {
-  disabled: boolean;
-  query: string;
   node: TreeNode;
-  setKeyboardDisclosure: React.Dispatch<React.SetStateAction<boolean>>;
-  focus: (id?: string) => void;
   open: boolean;
-  reduced: boolean;
+  model: TreeViewModel;
 }) {
   return (
     <CollapsibleTrigger
@@ -457,102 +384,34 @@ function TreeViewToggleView({
   );
 }
 
-function useTreeViewOptions({
-  defaultExpandedNodes: defaultExpandedNodesInput,
-  defaultSelectedNodes: defaultSelectedNodesInput,
-  selectionMode: selectionModeInput,
-  showLines: showLinesInput,
-  disabled: disabledInput,
-  readOnly: readOnlyInput,
-}: Parameters<typeof resolveTreeViewOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveTreeViewOptions({
-        defaultExpandedNodes: defaultExpandedNodesInput,
-        defaultSelectedNodes: defaultSelectedNodesInput,
-        selectionMode: selectionModeInput,
-        showLines: showLinesInput,
-        disabled: disabledInput,
-        readOnly: readOnlyInput,
-      }),
-    [
-      defaultExpandedNodesInput,
-      defaultSelectedNodesInput,
-      selectionModeInput,
-      showLinesInput,
-      disabledInput,
-      readOnlyInput,
-    ],
-  );
-}
-
-function useTreeViewOptions2({
-  loading: loadingInput,
-  emptyMessage: emptyMessageInput,
-  filter: filterInput,
-  ariaLabel: ariaLabelInput,
-}: Parameters<typeof resolveTreeViewOptions2>[0]) {
-  return React.useMemo(
-    () =>
-      resolveTreeViewOptions2({
-        loading: loadingInput,
-        emptyMessage: emptyMessageInput,
-        filter: filterInput,
-        ariaLabel: ariaLabelInput,
-      }),
-    [loadingInput, emptyMessageInput, filterInput, ariaLabelInput],
-  );
-}
-
-function treeViewResolveIcon1(node: TreeNode, open: boolean) {
-  if (node.isFile) {
-    return IconFile;
-  }
-
-  if (open) {
-    return IconFolderOpen;
-  }
-
-  return IconFolder;
-}
-
-function treeViewResolveAriachecked2(
-  selectionMode: "multiple" | "single",
-  mixed: boolean,
-  isChecked: boolean,
-) {
-  if (selectionMode === "multiple") {
-    if (mixed) {
-      return "mixed" as const;
-    }
-
-    return isChecked;
-  }
-
-  return undefined;
-}
-
-function TreeViewContents({ model }: { model: TreeViewModel }) {
+function TreeViewContents({
+  model,
+  loading,
+  emptyMessage,
+  ariaLabel,
+  describedBy,
+}: {
+  model: TreeViewModel;
+  loading: boolean;
+  emptyMessage: string;
+  ariaLabel: string;
+  describedBy?: string;
+}) {
   const {
-    loading,
     visible,
     rootRef,
-    ariaLabel,
-    describedBy,
     readOnly,
     readOnlyDescriptionId,
     selectionMode,
     disabled,
     data,
     query,
-    emptyMessage,
   } = model;
 
   if (loading) {
     return (
       <output
         data-slot="tree-view-loading"
-
         className="block min-h-24 p-4 text-muted-foreground"
       >
         Loading items…
@@ -584,7 +443,6 @@ function TreeViewContents({ model }: { model: TreeViewModel }) {
   return (
     <output
       data-slot="tree-view-empty"
-
       className="block min-h-24 p-4 text-muted-foreground"
     >
       {query ? "No matching items. Try another search." : emptyMessage}
@@ -771,7 +629,10 @@ function treeViewBranchKey(
   if (event.key === "ArrowRight") {
     event.preventDefault();
 
-    treeViewOpenBranch(node, branch, open, model, index);
+    if (branch) {
+      if (open) focus(visible[index + 1]?.node.id);
+      else changeExpansion(node.id, true);
+    }
 
     return true;
   }
@@ -851,16 +712,8 @@ function TreeViewNode({ node, index, count, level, model }: TreeViewNodeProps) {
     showLines,
   } = model;
 
-  const {
-    children,
-    branch,
-    open,
-    isChecked,
-    mixed,
-    unavailable,
-    Icon,
-    ariaChecked,
-  } = treeViewNodeState(node, model);
+  const { children, branch, open, isChecked, mixed, unavailable, ariaChecked } =
+    treeViewNodeState(node, model);
 
   return (
     <Collapsible
@@ -895,7 +748,6 @@ function TreeViewNode({ node, index, count, level, model }: TreeViewNodeProps) {
         isChecked={isChecked}
         mixed={mixed}
         unavailable={unavailable}
-        Icon={Icon}
       />
       {branch && (
         <CollapsibleContent
@@ -920,7 +772,6 @@ function TreeViewNode({ node, index, count, level, model }: TreeViewNodeProps) {
   );
 }
 
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure tree-row slot presentation; selection and keyboard behavior live in the model and child controls.
 function TreeViewRow({
   node,
   level,
@@ -930,7 +781,6 @@ function TreeViewRow({
   isChecked,
   mixed,
   unavailable,
-  Icon,
 }: {
   node: TreeNode;
   level: number;
@@ -940,18 +790,10 @@ function TreeViewRow({
   isChecked: boolean;
   mixed: boolean;
   unavailable: boolean | undefined;
-  Icon: typeof IconFile;
 }) {
-  const {
-    selectionMode,
-    reduced,
-    disabled,
-    query,
-    setKeyboardDisclosure,
-    focus,
-    readOnly,
-    select,
-  } = model;
+  const { selectionMode, reduced } = model;
+  const folderIcon = open ? IconFolderOpen : IconFolder;
+  const Icon = node.isFile ? IconFile : folderIcon;
 
   return (
     <div
@@ -971,15 +813,7 @@ function TreeViewRow({
       }}
     >
       {branch ? (
-        <TreeViewToggleView
-          disabled={disabled}
-          query={query}
-          node={node}
-          setKeyboardDisclosure={setKeyboardDisclosure}
-          focus={focus}
-          open={open}
-          reduced={reduced}
-        />
+        <TreeViewToggle node={node} open={open} model={model} />
       ) : (
         <span
           data-slot="tree-view-spacer"
@@ -991,11 +825,9 @@ function TreeViewRow({
         <TreeViewCheck
           node={node}
           unavailable={unavailable}
-          readOnly={readOnly}
-          focus={focus}
-          select={select}
           mixed={mixed}
           isChecked={isChecked}
+          model={model}
         />
       )}
       <span
@@ -1020,31 +852,17 @@ function TreeViewRow({
 function TreeViewCheck({
   node,
   unavailable,
-  readOnly,
-  focus,
-  select,
   mixed,
   isChecked,
+  model: { readOnly, focus, select },
 }: {
   node: TreeNode;
   unavailable: boolean | undefined;
-  readOnly: boolean;
-  focus: TreeViewModel["focus"];
-  select: TreeViewModel["select"];
   mixed: boolean;
   isChecked: boolean;
+  model: TreeViewModel;
 }) {
-  const resolveValue3 = () => {
-    if (mixed) {
-      return <IconMinus className="size-3" />;
-    }
-
-    if (isChecked) {
-      return <IconCheck className="size-3" />;
-    }
-
-    return null;
-  };
+  const checkIcon = isChecked ? <IconCheck className="size-3" /> : null;
 
   return (
     <button
@@ -1067,7 +885,7 @@ function TreeViewCheck({
         },
       )}
     >
-      {resolveValue3()}
+      {mixed ? <IconMinus className="size-3" /> : checkIcon}
     </button>
   );
 }
@@ -1088,12 +906,12 @@ function treeViewNodeState(
   const children = childrenOf(node);
   const branch = children.length > 0;
   const open = branch && (Boolean(query) || expanded.has(node.id));
-
-  const isChecked =
-    selectionMode === "multiple" ? checked(node) : selected.has(node.id);
-
-  const mixed = selectionMode === "multiple" && !isChecked && partial(node);
+  const isMulti = selectionMode === "multiple";
+  const isChecked = isMulti ? checked(node) : selected.has(node.id);
+  const mixed = isMulti && !isChecked && partial(node);
   const unavailable = disabled || node.disabled;
+  const multiAriaChecked = mixed ? ("mixed" as const) : isChecked;
+  const ariaChecked = isMulti ? multiAriaChecked : undefined;
 
   return {
     children,
@@ -1102,20 +920,8 @@ function treeViewNodeState(
     isChecked,
     mixed,
     unavailable,
-    Icon: treeViewResolveIcon1(node, open),
-    ariaChecked: treeViewResolveAriachecked2(selectionMode, mixed, isChecked),
+    ariaChecked,
   };
-}
-
-function treeViewOpenBranch(
-  node: TreeNode,
-  branch: boolean,
-  open: boolean,
-  { changeExpansion, focus, visible }: TreeViewModel,
-  index: number,
-) {
-  if (branch && !open) changeExpansion(node.id, true);
-  else if (branch) focus(visible[index + 1]?.node.id);
 }
 
 function treeViewNodeEvents(

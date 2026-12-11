@@ -99,7 +99,7 @@ const labelHintVariants = cva("text-muted-foreground text-xs font-normal", {
 
 function Label({
   className,
-  size: sizeInput,
+  size = "md",
   required,
   optional,
   hint,
@@ -109,24 +109,15 @@ function Label({
   iconAfter,
   tooltip,
   counter,
-  as: asInput,
+  as: Component = "label",
   truncate,
   srOnly,
-  requiredIndicator: requiredIndicatorInput,
-  optionalText: optionalTextInput,
+  requiredIndicator,
+  optionalText,
   render,
   children,
   ...props
 }: LabelProps) {
-  const { size, as, requiredIndicator, optionalText } = useLabelDefaults({
-    size: sizeInput,
-    as: asInput,
-    requiredIndicator: requiredIndicatorInput,
-    optionalText: optionalTextInput,
-  });
-
-  const Component = as;
-
   const content = (
     <LabelSrOnlyView
       srOnly={srOnly}
@@ -319,6 +310,11 @@ interface KiraLabelProps extends Omit<LabelProps, "counter"> {
   field?: boolean;
 }
 
+const VALIDATION_MESSAGE_TONES = new Map<string | undefined, string>([
+  ["invalid", "text-destructive"],
+  ["valid", "text-success"],
+]);
+
 function KiraLabelCounter({
   count,
   maxCount,
@@ -326,19 +322,18 @@ function KiraLabelCounter({
   count: number;
   maxCount?: number;
 }) {
-  const resolveClassName1 = () => labelResolveClassName1(over, near);
-
   const over = maxCount !== undefined && count > maxCount;
   const near = maxCount !== undefined && !over && count >= maxCount * 0.8;
+  let toneClass = "text-muted-foreground";
+
+  if (over) toneClass = "text-destructive font-medium";
+  else if (near) toneClass = "text-warning";
 
   return (
     <span
       data-slot="label-char-count"
       aria-live="polite"
-      className={cn(
-        "ml-auto text-xs font-normal tabular-nums",
-        resolveClassName1(),
-      )}
+      className={cn("ml-auto text-xs font-normal tabular-nums", toneClass)}
     >
       {count}
       {maxCount !== undefined && `/${maxCount}`}
@@ -354,25 +349,16 @@ function KiraLabel({
   validationMessage,
   field,
   error,
-  size = "md",
-  hint,
   className,
-  htmlFor,
   children,
   ...labelProps
 }: KiraLabelProps) {
-  const resolveClassName2 = () =>
-    labelResolveClassName2(isInvalid, validationState);
-
   const isInvalid = validationState === "invalid";
   const messageId = React.useId();
 
   const label = (
     <Label
       {...labelProps}
-      htmlFor={htmlFor}
-      size={size}
-      hint={hint}
       error={error || isInvalid}
       className={cn({ "w-full": count !== undefined }, className)}
       // Opt into Base UI's Field.Label for automatic control association.
@@ -393,11 +379,14 @@ function KiraLabel({
       {description && <LabelDescription>{description}</LabelDescription>}
       {validationMessage && (
         <output
-          id={htmlFor ? messageId : undefined}
-
+          id={labelProps.htmlFor ? messageId : undefined}
           aria-live="polite"
           data-slot="label-validation-message"
-          className={`block ${cn("text-xs font-normal", resolveClassName2())}`}
+          className={cn(
+            "block text-xs font-normal",
+            VALIDATION_MESSAGE_TONES.get(validationState) ??
+              "text-muted-foreground",
+          )}
         >
           {validationMessage}
         </output>
@@ -431,33 +420,6 @@ export type {
   LabelGroupProps,
   KiraLabelProps,
 };
-
-function labelResolveClassName1(over: boolean, near: boolean) {
-  if (over) {
-    return "text-destructive font-medium" as const;
-  }
-
-  if (near) {
-    return "text-warning" as const;
-  }
-
-  return "text-muted-foreground" as const;
-}
-
-function labelResolveClassName2(
-  isInvalid: boolean,
-  validationState: "valid" | "invalid" | "validating" | undefined,
-) {
-  if (isInvalid) {
-    return "text-destructive" as const;
-  }
-
-  if (validationState === "valid") {
-    return "text-success" as const;
-  }
-
-  return "text-muted-foreground" as const;
-}
 
 // oxlint-disable-next-line eslint/complexity -- Pure JSX presentation keeps these related slots and accessibility attributes together.
 function LabelSrOnlyView({
@@ -532,46 +494,19 @@ function LabelSrOnlyView({
   );
 }
 
-function useLabelDefaults({
-  size: sizeInput,
-  as: asInput,
-  requiredIndicator: requiredIndicatorInput,
-  optionalText: optionalTextInput,
-}: {
-  size?: LabelProps["size"];
-  as?: LabelProps["as"];
-  requiredIndicator?: LabelProps["requiredIndicator"];
-  optionalText?: LabelProps["optionalText"];
-}) {
-  return React.useMemo(() => {
-    const {
-      size = "md",
-      as = "label",
-      requiredIndicator = "*",
-      optionalText = "optional",
-    } = {
-      size: sizeInput,
-      as: asInput,
-      requiredIndicator: requiredIndicatorInput,
-      optionalText: optionalTextInput,
-    };
-
-    return { size, as, requiredIndicator, optionalText };
-  }, [sizeInput, asInput, requiredIndicatorInput, optionalTextInput]);
-}
-
-type LabelSrOnlyViewParams = {
-  srOnly: LabelProps["srOnly"];
-  icon: LabelProps["icon"];
-  truncate: LabelProps["truncate"];
-  children: LabelProps["children"];
-  required: LabelProps["required"];
-  requiredIndicator: LabelProps["requiredIndicator"];
-  optional: LabelProps["optional"];
-  optionalText: LabelProps["optionalText"];
-  counter: LabelProps["counter"];
-  iconAfter: LabelProps["iconAfter"];
-  tooltip: LabelProps["tooltip"];
-  hint: LabelProps["hint"];
-  size: LabelProps["size"];
-};
+type LabelSrOnlyViewParams = Pick<
+  LabelProps,
+  | "srOnly"
+  | "icon"
+  | "truncate"
+  | "children"
+  | "required"
+  | "requiredIndicator"
+  | "optional"
+  | "optionalText"
+  | "counter"
+  | "iconAfter"
+  | "tooltip"
+  | "hint"
+  | "size"
+>;

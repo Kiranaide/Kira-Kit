@@ -472,40 +472,59 @@ const densityCode = `<Table density="comfortable"> {/* 48px header rows */}
 <Table density="compact">     {/* 40px */}
 <Table density="dense">       {/* 32px — dashboards */}`;
 
+type TableDemoState = "ready" | "initial-loading" | "refetching" | "empty";
+
+const TABLE_STATE_OPTIONS: { value: TableDemoState; label: string }[] = [
+  { value: "ready", label: "Ready" },
+  { value: "initial-loading", label: "Initial load" },
+  { value: "refetching", label: "Refetching" },
+  { value: "empty", label: "Empty" },
+];
+
 function StatesDemo() {
-  const [loading, setLoading] = useState(false);
-  const [empty, setEmpty] = useState(false);
+  const [viewState, setViewState] = useState<TableDemoState>("ready");
+
+  const hasRows = viewState === "ready" || viewState === "refetching";
+
+  const isLoading =
+    viewState === "initial-loading" || viewState === "refetching";
 
   return (
     <div className="space-y-3">
-      <div className="flex gap-2">
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => setLoading((v) => !v)}
-        >
-          {loading ? "Show data" : "Show loading"}
-        </Button>
-        <Button size="sm" variant="outline" onClick={() => setEmpty((v) => !v)}>
-          {empty ? "Show data" : "Show empty"}
-        </Button>
+      <div className="flex flex-wrap gap-2">
+        {TABLE_STATE_OPTIONS.map((option) => (
+          <Button
+            key={option.value}
+            size="sm"
+            variant={viewState === option.value ? "default" : "outline"}
+            onClick={() => setViewState(option.value)}
+          >
+            {option.label}
+          </Button>
+        ))}
       </div>
       <KiraTable
         label="Invoice states"
         columns={kiraColumns}
-        data={empty ? [] : invoices}
+        data={hasRows ? invoices : []}
         getRowId={(row) => row.invoice}
-        loading={loading}
+        loading={isLoading}
         empty="No invoices yet — create your first one."
       />
     </div>
   );
 }
 
-const statesCode = `{/* Skeleton shimmer while fetching */}
-<KiraTable columns={columns} data={data} loading={isLoading} />
+const statesCode = `{/* Initial load (loading + empty data): column-aligned skeleton rows */}
+<KiraTable columns={columns} data={[]} loading />
 
-{/* Centered empty state when data is [] */}
+{/* Refetch (loading + existing data): keeps rows mounted, dimmed + top progress bar */}
+<KiraTable columns={columns} data={data} loading />
+
+{/* Ready: 160ms motion-safe fade-and-settle when resolving from skeleton */}
+<KiraTable columns={columns} data={data} loading={false} />
+
+{/* Empty: centered TableEmpty state when data is [] */}
 <KiraTable columns={columns} data={[]} empty="No invoices yet." />`;
 
 interface StressRow {
@@ -612,7 +631,7 @@ export default function TablePage() {
       <PageHeader
         title="Table"
         description="A responsive, accessible table primitive with density, sticky header/columns, headless sort + selection, and the config-driven KiraTable."
-        version="v2.2.1"
+        version="v2.2.3"
       />
 
       <FeatureGrid features={tablePageFeatureGridFeatures} />
@@ -685,7 +704,7 @@ const tablePageDemoTabsTabs = [
     demo: (
       <DemoWrapper
         title="Loading & Empty States"
-        description="TableSkeleton shimmer while data loads and a centered TableEmpty state when there are no rows."
+        description="Four-state loading transitions: initial skeleton rows when empty, non-collapsing dimmed rows with a top refetch bar when rows exist, a 160ms motion-safe reveal into ready data, and a centered TableEmpty state."
         code={statesCode}
       >
         <StatesDemo />
@@ -1157,7 +1176,8 @@ const tablePageAPIReferenceSections = [
         prop: "loading",
         type: "boolean",
         default: "false",
-        description: "Render TableSkeleton shimmer rows instead of data.",
+        description:
+          "Shows TableSkeleton when data is empty; keeps rows mounted at reduced opacity with a top refetch bar when rows already exist.",
       },
       {
         prop: "loadingRows",
@@ -1229,6 +1249,32 @@ const tablePageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const tablePageChangelogEntries = [
+  {
+    version: "2.2.3",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "changed",
+        title:
+          "4-state loading transitions, sticky focus clearance, and numeric alignment",
+        description:
+          "KiraTable now keeps existing rows mounted at reduced opacity with a top refetch bar during subsequent loads instead of collapsing to skeletons, adds a unified 160ms motion-safe reveal from skeleton to data, disables Select All when empty, applies tabular-nums to right-aligned columns, and adds scroll-padding-block-start to sticky-header Table containers.",
+      },
+    ],
+  },
+  {
+    version: "2.2.2",
+    date: "09 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Explicit row striping, empty-column guard, and safe sorting/persistence",
+        description:
+          "TableRow now maps its stripe prop to data-stripe instead of forwarding an invalid DOM attribute, fixing striping for expanded and virtualized rows. Also guarded KiraTable default row IDs when columns is empty, handled NaN/invalid Date comparisons in useTableSort, and recovered cleanly from corrupted localStorage JSON in useDensityPersistence.",
+      },
+    ],
+  },
   {
     version: "2.2.1",
     date: "20 November 2026",

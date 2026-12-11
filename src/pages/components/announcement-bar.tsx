@@ -865,7 +865,7 @@ export default function AnnouncementBarPage() {
       <PageHeader
         title="Announcement Bar"
         description="Readable service notices, controlled rotation, and actions that can recover."
-        version="v3.0.2"
+        version="v3.0.3"
       />
 
       <FeatureGrid
@@ -1481,6 +1481,18 @@ const announcementBarPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const announcementBarPageChangelogEntries = [
+  {
+    version: "3.0.3",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Marquee pause controls, disabled parity, and timer edge cases",
+        description:
+          "Decoupled marquee pause/resume state from hover and excluded the marquee pause button from focus capture. Forwarded marquee in KiraAnnouncementBar, avoided duplicate pause buttons with countdown + autoDismiss, propagated disabled to pause/rotator controls, cleared obscured state when switching to inline, fixed stale paused countdown snapshots, and guarded non-positive autoDismiss/progress durations.",
+      },
+    ],
+  },
   {
     version: "3.0.2",
     date: "26 November 2026",

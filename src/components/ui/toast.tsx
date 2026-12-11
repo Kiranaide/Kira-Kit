@@ -210,7 +210,7 @@ function createToast(type: ToastType) {
       type,
       timeout: resolveTimeout(type, duration),
       priority: PRIORITY[type],
-      data: toastData(icon),
+      data: icon === undefined ? undefined : { icon },
       actionProps: toActionProps(action),
       positionerProps: toastPositionerProps(anchor, position),
       onClose,
@@ -224,10 +224,6 @@ function createToast(type: ToastType) {
 
     return toastId;
   };
-}
-
-function toastData(icon: React.ReactNode | undefined) {
-  return icon === undefined ? undefined : { icon };
 }
 
 function toastPositionerProps(
@@ -338,16 +334,62 @@ const toast = Object.assign(createToast("default"), {
 
 function ToastItem({
   toast: t,
-  anchored = false,
+  anchored,
 }: {
   toast: Toast.Root.ToastObject<ToastData>;
   anchored?: boolean;
 }) {
+  const isAnchored = Boolean(anchored);
   const variant: ToastType = isToastType(t.type) ? t.type : "default";
   const icon = t.data?.icon === undefined ? toastIcons[variant] : t.data.icon;
   const timeout = t.timeout ?? 0;
 
-  return renderToastPart1({ t, anchored, variant, icon, timeout });
+  return (
+    <Toast.Root
+      data-slot="toast"
+      toast={t}
+      swipeDirection={isAnchored ? undefined : ["up", "down", "left", "right"]}
+      className={cn(
+        toastVariants({ variant }),
+        isAnchored ? anchoredRootClasses : stackedRootClasses,
+      )}
+    >
+      <Toast.Content data-slot="toast-content" className={contentClasses}>
+        {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
+        <div className="min-w-0 flex-1">
+          <Toast.Title className="text-sm font-semibold" />
+          <Toast.Description className="text-sm opacity-90" />
+        </div>
+        {t.actionProps && (
+          <Toast.Action className="shrink-0 self-center text-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" />
+        )}
+        <Toast.Close
+          aria-label="Close"
+          className="shrink-0 self-start rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+        >
+          <IconX className="size-4" />
+        </Toast.Close>
+
+        {/* Auto-dismiss countdown. Transform-only (scaleX), clipped by the
+            rounded Content. Pauses with Base UI's timers via data-expanded;
+            `updateKey` remounts it so updates restart the countdown. */}
+        {timeout > 0 && (
+          // kira-kit-ignore spacing-scale: toast progress hairline is 2px by design
+          <span
+            key={t.updateKey}
+            aria-hidden
+            data-slot="toast-progress"
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-current/15 motion-reduce:hidden"
+          >
+            <span
+              className="block h-full origin-left bg-current animate-toast-progress rtl:origin-right group-data-expanded/toast:paused"
+              style={{ animationDuration: `${timeout}ms` }}
+            />
+          </span>
+        )}
+      </Toast.Content>
+    </Toast.Root>
+  );
 }
 
 const viewportClasses =
@@ -443,75 +485,3 @@ export type {
   ToastAction,
   PromiseToastOptions,
 };
-
-type renderToastPart1Args = {
-  t: {
-    toast: Toast.Root.ToastObject<ToastData>;
-    anchored?: boolean;
-  }["toast"];
-  anchored: Exclude<
-    {
-      toast: Toast.Root.ToastObject<ToastData>;
-      anchored?: boolean;
-    }["anchored"],
-    undefined
-  >;
-  variant: ToastType;
-  icon: React.ReactNode;
-  timeout: number;
-};
-
-function renderToastPart1({
-  t,
-  anchored,
-  variant,
-  icon,
-  timeout,
-}: renderToastPart1Args) {
-  return (
-    <Toast.Root
-      data-slot="toast"
-      toast={t}
-      swipeDirection={anchored ? undefined : ["up", "down", "left", "right"]}
-      className={cn(
-        toastVariants({ variant }),
-        anchored ? anchoredRootClasses : stackedRootClasses,
-      )}
-    >
-      <Toast.Content data-slot="toast-content" className={contentClasses}>
-        {icon && <span className="mt-0.5 shrink-0">{icon}</span>}
-        <div className="min-w-0 flex-1">
-          <Toast.Title className="text-sm font-semibold" />
-          <Toast.Description className="text-sm opacity-90" />
-        </div>
-        {t.actionProps && (
-          <Toast.Action className="shrink-0 self-center text-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring" />
-        )}
-        <Toast.Close
-          aria-label="Close"
-          className="shrink-0 self-start rounded-md p-0.5 opacity-70 transition-opacity hover:opacity-100 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
-        >
-          <IconX className="size-4" />
-        </Toast.Close>
-
-        {/* Auto-dismiss countdown. Transform-only (scaleX), clipped by the
-            rounded Content. Pauses with Base UI's timers via data-expanded;
-            `updateKey` remounts it so updates restart the countdown. */}
-        {timeout > 0 && (
-          // kira-kit-ignore spacing-scale: toast progress hairline is 2px by design
-          <span
-            key={t.updateKey}
-            aria-hidden
-            data-slot="toast-progress"
-            className="pointer-events-none absolute inset-x-0 bottom-0 h-0.5 bg-current/15 motion-reduce:hidden"
-          >
-            <span
-              className="block h-full origin-left bg-current animate-toast-progress rtl:origin-right group-data-expanded/toast:paused"
-              style={{ animationDuration: `${timeout}ms` }}
-            />
-          </span>
-        )}
-      </Toast.Content>
-    </Toast.Root>
-  );
-}

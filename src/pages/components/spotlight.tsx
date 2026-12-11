@@ -372,7 +372,7 @@ export default function SpotlightPage() {
       <PageHeader
         title="Spotlight"
         description="Find workspace resources, narrow your search, and recover from delayed or unavailable results."
-        version="v2.0.1"
+        version="v2.0.2"
       />
       <FeatureGrid
         features={spotlightPageFeatureGridFeatures}
@@ -818,6 +818,18 @@ const spotlightPageAPIReferenceSections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const spotlightPageChangelogEntries = [
+  {
+    version: "2.0.2",
+    date: "11 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Within-section item deduplication and minQueryLength copy",
+        description:
+          "Deduplicated duplicate item IDs within the same Spotlight group or list to prevent duplicate React keys and command values, and fixed singular/plural wording in the minimum query length hint when minQueryLength is below 1.",
+      },
+    ],
+  },
   {
     version: "2.0.1",
     date: "27 November 2026",

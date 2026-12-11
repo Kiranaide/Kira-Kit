@@ -80,10 +80,14 @@ interface AlertDialogOverlayProps extends Omit<
   blurless?: boolean;
 }
 
-function AlertDialogOverlay(input: AlertDialogOverlayProps) {
-  const { className, opacity, blur, color, blurless, ...props } =
-    resolveComponentDefaults(input, ALERT_DIALOG_OVERLAY_DEFAULTS_1);
-
+function AlertDialogOverlay({
+  className,
+  opacity = 50,
+  blur = "xs",
+  color = "black",
+  blurless = false,
+  ...props
+}: AlertDialogOverlayProps) {
   const blurClass = blurless ? "" : overlayBlurMap[blur];
 
   const colorClass =
@@ -141,9 +145,9 @@ function AlertDialogContent({
   ...props
 }: AlertDialogContentProps) {
   const transitionStyle =
-    duration === undefined
-      ? undefined
-      : { transitionDuration: `${Math.max(0, duration)}ms` };
+    duration !== undefined && Number.isFinite(duration)
+      ? { transitionDuration: `${Math.max(0, duration)}ms` }
+      : undefined;
 
   return (
     <AlertDialogPortal {...portalProps}>
@@ -309,19 +313,37 @@ interface AlertDialogActionProps extends React.ComponentProps<typeof Button> {
   closeOnClick?: boolean;
 }
 
-function AlertDialogAction(input: AlertDialogActionProps) {
-  const {
-    className,
-    variant,
-    size,
-    loading,
-    confirm,
-    shortcut,
-    closeOnClick,
-    disabled,
-    children,
-    ...props
-  } = resolveComponentDefaults(input, ALERT_DIALOG_ACTION_DEFAULTS_2);
+function AlertDialogShortcut({ shortcut }: { shortcut?: string }) {
+  if (!shortcut) return null;
+
+  return (
+    // kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception
+    // kira-kit-ignore spacing-scale: kbd shortcut chip: compact label-tier padding and micro type
+    <kbd
+      data-slot="alert-dialog-shortcut"
+      aria-hidden="true"
+      className="pointer-events-none ml-2 inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100"
+    >
+      <span data-slot="alert-dialog-shortcut-label" className="text-xs">
+        {shortcut}
+      </span>
+    </kbd>
+  );
+}
+
+function AlertDialogAction({
+  className,
+  variant,
+  size,
+  loading = false,
+  confirm = false,
+  shortcut,
+  closeOnClick = true,
+  disabled,
+  children,
+  ...props
+}: AlertDialogActionProps) {
+  const isDisabled = Boolean(disabled || loading);
 
   const button = (
     <Button
@@ -331,7 +353,7 @@ function AlertDialogAction(input: AlertDialogActionProps) {
       aria-busy={loading || undefined}
       variant={confirm ? "default" : variant}
       size={size}
-      disabled={disabled || loading}
+      disabled={isDisabled}
       className={cn(
         "h-auto min-h-9 max-w-full whitespace-normal py-2 aria-disabled:opacity-50",
         loading && "cursor-wait",
@@ -348,27 +370,12 @@ function AlertDialogAction(input: AlertDialogActionProps) {
         />
       )}
       {children}
-      {shortcut && (
-        // kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception
-        // kira-kit-ignore spacing-scale: kbd shortcut chip: compact label-tier padding and micro type
-        <kbd
-          data-slot="alert-dialog-shortcut"
-          aria-hidden="true"
-          className="pointer-events-none ml-2 inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100"
-        >
-          <span data-slot="alert-dialog-shortcut-label" className="text-xs">
-            {shortcut}
-          </span>
-        </kbd>
-      )}
+      <AlertDialogShortcut shortcut={shortcut} />
     </Button>
   );
 
   return closeOnClick ? (
-    <AlertDialogPrimitive.Close
-      disabled={disabled || loading}
-      render={button}
-    />
+    <AlertDialogPrimitive.Close disabled={isDisabled} render={button} />
   ) : (
     button
   );
@@ -402,19 +409,7 @@ function AlertDialogCancel({
       render={
         <Button variant={variant} size={size}>
           {children}
-          {shortcut && (
-            // kira-kit-ignore arbitrary-values: sub-12px micro type is a documented exception
-            // kira-kit-ignore spacing-scale: kbd shortcut chip: compact label-tier padding and micro type
-            <kbd
-              data-slot="alert-dialog-shortcut"
-              aria-hidden="true"
-              className="pointer-events-none ml-2 inline-flex h-5 select-none items-center gap-1 rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground opacity-100"
-            >
-              <span data-slot="alert-dialog-shortcut-label" className="text-xs">
-                {shortcut}
-              </span>
-            </kbd>
-          )}
+          <AlertDialogShortcut shortcut={shortcut} />
         </Button>
       }
       {...props}
@@ -462,6 +457,14 @@ function AlertDialogDescription({
   );
 }
 
+const alertDialogStatusIcons = {
+  info: IconInfoCircle,
+  success: IconCircleCheck,
+  warning: IconAlertTriangle,
+  error: IconCircleX,
+  destructive: IconCircleX,
+} as const;
+
 interface AlertDialogWarningProps extends React.ComponentProps<"div"> {
   variant?: "info" | "warning" | "error" | "success";
 }
@@ -479,14 +482,7 @@ function AlertDialogWarning({
     success: "bg-success/10 text-success border border-success/30",
   };
 
-  const icons = {
-    info: IconInfoCircle,
-    warning: IconAlertTriangle,
-    error: IconCircleX,
-    success: IconCircleCheck,
-  };
-
-  const IconComponent = icons[variant];
+  const IconComponent = alertDialogStatusIcons[variant];
 
   return (
     <div
@@ -621,20 +617,487 @@ interface KiraAlertDialogProps {
   showCloseButton?: boolean;
 }
 
-const kiraDialogIcons = {
-  info: IconInfoCircle,
-  success: IconCircleCheck,
-  warning: IconAlertTriangle,
-  destructive: IconCircleX,
-};
+type KiraAlertDialogAsyncState = "idle" | "pending" | "success" | "error";
 
-function KiraAlertDialog(input0: KiraAlertDialogProps) {
-  const state0 = useKiraAlertDialogSetup(input0);
-  const state1 = useKiraAlertDialogState2(state0);
-  const state2 = useKiraAlertDialogState3(state1);
-  const state3 = useKiraAlertDialogActions(state2);
+interface KiraAlertDialogOperation {
+  generation: number;
+  locked: boolean;
+}
 
-  return renderKiraAlertDialog(state3);
+function getAlertDialogStatusText({
+  state,
+  errorMessage,
+  busy,
+  committed,
+  remaining,
+  typeGateUnmet,
+  confirmText,
+}: {
+  state: KiraAlertDialogAsyncState;
+  errorMessage: string;
+  busy: boolean;
+  committed: boolean;
+  remaining: number;
+  typeGateUnmet: boolean;
+  confirmText?: string;
+}) {
+  if (state === "error") return errorMessage;
+
+  if (busy) return "Completing the action. Please wait.";
+
+  if (committed) return "Action completed.";
+
+  if (remaining > 0) return `You can confirm in ${remaining} seconds.`;
+
+  if (typeGateUnmet) return `Enter ${confirmText} to enable confirmation.`;
+
+  return "";
+}
+
+async function runAlertDialogConfirmation({
+  request,
+  confirmRef,
+  setState,
+  onConfirmAsync,
+  onConfirm,
+}: {
+  request: KiraAlertDialogOperation;
+  confirmRef: React.RefObject<HTMLButtonElement | null>;
+  setState: React.Dispatch<React.SetStateAction<KiraAlertDialogAsyncState>>;
+  onConfirmAsync?: () => Promise<void>;
+  onConfirm?: () => void | Promise<void>;
+}) {
+  const generation = ++request.generation;
+  request.locked = true;
+  confirmRef.current?.focus();
+  setState("pending");
+
+  try {
+    await (onConfirmAsync ?? onConfirm)?.();
+
+    if (request.generation === generation) setState("success");
+  } catch {
+    if (request.generation === generation) {
+      request.locked = false;
+      setState("error");
+    }
+  }
+}
+
+function useKiraAlertDialogEffects({
+  isOpen,
+  confirmDelay,
+  state,
+  operation,
+  changeOpen,
+  onReopen,
+}: {
+  isOpen: boolean;
+  confirmDelay: number;
+  state: KiraAlertDialogAsyncState;
+  operation: React.RefObject<KiraAlertDialogOperation>;
+  changeOpen: (next: boolean) => void;
+  onReopen: () => void;
+}) {
+  const safeDelay = Number.isFinite(confirmDelay)
+    ? Math.max(0, Math.ceil(confirmDelay))
+    : 0;
+
+  const [remaining, setRemaining] = React.useState(safeDelay);
+
+  const [previous, setPrevious] = React.useState({
+    open: isOpen,
+    delay: safeDelay,
+  });
+
+  if (previous.open !== isOpen || previous.delay !== safeDelay) {
+    setPrevious({ open: isOpen, delay: safeDelay });
+
+    if (previous.open !== isOpen && isOpen) {
+      onReopen();
+    }
+
+    setRemaining(safeDelay);
+  }
+
+  // A completion from an earlier opening must never update or close a later one.
+  React.useEffect(() => {
+    const request = operation.current;
+
+    return () => {
+      request.generation += 1;
+      request.locked = false;
+    };
+  }, [isOpen, operation]);
+
+  React.useEffect(() => {
+    if (!isOpen || safeDelay <= 0) return;
+
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === "visible")
+        setRemaining((value) => Math.max(0, value - 1));
+    }, 1000);
+
+    return () => window.clearInterval(timer);
+  }, [isOpen, safeDelay]);
+
+  const closeAfterSuccess = React.useEffectEvent(() => changeOpen(false));
+
+  React.useEffect(() => {
+    if (!isOpen || state !== "success") return;
+
+    const timer = window.setTimeout(() => closeAfterSuccess(), 500);
+
+    return () => window.clearTimeout(timer);
+  }, [isOpen, state]);
+
+  return remaining;
+}
+
+function resolveKiraAlertDialogProps(input: KiraAlertDialogProps) {
+  return resolveComponentDefaults(input, {
+    defaultOpen: false,
+    variant: "info",
+    confirmLabel: "Confirm",
+    cancelLabel: "Cancel",
+    loading: false,
+    size: "default",
+    confirmDelay: 0,
+    errorMessage: "Could not complete the action. Try again.",
+    showCloseButton: false,
+  });
+}
+
+type ResolvedKiraAlertDialogProps = ReturnType<
+  typeof resolveKiraAlertDialogProps
+>;
+
+function useAlertDialogOpen({
+  open,
+  defaultOpen,
+  onOpenChange,
+}: ResolvedKiraAlertDialogProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
+
+  const isOpen = open ?? uncontrolledOpen;
+
+  const changeOpen = React.useCallback(
+    (next: boolean) => {
+      if (open === undefined) setUncontrolledOpen(next);
+      onOpenChange?.(next);
+    },
+    [open, onOpenChange],
+  );
+
+  return { isOpen, changeOpen };
+}
+
+function useKiraAlertDialogState(
+  props: ResolvedKiraAlertDialogProps,
+  confirmRef: React.RefObject<HTMLButtonElement | null>,
+) {
+  const { confirmDelay, confirmText, loading } = props;
+  const { isOpen, changeOpen } = useAlertDialogOpen(props);
+
+  const operation = React.useRef<KiraAlertDialogOperation>({
+    generation: 0,
+    locked: false,
+  });
+
+  const [typed, setTyped] = React.useState("");
+  const [state, setState] = React.useState<KiraAlertDialogAsyncState>("idle");
+
+  const remaining = useKiraAlertDialogEffects({
+    isOpen,
+    confirmDelay,
+    state,
+    operation,
+    changeOpen,
+    onReopen: () => {
+      setTyped("");
+      setState("idle");
+    },
+  });
+
+  const busy = loading || state === "pending";
+  const committed = state === "success";
+  const hasConfirmText = Boolean(confirmText);
+  const typeGateUnmet = hasConfirmText && typed !== confirmText;
+  const confirmDisabled = busy || committed || typeGateUnmet || remaining > 0;
+
+  const handleOpenChange = (next: boolean, details: { cancel: () => void }) => {
+    if (!next && isOpen && (busy || committed || operation.current.locked)) {
+      details.cancel();
+
+      return;
+    }
+
+    changeOpen(next);
+  };
+
+  const handleConfirm = async () => {
+    const request = operation.current;
+
+    if (!isOpen || confirmDisabled || request.locked || props.action != null)
+      return;
+
+    await runAlertDialogConfirmation({
+      request,
+      confirmRef,
+      setState,
+      onConfirmAsync: props.onConfirmAsync,
+      onConfirm: props.onConfirm,
+    });
+  };
+
+  const statusText = getAlertDialogStatusText({
+    state,
+    errorMessage: props.errorMessage,
+    busy,
+    committed,
+    remaining,
+    typeGateUnmet,
+    confirmText,
+  });
+
+  return {
+    isOpen,
+    handleOpenChange,
+    typed,
+    setTyped,
+    state,
+    busy,
+    committed,
+    confirmDisabled,
+    handleConfirm,
+    statusText,
+  };
+}
+
+type KiraAlertDialogState = ReturnType<typeof useKiraAlertDialogState>;
+
+function KiraAlertDialogBody({
+  props,
+  dialog,
+  inputId,
+  inputRef,
+  statusId,
+}: {
+  props: ResolvedKiraAlertDialogProps;
+  dialog: KiraAlertDialogState;
+  inputId: string;
+  inputRef: React.RefObject<HTMLInputElement | null>;
+  statusId: string;
+}) {
+  return (
+    <>
+      {props.children}
+      {Boolean(props.confirmText) && (
+        <div data-slot="alert-dialog-confirm-field" className="space-y-1.5">
+          <label
+            data-slot="alert-dialog-confirm-label"
+            htmlFor={inputId}
+            className="text-sm text-muted-foreground"
+          >
+            Type{" "}
+            <span
+              data-slot="alert-dialog-confirm-value"
+              className="font-mono font-medium"
+            >
+              {props.confirmText}
+            </span>{" "}
+            to confirm
+          </label>
+          <Input
+            ref={inputRef}
+            id={inputId}
+            value={dialog.typed}
+            disabled={dialog.busy || dialog.committed}
+            autoComplete="off"
+            aria-describedby={statusId}
+            onChange={(event) => dialog.setTyped(event.target.value)}
+          />
+        </div>
+      )}
+      <output
+        data-slot="alert-dialog-status"
+        id={statusId}
+        aria-atomic="true"
+        className={
+          dialog.statusText
+            ? cn(
+                "block min-h-5 text-sm tabular-nums",
+                dialog.state === "error"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )
+            : "sr-only"
+        }
+      >
+        {dialog.statusText}
+      </output>
+    </>
+  );
+}
+
+function getConfirmButtonContent(
+  committed: boolean,
+  busy: boolean,
+  confirmLabel: string,
+) {
+  if (committed) {
+    return (
+      <>
+        <IconCircleCheck
+          data-slot="alert-dialog-success-icon"
+          aria-hidden="true"
+        />
+        Done
+      </>
+    );
+  }
+
+  if (busy) return "Working...";
+
+  return confirmLabel;
+}
+
+function KiraAlertDialogFooter({
+  props,
+  dialog,
+  cancelRef,
+  confirmRef,
+  statusId,
+}: {
+  props: ResolvedKiraAlertDialogProps;
+  dialog: KiraAlertDialogState;
+  cancelRef: React.RefObject<HTMLButtonElement | null>;
+  confirmRef: React.RefObject<HTMLButtonElement | null>;
+  statusId: string;
+}) {
+  return (
+    <AlertDialogFooter>
+      <AlertDialogCancel
+        ref={cancelRef}
+        disabled={dialog.busy || dialog.committed}
+        onClick={props.onCancel}
+      >
+        {props.cancelLabel}
+      </AlertDialogCancel>
+      {props.action ?? (
+        <AlertDialogAction
+          variant={props.variant === "destructive" ? "destructive" : "default"}
+          ref={confirmRef}
+          focusableWhenDisabled
+          closeOnClick={false}
+          loading={dialog.busy}
+          disabled={dialog.confirmDisabled}
+          onClick={dialog.handleConfirm}
+          shortcut={props.shortcut}
+          aria-keyshortcuts={
+            props.shortcut ? "Control+Enter Meta+Enter" : undefined
+          }
+          aria-describedby={statusId}
+        >
+          {getConfirmButtonContent(
+            dialog.committed,
+            dialog.busy,
+            props.confirmLabel,
+          )}
+        </AlertDialogAction>
+      )}
+    </AlertDialogFooter>
+  );
+}
+
+function KiraAlertDialogPopup({
+  props,
+  dialog,
+  triggerRef,
+  confirmRef,
+}: {
+  props: ResolvedKiraAlertDialogProps;
+  dialog: KiraAlertDialogState;
+  triggerRef: React.RefObject<HTMLButtonElement | null>;
+  confirmRef: React.RefObject<HTMLButtonElement | null>;
+}) {
+  const inputId = React.useId();
+  const statusId = React.useId();
+  const cancelRef = React.useRef<HTMLButtonElement>(null);
+  const inputRef = React.useRef<HTMLInputElement>(null);
+  const MediaIcon = alertDialogStatusIcons[props.variant];
+
+  return (
+    <AlertDialogContent
+      size={props.size}
+      aria-busy={dialog.busy || undefined}
+      initialFocus={() =>
+        props.confirmText ? inputRef.current : cancelRef.current
+      }
+      finalFocus={props.trigger ? triggerRef : undefined}
+      onKeyDown={(event) => {
+        if (
+          props.action == null &&
+          props.shortcut &&
+          event.key === "Enter" &&
+          (event.metaKey || event.ctrlKey) &&
+          !event.repeat &&
+          !event.nativeEvent.isComposing
+        ) {
+          event.preventDefault();
+          void dialog.handleConfirm();
+        }
+      }}
+    >
+      <AlertDialogHeader>
+        <AlertDialogMedia variant={props.variant}>
+          <MediaIcon data-slot="alert-dialog-media-icon" aria-hidden />
+        </AlertDialogMedia>
+        <AlertDialogTitle>{props.title}</AlertDialogTitle>
+        {props.description && (
+          <AlertDialogDescription>{props.description}</AlertDialogDescription>
+        )}
+      </AlertDialogHeader>
+      <KiraAlertDialogBody
+        props={props}
+        dialog={dialog}
+        inputId={inputId}
+        inputRef={inputRef}
+        statusId={statusId}
+      />
+      <KiraAlertDialogFooter
+        props={props}
+        dialog={dialog}
+        cancelRef={cancelRef}
+        confirmRef={confirmRef}
+        statusId={statusId}
+      />
+      {props.showCloseButton && (
+        <AlertDialogClose disabled={dialog.busy || dialog.committed} />
+      )}
+    </AlertDialogContent>
+  );
+}
+
+function KiraAlertDialog(input: KiraAlertDialogProps) {
+  const props = resolveKiraAlertDialogProps(input);
+  const triggerRef = React.useRef<HTMLButtonElement>(null);
+  const confirmRef = React.useRef<HTMLButtonElement>(null);
+  const dialog = useKiraAlertDialogState(props, confirmRef);
+
+  return (
+    <AlertDialog open={dialog.isOpen} onOpenChange={dialog.handleOpenChange}>
+      {props.trigger && (
+        <AlertDialogTrigger ref={triggerRef} render={props.trigger} />
+      )}
+      <KiraAlertDialogPopup
+        props={props}
+        dialog={dialog}
+        triggerRef={triggerRef}
+        confirmRef={confirmRef}
+      />
+    </AlertDialog>
+  );
 }
 
 export {
@@ -671,652 +1134,3 @@ export type {
   AlertDialogWarningProps,
   KiraAlertDialogProps,
 };
-
-type renderBuildBodySectionPart1Args = {
-  children: KiraAlertDialogProps["children"];
-  confirmText: KiraAlertDialogProps["confirmText"];
-  inputId: string;
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  typed: string;
-  busy: boolean;
-  committed: boolean;
-  statusId: string;
-  setTyped: React.Dispatch<React.SetStateAction<string>>;
-  state: "error" | "idle" | "pending" | "success";
-  statusText: string;
-};
-
-function renderBuildBodySectionPart1({
-  children,
-  confirmText,
-  inputId,
-  inputRef,
-  typed,
-  busy,
-  committed,
-  statusId,
-  setTyped,
-  state,
-  statusText,
-}: renderBuildBodySectionPart1Args) {
-  return (
-    <>
-      {children}
-      {confirmText != null && (
-        <div data-slot="alert-dialog-confirm-field" className="space-y-1.5">
-          <label
-            data-slot="alert-dialog-confirm-label"
-            htmlFor={inputId}
-            className="text-sm text-muted-foreground"
-          >
-            Type{" "}
-            <span
-              data-slot="alert-dialog-confirm-value"
-              className="font-mono font-medium"
-            >
-              {confirmText}
-            </span>{" "}
-            to confirm
-          </label>
-          <Input
-            ref={inputRef}
-            id={inputId}
-            value={typed}
-            disabled={busy || committed}
-            autoComplete="off"
-            aria-describedby={statusId}
-            onChange={(event) => setTyped(event.target.value)}
-          />
-        </div>
-      )}
-      <output
-        data-slot="alert-dialog-status"
-        id={statusId}
-
-        aria-atomic="true"
-        className={`block ${cn(
-          "min-h-5 text-sm tabular-nums",
-          state === "error" ? "text-destructive" : "text-muted-foreground",
-        )}`}
-      >
-        {statusText}
-      </output>
-    </>
-  );
-}
-
-type renderBuildFooterSectionPart2Args = {
-  cancelRef: React.RefObject<HTMLButtonElement | null>;
-  busy: boolean;
-  committed: boolean;
-  onCancel: KiraAlertDialogProps["onCancel"];
-  cancelLabel: string;
-  action: KiraAlertDialogProps["action"];
-  variant: "success" | "destructive" | "warning" | "info";
-  confirmRef: React.RefObject<HTMLButtonElement | null>;
-  confirmDisabled: boolean;
-  handleConfirm: () => Promise<void>;
-  shortcut: KiraAlertDialogProps["shortcut"];
-  statusId: string;
-  resolveValue1: () => string | React.JSX.Element;
-};
-
-function renderBuildFooterSectionPart2({
-  cancelRef,
-  busy,
-  committed,
-  onCancel,
-  cancelLabel,
-  action,
-  variant,
-  confirmRef,
-  confirmDisabled,
-  handleConfirm,
-  shortcut,
-  statusId,
-  resolveValue1,
-}: renderBuildFooterSectionPart2Args) {
-  return (
-    <AlertDialogFooter>
-      <AlertDialogCancel
-        ref={cancelRef}
-        disabled={busy || committed}
-        onClick={onCancel}
-      >
-        {cancelLabel}
-      </AlertDialogCancel>
-      {action ?? (
-        <AlertDialogAction
-          variant={variant === "destructive" ? "destructive" : "default"}
-          ref={confirmRef}
-          focusableWhenDisabled
-          closeOnClick={false}
-          loading={busy}
-          disabled={confirmDisabled}
-          onClick={handleConfirm}
-          shortcut={shortcut}
-          aria-keyshortcuts={shortcut ? "Control+Enter Meta+Enter" : undefined}
-          aria-describedby={statusId}
-        >
-          {resolveValue1()}
-        </AlertDialogAction>
-      )}
-    </AlertDialogFooter>
-  );
-}
-
-type renderKiraAlertDialogSectionPart3Args = {
-  isOpen: boolean;
-  busy: boolean;
-  committed: boolean;
-  operation: React.RefObject<{ generation: number; locked: boolean }>;
-  changeOpen: (next: boolean) => void;
-  trigger: KiraAlertDialogProps["trigger"];
-  triggerRef: React.RefObject<HTMLButtonElement | null>;
-  size: "default" | "sm" | "lg" | "xl";
-  confirmText: KiraAlertDialogProps["confirmText"];
-  cancelRef: React.RefObject<HTMLButtonElement | null>;
-  inputRef: React.RefObject<HTMLInputElement | null>;
-  shortcut: KiraAlertDialogProps["shortcut"];
-  handleConfirm: () => Promise<void>;
-  buildHeader: () => React.JSX.Element;
-  buildBody: () => React.JSX.Element;
-  buildFooter: () => React.JSX.Element;
-  showCloseButton: boolean;
-};
-
-function RenderKiraAlertDialogSectionPart3({
-  isOpen,
-  busy,
-  committed,
-  operation,
-  changeOpen,
-  trigger,
-  triggerRef,
-  size,
-  confirmText,
-  cancelRef,
-  inputRef,
-  shortcut,
-  handleConfirm,
-  buildHeader,
-  buildBody,
-  buildFooter,
-  showCloseButton,
-}: renderKiraAlertDialogSectionPart3Args) {
-  return (
-    <AlertDialog
-      open={isOpen}
-      onOpenChange={(next, details) => {
-        if (
-          !next &&
-          isOpen &&
-          (busy || committed || operation.current.locked)
-        ) {
-          details.cancel();
-
-          return;
-        }
-
-        changeOpen(next);
-      }}
-    >
-      {trigger && <AlertDialogTrigger ref={triggerRef} render={trigger} />}
-      <AlertDialogContent
-        size={size}
-        aria-busy={busy || undefined}
-        initialFocus={() =>
-          confirmText == null ? cancelRef.current : inputRef.current
-        }
-        finalFocus={trigger ? triggerRef : undefined}
-        onKeyDown={(event) => {
-          if (
-            shortcut &&
-            event.key === "Enter" &&
-            (event.metaKey || event.ctrlKey) &&
-            !event.repeat &&
-            !event.nativeEvent.isComposing
-          ) {
-            event.preventDefault();
-            void handleConfirm();
-          }
-        }}
-      >
-        {buildHeader()}
-        {buildBody()}
-        {buildFooter()}
-        {showCloseButton && <AlertDialogClose disabled={busy || committed} />}
-      </AlertDialogContent>
-    </AlertDialog>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const ALERT_DIALOG_OVERLAY_DEFAULTS_1 = {
-  opacity: 50,
-  blur: "xs",
-  color: "black",
-  blurless: false,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const ALERT_DIALOG_ACTION_DEFAULTS_2 = {
-  variant: "default",
-  size: "default",
-  loading: false,
-  confirm: false,
-  closeOnClick: true,
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_ALERT_DIALOG_DEFAULTS_3 = {
-  defaultOpen: false,
-  variant: "info",
-  confirmLabel: "Confirm",
-  cancelLabel: "Cancel",
-  loading: false,
-  size: "default",
-  confirmDelay: 0,
-  errorMessage: "Could not complete the action. Try again.",
-  showCloseButton: false,
-} as const;
-
-function useKiraAlertDialogSetup(input: KiraAlertDialogProps) {
-  const resolvedProps = resolveComponentDefaults(
-    input,
-    KIRA_ALERT_DIALOG_DEFAULTS_3,
-  );
-
-  const { open, defaultOpen, confirmDelay } = resolvedProps;
-
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
-
-  const isOpen = open ?? uncontrolledOpen;
-
-  const inputId = React.useId();
-
-  const statusId = React.useId();
-
-  const cancelRef = React.useRef<HTMLButtonElement>(null);
-
-  const triggerRef = React.useRef<HTMLButtonElement>(null);
-
-  const inputRef = React.useRef<HTMLInputElement>(null);
-
-  const confirmRef = React.useRef<HTMLButtonElement>(null);
-
-  const operation = React.useRef({ generation: 0, locked: false });
-
-  const [typed, setTyped] = React.useState("");
-
-  const [remaining, setRemaining] = React.useState(
-    Math.max(0, Math.ceil(confirmDelay)),
-  );
-
-  const [state, setState] = React.useState<
-    "idle" | "pending" | "success" | "error"
-  >("idle");
-
-  const [previous, setPrevious] = React.useState({
-    open: isOpen,
-    delay: confirmDelay,
-  });
-
-  return {
-    ...resolvedProps,
-    setUncontrolledOpen,
-    isOpen,
-    inputId,
-    statusId,
-    cancelRef,
-    triggerRef,
-    inputRef,
-    confirmRef,
-    operation,
-    typed,
-    setTyped,
-    remaining,
-    setRemaining,
-    state,
-    setState,
-    previous,
-    setPrevious,
-  };
-}
-
-function useKiraAlertDialogState2(
-  model: ReturnType<typeof useKiraAlertDialogSetup>,
-) {
-  const {
-    open,
-    onOpenChange,
-    confirmDelay,
-    setUncontrolledOpen,
-    isOpen,
-    operation,
-    setTyped,
-    setRemaining,
-    state,
-    setState,
-    previous,
-    setPrevious,
-  } = model;
-
-  if (previous.open !== isOpen || previous.delay !== confirmDelay) {
-    setPrevious({ open: isOpen, delay: confirmDelay });
-
-    if (previous.open !== isOpen && isOpen) {
-      setTyped("");
-      setState("idle");
-    }
-
-    setRemaining(Math.max(0, Math.ceil(confirmDelay)));
-  }
-
-  const changeOpen = React.useCallback(
-    (next: boolean) => {
-      if (open === undefined) setUncontrolledOpen(next);
-      onOpenChange?.(next);
-    },
-    [open, onOpenChange, setUncontrolledOpen],
-  );
-
-  // A completion from an earlier opening must never update or close a later one.
-  React.useEffect(() => {
-    const request = operation.current;
-
-    return () => {
-      request.generation += 1;
-      request.locked = false;
-    };
-  }, [isOpen, setUncontrolledOpen, operation]);
-
-  React.useEffect(() => {
-    if (!isOpen || confirmDelay <= 0) return;
-
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === "visible")
-        setRemaining((value) => Math.max(0, value - 1));
-    }, 1000);
-
-    return () => window.clearInterval(timer);
-  }, [isOpen, confirmDelay, operation, setRemaining]);
-
-  const closeAfterSuccess = React.useEffectEvent(() => changeOpen(false));
-
-  React.useEffect(() => {
-    if (!isOpen || state !== "success") return;
-    const timer = window.setTimeout(() => closeAfterSuccess(), 500);
-
-    return () => window.clearTimeout(timer);
-  }, [isOpen, state, setRemaining]);
-
-  return { ...model, changeOpen };
-}
-
-function useKiraAlertDialogState3(
-  model: ReturnType<typeof useKiraAlertDialogState2>,
-) {
-  const {
-    title,
-    description,
-    action,
-    confirmText,
-    variant,
-    loading,
-    errorMessage,
-    isOpen,
-    operation,
-    typed,
-    remaining,
-    state,
-  } = model;
-
-  const busy = loading || state === "pending";
-
-  const committed = state === "success";
-
-  const typeGateUnmet = confirmText != null && typed !== confirmText;
-
-  const confirmDisabled = busy || committed || typeGateUnmet || remaining > 0;
-
-  const handleConfirm = async () => {
-    if (
-      !canStartAlertDialogConfirmation({
-        isOpen,
-        confirmDisabled,
-        locked: operation.current.locked,
-        hasAction: action != null,
-      })
-    )
-      return;
-    await runAlertDialogConfirmation(model);
-  };
-
-  const statusText = getAlertDialogStatusText({
-    state,
-    errorMessage,
-    busy,
-    committed,
-    remaining,
-    typeGateUnmet,
-    confirmText,
-  });
-
-  const MediaIcon = kiraDialogIcons[variant];
-
-  const buildHeader = () => (
-    <AlertDialogHeader>
-      <AlertDialogMedia variant={variant}>
-        <MediaIcon data-slot="alert-dialog-media-icon" aria-hidden />
-      </AlertDialogMedia>
-      <AlertDialogTitle>{title}</AlertDialogTitle>
-      {description && (
-        <AlertDialogDescription>{description}</AlertDialogDescription>
-      )}
-    </AlertDialogHeader>
-  );
-
-  return {
-    ...model,
-    busy,
-    committed,
-    confirmDisabled,
-    handleConfirm,
-    statusText,
-    buildHeader,
-  };
-}
-
-async function runAlertDialogConfirmation(
-  model: ReturnType<typeof useKiraAlertDialogState2>,
-) {
-  const { operation, confirmRef, setState, onConfirmAsync, onConfirm } = model;
-  const request = operation.current;
-  const generation = ++request.generation;
-  request.locked = true;
-  confirmRef.current?.focus();
-  setState("pending");
-
-  try {
-    await (onConfirmAsync ?? onConfirm)?.();
-
-    if (request.generation === generation) setState("success");
-  } catch {
-    if (request.generation === generation) {
-      request.locked = false;
-      setState("error");
-    }
-  }
-}
-
-function getAlertDialogStatusText({
-  state,
-  errorMessage,
-  busy,
-  committed,
-  remaining,
-  typeGateUnmet,
-  confirmText,
-}: {
-  state: string;
-  errorMessage: string;
-  busy: boolean;
-  committed: boolean;
-  remaining: number;
-  typeGateUnmet: boolean;
-  confirmText?: string;
-}) {
-  if (state === "error") return errorMessage;
-
-  if (busy) return "Completing the action. Please wait.";
-
-  if (committed) return "Action completed.";
-
-  if (remaining > 0) return `You can confirm in ${remaining} seconds.`;
-
-  if (typeGateUnmet) return `Enter ${confirmText} to enable confirmation.`;
-
-  return "";
-}
-
-function canStartAlertDialogConfirmation({
-  isOpen,
-  confirmDisabled,
-  locked,
-  hasAction,
-}: {
-  isOpen: boolean;
-  confirmDisabled: boolean;
-  locked: boolean;
-  hasAction: boolean;
-}) {
-  return isOpen && !confirmDisabled && !locked && !hasAction;
-}
-
-function useKiraAlertDialogActions(
-  model: ReturnType<typeof useKiraAlertDialogState3>,
-) {
-  const {
-    onCancel,
-    action,
-    children,
-    shortcut,
-    confirmText,
-    variant,
-    confirmLabel,
-    cancelLabel,
-    inputId,
-    statusId,
-    cancelRef,
-    inputRef,
-    confirmRef,
-    typed,
-    setTyped,
-    state,
-    busy,
-    committed,
-    confirmDisabled,
-    handleConfirm,
-    statusText,
-  } = model;
-
-  const buildBody = () =>
-    renderBuildBodySectionPart1({
-      children,
-      confirmText,
-      inputId,
-      inputRef,
-      typed,
-      busy,
-      committed,
-      statusId,
-      setTyped,
-      state,
-      statusText,
-    });
-
-  const buildFooter = () => {
-    const resolveValue1 = () => {
-      if (committed) {
-        return (
-          <>
-            <IconCircleCheck
-              data-slot="alert-dialog-success-icon"
-              aria-hidden="true"
-            />
-            Done
-          </>
-        );
-      }
-
-      if (busy) {
-        return "Working..." as const;
-      }
-
-      return confirmLabel;
-    };
-
-    return renderBuildFooterSectionPart2({
-      cancelRef,
-      busy,
-      committed,
-      onCancel,
-      cancelLabel,
-      action,
-      variant,
-      confirmRef,
-      confirmDisabled,
-      handleConfirm,
-      shortcut,
-      statusId,
-      resolveValue1,
-    });
-  };
-
-  return { ...model, buildBody, buildFooter };
-}
-
-function renderKiraAlertDialog({
-  trigger,
-  shortcut,
-  confirmText,
-  size,
-  showCloseButton,
-  isOpen,
-  cancelRef,
-  triggerRef,
-  inputRef,
-  operation,
-  changeOpen,
-  busy,
-  committed,
-  handleConfirm,
-  buildHeader,
-  buildBody,
-  buildFooter,
-}: ReturnType<typeof useKiraAlertDialogActions>) {
-  return (
-    <RenderKiraAlertDialogSectionPart3
-      {...{
-        isOpen,
-        busy,
-        committed,
-        operation,
-        changeOpen,
-        trigger,
-        triggerRef,
-        size,
-        confirmText,
-        cancelRef,
-        inputRef,
-        shortcut,
-        handleConfirm,
-        buildHeader,
-        buildBody,
-        buildFooter,
-        showCloseButton,
-      }}
-    />
-  );
-}

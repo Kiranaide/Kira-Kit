@@ -586,18 +586,15 @@ function Grid<T extends GridElement = "div">({
     // SAFETY: the ref's element type follows the selected native tag.
     ref: ref as React.Ref<HTMLElement>,
     props: mergeProps(
-      // SAFETY: data-slot is a native data attribute absent from HTMLAttributes.
+      // SAFETY: data-slot is a native data attribute and style sets a component-owned CSS custom property.
       {
         "data-slot": "grid",
         className: cn(gridVariants({ inline }), responsiveClasses, className),
-      } as React.HTMLAttributes<HTMLElement>,
-      {
-        // SAFETY: this is a component-owned CSS custom property. Numeric lengths use px.
         style: {
           "--kira-grid-min-item-width": gridMinItemWidth(minItemWidth),
           ...style,
         } as React.CSSProperties,
-      },
+      } as React.HTMLAttributes<HTMLElement>,
       props,
     ),
   });
@@ -1267,19 +1264,6 @@ function GridItem<T extends GridItemElement = "div">({
   justifySelf,
   ...props
 }: GridItemProps<T>) {
-  const classes = cn(
-    gridItemVariants(),
-    resolveLayoutResponsive(colSpan, colSpanClasses),
-    resolveLayoutResponsive(rowSpan, rowSpanClasses),
-    resolveLayoutResponsive(colStart, colStartClasses),
-    resolveLayoutResponsive(colEnd, colEndClasses),
-    resolveLayoutResponsive(rowStart, rowStartClasses),
-    resolveLayoutResponsive(rowEnd, rowEndClasses),
-    resolveLayoutResponsive(alignSelf, selfAlignClasses),
-    resolveLayoutResponsive(justifySelf, justifySelfClasses),
-    className,
-  );
-
   return useRender({
     defaultTagName: as ?? "div",
     render,
@@ -1289,7 +1273,18 @@ function GridItem<T extends GridItemElement = "div">({
       // SAFETY: data-slot is a native data attribute absent from HTMLAttributes.
       {
         "data-slot": "grid-item",
-        className: classes,
+        className: cn(
+          gridItemVariants(),
+          resolveLayoutResponsive(colSpan, colSpanClasses),
+          resolveLayoutResponsive(rowSpan, rowSpanClasses),
+          resolveLayoutResponsive(colStart, colStartClasses),
+          resolveLayoutResponsive(colEnd, colEndClasses),
+          resolveLayoutResponsive(rowStart, rowStartClasses),
+          resolveLayoutResponsive(rowEnd, rowEndClasses),
+          resolveLayoutResponsive(alignSelf, selfAlignClasses),
+          resolveLayoutResponsive(justifySelf, justifySelfClasses),
+          className,
+        ),
       } as React.HTMLAttributes<HTMLElement>,
       props,
     ),
@@ -1318,7 +1313,12 @@ function KiraGrid<Item, T extends GridElement = "div">({
   // SAFETY: collection props were removed; the remainder belongs to Grid.
   const gridProps = props as GridProps<T>;
 
-  const itemTag = gridCollectionTag(props);
+  const renderedTag =
+    React.isValidElement(props.render) && isStringProp(props.render.type)
+      ? props.render.type
+      : props.as;
+
+  const itemTag = renderedTag === "ul" || renderedTag === "ol" ? "li" : "div";
 
   return (
     <>
@@ -1370,24 +1370,9 @@ export type {
 };
 
 function gridMinItemWidth(minItemWidth: string | number | undefined) {
-  if (isNumberProp(minItemWidth)) {
-    if (Number.isFinite(minItemWidth) && minItemWidth > 0) {
-      return `${minItemWidth}px`;
-    }
+  if (!isNumberProp(minItemWidth)) return minItemWidth;
 
-    return undefined;
-  }
-
-  return minItemWidth;
-}
-
-function gridCollectionTag<T extends GridElement>(
-  props: GridProps<T>,
-): "li" | "div" {
-  const renderedTag =
-    React.isValidElement(props.render) && isStringProp(props.render.type)
-      ? props.render.type
-      : props.as;
-
-  return renderedTag === "ul" || renderedTag === "ol" ? "li" : "div";
+  return Number.isFinite(minItemWidth) && minItemWidth > 0
+    ? `${minItemWidth}px`
+    : undefined;
 }

@@ -21,8 +21,8 @@ import {
 import { resolveComponentDefaults } from "@/lib/component-utils";
 
 const statsTrendIcons = {
-  positive: IconTrendingUp,
-  negative: IconTrendingDown,
+  up: IconTrendingUp,
+  down: IconTrendingDown,
   neutral: IconMinus,
 };
 
@@ -102,27 +102,11 @@ interface FormatOptions {
   formatter?: (value: number) => string;
 }
 
-function resolveFormatOptions(input: FormatOptions) {
-  const { format, currency, locale, decimals, prefix, suffix, formatter } =
-    resolveComponentDefaults(input, RESOLVE_FORMAT_OPTIONS_DEFAULTS_1);
-
-  return { format, currency, locale, decimals, prefix, suffix, formatter };
-}
-
-function getNumberFormatOptions({
-  format,
-  currency,
-  decimals,
-}: ReturnType<typeof resolveFormatOptions>): Intl.NumberFormatOptions {
-  if (format === "currency") {
-    return {
-      style: "currency",
-      currency,
-      minimumFractionDigits: decimals ?? 0,
-      maximumFractionDigits: decimals ?? 0,
-    };
-  }
-
+function getNumberFormatOptions(
+  format: FormatType,
+  currency: string,
+  decimals?: number,
+): Intl.NumberFormatOptions {
   if (format === "compact") {
     return {
       notation: "compact",
@@ -131,15 +115,25 @@ function getNumberFormatOptions({
     };
   }
 
-  return {
-    minimumFractionDigits: decimals ?? 0,
-    maximumFractionDigits: decimals ?? 0,
-  };
+  const digits = decimals ?? 0;
+  const base = { minimumFractionDigits: digits, maximumFractionDigits: digits };
+
+  return format === "currency"
+    ? { style: "currency", currency, ...base }
+    : base;
 }
 
+const FORMAT_DEFAULTS = {
+  format: "number",
+  currency: "USD",
+  locale: "en-US",
+  prefix: "",
+  suffix: "",
+} as const;
+
 function formatValue(value: number, options: FormatOptions = {}): string {
-  const resolved = resolveFormatOptions(options);
-  const { formatter, prefix, suffix, format, decimals, locale } = resolved;
+  const { format, currency, locale, decimals, prefix, suffix, formatter } =
+    resolveComponentDefaults(options, FORMAT_DEFAULTS);
 
   if (formatter) {
     return prefix + formatter(value) + suffix;
@@ -148,9 +142,10 @@ function formatValue(value: number, options: FormatOptions = {}): string {
   const formatted =
     format === "percentage"
       ? value.toFixed(decimals ?? 1) + "%"
-      : new Intl.NumberFormat(locale, getNumberFormatOptions(resolved)).format(
-          value,
-        );
+      : new Intl.NumberFormat(
+          locale,
+          getNumberFormatOptions(format, currency, decimals),
+        ).format(value);
 
   return prefix + formatted + suffix;
 }
@@ -354,12 +349,48 @@ interface StatsCardSkeletonProps extends React.ComponentPropsWithoutRef<"div"> {
   size?: "sm" | "default" | "lg";
 }
 
+function handleInteractiveCardKeyDown(e: React.KeyboardEvent<HTMLElement>) {
+  if (e.key === "Enter" || e.key === " ") {
+    e.preventDefault();
+    e.currentTarget.click();
+  }
+}
+
+function StatsCardDrawer({
+  open,
+  onOpenChange,
+  title,
+  description,
+  content,
+  children,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title?: string;
+  description?: string;
+  content: React.ReactNode;
+  children: React.ReactNode;
+}) {
+  return (
+    <Drawer open={open} onOpenChange={onOpenChange}>
+      {children}
+      <DrawerContent size="lg">
+        <DrawerHeader>
+          <DrawerTitle>{title || "Details"}</DrawerTitle>
+          {description && <DrawerDescription>{description}</DrawerDescription>}
+        </DrawerHeader>
+        <DrawerBody>{content}</DrawerBody>
+      </DrawerContent>
+    </Drawer>
+  );
+}
+
 const StatsCard = React.forwardRef<HTMLElement, StatsCardProps>(
   (
     {
       className,
       variant,
-      size = "default",
+      size,
       status,
       loading,
       drawerContent,
@@ -374,14 +405,13 @@ const StatsCard = React.forwardRef<HTMLElement, StatsCardProps>(
   ) => {
     const id = React.useId();
     const [drawerOpen, setDrawerOpen] = React.useState(false);
+    const cardSize = size || "default";
 
     const isInteractive =
       variant === "interactive" || !!onClick || !!drawerContent;
 
     const handleClick = (e: React.MouseEvent<HTMLElement>) => {
-      if (drawerContent) {
-        setDrawerOpen(true);
-      }
+      if (drawerContent) setDrawerOpen(true);
 
       onClick?.(e);
     };
@@ -392,89 +422,60 @@ const StatsCard = React.forwardRef<HTMLElement, StatsCardProps>(
     };
 
     const contextValue = React.useMemo(
-      () => ({ id, isInteractive, size: size || "default" }),
-      [id, isInteractive, size],
+      () => ({ id, isInteractive, size: cardSize }),
+      [id, isInteractive, cardSize],
     );
 
     if (loading) {
       return (
         <StatsCardContext.Provider value={contextValue}>
-          <StatsCardSkeleton className={className} size={size || "default"} />
+          <StatsCardSkeleton className={className} size={cardSize} />
         </StatsCardContext.Provider>
       );
     }
 
-    const cardContent = (
-      <RenderStatsCardPart1
-        {...{
-          ref,
-          isInteractive,
-          id,
-          handleClick,
-          variant,
-          size,
-          status,
-          className,
-          props,
-          children,
-        }}
-      />
-    );
+    const interactiveProps = isInteractive
+      ? {
+          role: "button" as const,
+          tabIndex: 0,
+          onClick: handleClick,
+          onKeyDown: handleInteractiveCardKeyDown,
+        }
+      : undefined;
 
-    if (drawerContent) {
-      return renderStatsCardDrawer({
-        contextValue,
-        drawerOpen,
-        handleDrawerOpenChange,
-        drawerTitle,
-        drawerDescription,
-        drawerContent,
-        cardContent,
-      });
-    }
+    const cardContent = (
+      // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Actionable cards set button role, tabIndex, and Enter/Space activation together; informational cards attach no interaction handlers.
+      <article
+        ref={ref}
+        data-slot="stats-card"
+        aria-labelledby={`${id}-title`}
+        {...interactiveProps}
+        className={cn(statsCardVariants({ variant, size, status, className }))}
+        {...props}
+      >
+        {children}
+      </article>
+    );
 
     return (
       <StatsCardContext.Provider value={contextValue}>
-        {cardContent}
+        {drawerContent ? (
+          <StatsCardDrawer
+            open={drawerOpen}
+            onOpenChange={handleDrawerOpenChange}
+            title={drawerTitle}
+            description={drawerDescription}
+            content={drawerContent}
+          >
+            {cardContent}
+          </StatsCardDrawer>
+        ) : (
+          cardContent
+        )}
       </StatsCardContext.Provider>
     );
   },
 );
-
-function renderStatsCardDrawer({
-  contextValue,
-  drawerOpen,
-  handleDrawerOpenChange,
-  drawerTitle,
-  drawerDescription,
-  drawerContent,
-  cardContent,
-}: {
-  contextValue: StatsCardContextValue;
-  drawerOpen: boolean;
-  handleDrawerOpenChange: (open: boolean) => void;
-  drawerTitle: React.ReactNode;
-  drawerDescription: React.ReactNode;
-  drawerContent: React.ReactNode;
-  cardContent: React.ReactNode;
-}) {
-  return (
-    <StatsCardContext.Provider value={contextValue}>
-      <Drawer open={drawerOpen} onOpenChange={handleDrawerOpenChange}>
-        {cardContent}
-        <DrawerContent size="lg">
-          <DrawerHeader>
-            <DrawerTitle>{drawerTitle || "Details"}</DrawerTitle>
-            {drawerDescription && (
-              <DrawerDescription>{drawerDescription}</DrawerDescription>
-            )}
-          </DrawerHeader>
-          <DrawerBody>{drawerContent}</DrawerBody>
-        </DrawerContent>
-      </Drawer>
-    </StatsCardContext.Provider>
-  );
-}
 
 StatsCard.displayName = "StatsCard";
 
@@ -606,6 +607,26 @@ const StatsCardValue = React.forwardRef<HTMLDivElement, StatsCardValueProps>(
 
 StatsCardValue.displayName = "StatsCardValue";
 
+function describeTrend(value: number) {
+  if (value > 0) {
+    return {
+      direction: "up" as const,
+      sign: "+",
+      label: `Increased by ${Math.abs(value)} percent`,
+    };
+  }
+
+  if (value < 0) {
+    return {
+      direction: "down" as const,
+      sign: "",
+      label: `Decreased by ${Math.abs(value)} percent`,
+    };
+  }
+
+  return { direction: "neutral" as const, sign: "", label: "No change" };
+}
+
 const StatsCardTrend = React.forwardRef<HTMLDivElement, StatsCardTrendProps>(
   (
     {
@@ -619,52 +640,21 @@ const StatsCardTrend = React.forwardRef<HTMLDivElement, StatsCardTrendProps>(
     },
     ref,
   ) => {
-    const resolveTrendDirection = () => {
-      if (isPositive) return "positive" as const;
+    const numericValue = Number(value);
 
-      if (isNegative) return "negative" as const;
-
-      return "neutral" as const;
-    };
-
-    const resolveComputedTrend2 = () => {
-      if (isPositive) {
-        return "up" as const;
-      }
-
-      if (isNegative) {
-        return "down" as const;
-      }
-
-      return "neutral" as const;
-    };
-
-    const resolveScreenReaderText3 = () => {
-      if (isPositive) {
-        return `Increased by ${Math.abs(value)} percent`;
-      }
-
-      if (isNegative) {
-        return `Decreased by ${Math.abs(value)} percent`;
-      }
-
-      return "No change" as const;
-    };
-
-    const isPositive = Number(value) > 0;
-    const isNegative = Number(value) < 0;
-    const isNeutral = Number(value) === 0;
+    const {
+      direction,
+      sign,
+      label: screenReaderText,
+    } = describeTrend(numericValue);
 
     const trendValue =
-      showSign && !isNeutral
-        ? `${isPositive ? "+" : ""}${Number(value)}%`
-        : `${Math.abs(Number(value))}%`;
+      showSign && numericValue !== 0
+        ? `${sign}${numericValue}%`
+        : `${Math.abs(numericValue)}%`;
 
-    const TrendIcon = statsTrendIcons[resolveTrendDirection()];
-
-    const computedTrend = trend || resolveComputedTrend2();
-
-    const screenReaderText = resolveScreenReaderText3();
+    const TrendIcon = statsTrendIcons[direction];
+    const computedTrend = trend || direction;
 
     return (
       <div
@@ -840,75 +830,82 @@ const StatsCardTimeRange = React.forwardRef<
 
 StatsCardTimeRange.displayName = "StatsCardTimeRange";
 
+const skeletonSizeClasses = {
+  sm: {
+    card: "p-3",
+    title: "h-3 w-20",
+    value: "h-6 w-24",
+    trend: "h-3 w-14",
+  },
+  default: {
+    card: "p-4",
+    title: "h-4 w-24",
+    value: "h-8 w-32",
+    trend: "h-4 w-16",
+  },
+  lg: {
+    card: "p-6",
+    title: "h-5 w-28",
+    value: "h-10 w-40",
+    trend: "h-5 w-20",
+  },
+} as const;
+
 const StatsCardSkeleton = React.forwardRef<
   HTMLDivElement,
   StatsCardSkeletonProps
->((input, ref) => {
-  const { className, showSparkline, showIcon, showProgress, size, ...props } =
-    resolveComponentDefaults(input, STATS_CARD_TSX_DEFAULTS_2);
-
-  const resolveClassName4 = () => {
-    if (size === "sm") {
-      return "p-3" as const;
-    }
-
-    if (size === "lg") {
-      return "p-6" as const;
-    }
-
-    return "p-4" as const;
-  };
-
-  const resolveClassName5 = () => {
-    if (size === "sm") {
-      return "h-3 w-20" as const;
-    }
-
-    if (size === "lg") {
-      return "h-5 w-28" as const;
-    }
-
-    return "h-4 w-24" as const;
-  };
-
-  const resolveClassName6 = () => {
-    if (size === "sm") {
-      return "h-6 w-24" as const;
-    }
-
-    if (size === "lg") {
-      return "h-10 w-40" as const;
-    }
-
-    return "h-8 w-32" as const;
-  };
-
-  const resolveClassName7 = () => {
-    if (size === "sm") {
-      return "h-3 w-14" as const;
-    }
-
-    if (size === "lg") {
-      return "h-5 w-20" as const;
-    }
-
-    return "h-4 w-16" as const;
-  };
-
-  return renderStatsCardSkeletonPart2({
+>(
+  (
+    {
+      className,
+      showSparkline = false,
+      showIcon = false,
+      showProgress = false,
+      size,
+      ...props
+    },
     ref,
-    resolveClassName4,
-    className,
-    props,
-    showIcon,
-    resolveClassName5,
-    resolveClassName6,
-    resolveClassName7,
-    showProgress,
-    showSparkline,
-    size,
-  });
-});
+  ) => {
+    const sizes =
+      skeletonSizeClasses[size === "sm" || size === "lg" ? size : "default"];
+
+    return (
+      <div
+        ref={ref}
+        data-slot="stats-card-skeleton"
+        className={cn(
+          "relative overflow-hidden rounded-lg border border-border bg-card shadow-sm motion-safe:animate-pulse",
+          sizes.card,
+          className,
+        )}
+        aria-busy="true"
+        aria-label="Loading stats card"
+        {...props}
+      >
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0 flex-1 space-y-2">
+            {showIcon && <div className="h-10 w-10 rounded-lg bg-muted" />}
+            <div className={cn("max-w-full rounded bg-muted", sizes.title)} />
+            <div className={cn("max-w-full rounded bg-muted", sizes.value)} />
+            <div className={cn("max-w-full rounded bg-muted", sizes.trend)} />
+          </div>
+        </div>
+        {showProgress && (
+          // kira-kit-ignore spacing-scale: data-viz track hairline, not a control height
+          <div className="mt-3 h-1.5 w-full rounded-full bg-muted" />
+        )}
+        {showSparkline && (
+          <div
+            className={cn(
+              "mt-3 w-full rounded bg-muted",
+              size === "lg" ? "h-20" : "h-16",
+            )}
+          />
+        )}
+      </div>
+    );
+  },
+);
 
 StatsCardSkeleton.displayName = "StatsCardSkeleton";
 
@@ -954,152 +951,3 @@ export type {
   FormatType,
   FormatOptions,
 };
-
-type renderStatsCardPart1Args = {
-  ref: React.ForwardedRef<HTMLElement>;
-  isInteractive: boolean;
-  id: string;
-  handleClick: (e: React.MouseEvent<HTMLElement>) => void;
-  variant:
-    | "default"
-    | "gradient"
-    | "outline"
-    | "filled"
-    | "interactive"
-    | "glass"
-    | null
-    | undefined;
-  size: "default" | "sm" | "lg" | null;
-  status:
-    "error" | "default" | "success" | "warning" | "info" | null | undefined;
-  className: string | undefined;
-  props: React.HTMLAttributes<HTMLElement>;
-  children: React.ReactNode;
-};
-
-function RenderStatsCardPart1({
-  ref,
-  isInteractive,
-  id,
-  handleClick,
-  variant,
-  size,
-  status,
-  className,
-  props,
-  children,
-}: renderStatsCardPart1Args) {
-  return (
-    // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Actionable cards set button role, tabIndex, and Enter/Space activation together; informational cards attach no interaction handlers.
-    <article
-      ref={ref}
-      data-slot="stats-card"
-      role={isInteractive ? "button" : undefined}
-
-      aria-labelledby={`${id}-title`}
-      tabIndex={isInteractive ? 0 : undefined}
-      onClick={isInteractive ? handleClick : undefined}
-      onKeyDown={
-        isInteractive
-          ? (e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                e.currentTarget.click();
-              }
-            }
-          : undefined
-      }
-      className={cn(statsCardVariants({ variant, size, status, className }))}
-      {...props}
-    >
-      {children}
-    </article>
-  );
-}
-
-type renderStatsCardSkeletonPart2Args = {
-  ref: React.ForwardedRef<HTMLDivElement>;
-  resolveClassName4: () => "p-3" | "p-4" | "p-6";
-  className: string | undefined;
-  props: React.ComponentPropsWithoutRef<"div">;
-  showIcon: boolean;
-  resolveClassName5: () => "h-3 w-20" | "h-5 w-28" | "h-4 w-24";
-  resolveClassName6: () => "h-6 w-24" | "h-10 w-40" | "h-8 w-32";
-  resolveClassName7: () => "h-3 w-14" | "h-5 w-20" | "h-4 w-16";
-  showProgress: boolean;
-  showSparkline: boolean;
-  size: "default" | "sm" | "lg";
-};
-
-function renderStatsCardSkeletonPart2({
-  ref,
-  resolveClassName4,
-  className,
-  props,
-  showIcon,
-  resolveClassName5,
-  resolveClassName6,
-  resolveClassName7,
-  showProgress,
-  showSparkline,
-  size,
-}: renderStatsCardSkeletonPart2Args) {
-  return (
-    <div
-      ref={ref}
-      data-slot="stats-card-skeleton"
-      className={cn(
-        "relative overflow-hidden rounded-lg border border-border bg-card shadow-sm motion-safe:animate-pulse",
-        resolveClassName4(),
-        className,
-      )}
-      aria-busy="true"
-      aria-label="Loading stats card"
-      {...props}
-    >
-      <div className="flex items-start justify-between gap-2">
-        <div className="min-w-0 flex-1 space-y-2">
-          {showIcon && <div className="h-10 w-10 rounded-lg bg-muted" />}
-          <div
-            className={cn("max-w-full rounded bg-muted", resolveClassName5())}
-          />
-          <div
-            className={cn("max-w-full rounded bg-muted", resolveClassName6())}
-          />
-          <div
-            className={cn("max-w-full rounded bg-muted", resolveClassName7())}
-          />
-        </div>
-      </div>
-      {showProgress && (
-        // kira-kit-ignore spacing-scale: data-viz track hairline, not a control height
-        <div className="mt-3 h-1.5 w-full rounded-full bg-muted" />
-      )}
-      {showSparkline && (
-        <div
-          className={cn(
-            "mt-3 w-full rounded bg-muted",
-            size === "lg" ? "h-20" : "h-16",
-          )}
-        />
-      )}
-    </div>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const RESOLVE_FORMAT_OPTIONS_DEFAULTS_1 = {
-  format: "number",
-  currency: "USD",
-  locale: "en-US",
-  prefix: "",
-  suffix: "",
-} as const;
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const STATS_CARD_TSX_DEFAULTS_2 = {
-  showSparkline: false,
-  showIcon: false,
-  showProgress: false,
-  size: "default",
-} as const;

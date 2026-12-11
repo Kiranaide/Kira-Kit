@@ -5,16 +5,23 @@ import {
   isFunctionProp,
   omitComponentProps,
   resolveComponentDefaults,
+  withOccurrenceKeys,
 } from "@/lib/component-utils";
 import { useId } from "react";
 import {
+  IconCheck,
   IconChevronLeft,
   IconChevronRight,
+  IconEye,
+  IconEyeOff,
+  IconMinimize,
   IconPlayerPause,
   IconPlayerPlay,
+  IconRotateClockwise,
   IconX,
   IconZoomIn,
   IconZoomOut,
+  IconZoomReset,
   IconDownload,
   IconShare,
   IconMaximize,
@@ -188,21 +195,6 @@ interface CarouselProgressBarProps extends React.ComponentPropsWithoutRef<"div">
   animated?: boolean;
 }
 
-/** Image identity follows content, including repeated sources, rather than position. */
-function carouselImageEntries<T extends { src: string; alt: string }>(
-  images: T[],
-) {
-  const occurrences = new Map<string, number>();
-
-  return images.map((image) => {
-    const source = JSON.stringify([image.src, image.alt]);
-    const occurrence = occurrences.get(source) ?? 0;
-    occurrences.set(source, occurrence + 1);
-
-    return { image, id: JSON.stringify([source, occurrence]) };
-  });
-}
-
 interface CarouselThumbnailsProps extends React.ComponentPropsWithoutRef<"div"> {
   images: { src: string; alt: string }[];
 }
@@ -353,14 +345,80 @@ function useCarouselNavigation(api: EmblaCarouselType | undefined) {
   return { selectedIndex, slideCount, canScrollPrev, canScrollNext };
 }
 
-const Carousel = React.forwardRef<HTMLDivElement, CarouselProps>(
-  (input0, input1) => {
-    const state0 = useCarouselSetup(input0, input1);
-    const state1 = useCarouselState2(state0);
-    const state2 = useCarouselState3(state1);
-    const state3 = useCarouselActions(state2);
+function mergeRefs<T>(
+  localRef: React.RefObject<T | null>,
+  forwardedRef: React.ForwardedRef<T>,
+) {
+  return (node: T | null) => {
+    localRef.current = node;
 
-    return renderCarousel(state3);
+    if (isFunctionProp(forwardedRef)) forwardedRef(node);
+    else if (forwardedRef) forwardedRef.current = node;
+  };
+}
+
+const Carousel = React.forwardRef<HTMLDivElement, CarouselProps>(
+  (inputProps, ref) => {
+    const {
+      className,
+      variant,
+      orientation,
+      children,
+      props,
+      containerRef,
+      liveRegionRef,
+      handleMouseEnter,
+      handleMouseLeave,
+      handleKeyDown,
+      contextValue,
+    } = useCarouselState(inputProps);
+
+    const { main, overlayNav, rest } = splitCarouselChildren(children);
+
+    return (
+      <CarouselContext.Provider value={contextValue}>
+        {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The carousel region delegates arrow-key navigation and hover autoplay control; individual slides and navigation buttons retain their own interaction semantics. */}
+        <div
+          ref={mergeRefs(containerRef, ref)}
+          data-slot="carousel"
+          className={cn(carouselVariants({ variant, orientation, className }))}
+
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
+          role="region"
+          aria-roledescription="carousel"
+          aria-label={props["aria-label"] || "Image carousel"}
+          onKeyDown={(e) => {
+            handleKeyDown(e);
+            props.onKeyDown?.(e);
+          }}
+          onMouseEnter={(e) => {
+            handleMouseEnter();
+            props.onMouseEnter?.(e);
+          }}
+          onMouseLeave={(e) => {
+            handleMouseLeave();
+            props.onMouseLeave?.(e);
+          }}
+          {...omitComponentProps(props, [
+            "onKeyDown",
+            "onMouseEnter",
+            "onMouseLeave",
+          ] as const)}
+        >
+          <div
+            ref={liveRegionRef}
+            aria-live="polite"
+            aria-atomic="true"
+            className="sr-only"
+          />
+          <div className="relative">
+            {main}
+            {overlayNav}
+          </div>
+          {rest}
+        </div>
+      </CarouselContext.Provider>
+    );
   },
 );
 
@@ -448,6 +506,7 @@ const CarouselItem = React.forwardRef<HTMLDivElement, CarouselItemProps>(
     const itemVariant = variant ?? contextVariant ?? "default";
     const isActive = index === selectedIndex;
     const isFade = itemVariant === "fade";
+    const isHiddenFadeSlide = isFade && !isActive;
     const isZoom = itemVariant === "zoom";
     const isFlip = itemVariant === "flip";
 
@@ -478,22 +537,24 @@ const CarouselItem = React.forwardRef<HTMLDivElement, CarouselItemProps>(
     }, [isActive, isZoom, isFlip, prefersReducedMotion]);
 
     return (
-      <RenderCarouselItemPart1
-        {...{
-          itemRef,
-          ref,
-          carouselId,
-          index,
-          slideCount,
-          isFade,
-          isActive,
-          itemVariant,
-          className,
-          isFlip,
-          props,
-          children,
-        }}
-      />
+      <div
+        ref={mergeRefs(itemRef, ref)}
+        data-slot="carousel-item"
+        id={`carousel-slide-${carouselId}-${index}`}
+        role="tabpanel"
+        aria-roledescription="slide"
+        aria-label={`Slide ${index + 1} of ${slideCount}`}
+        aria-hidden={isHiddenFadeSlide ? true : undefined}
+        inert={isHiddenFadeSlide ? true : undefined}
+        className={cn(
+          carouselItemVariants({ variant: itemVariant, className }),
+          isFade && (isActive ? "opacity-100 z-10" : "opacity-0 z-0"),
+          isFlip && "transform-style-3d backface-hidden",
+        )}
+        {...props}
+      >
+        {children}
+      </div>
     );
   },
 );
@@ -503,7 +564,7 @@ CarouselItem.displayName = "CarouselItem";
 const CarouselPrevious = React.forwardRef<
   HTMLButtonElement,
   CarouselPreviousProps
->(({ className, variant, position = "absolute", ...props }, ref) => {
+>(({ className, variant, position = "absolute", onClick, ...props }, ref) => {
   const carouselContext = React.useContext(CarouselContext);
   const scrollPrev = carouselContext?.scrollPrev ?? (() => {});
   const canScrollPrev = carouselContext?.canScrollPrev ?? false;
@@ -522,7 +583,10 @@ const CarouselPrevious = React.forwardRef<
             ? "left-4 top-1/2 -translate-y-1/2"
             : "top-4 left-1/2 -translate-x-1/2 rotate-90"),
       )}
-      onClick={scrollPrev}
+      onClick={(e) => {
+        scrollPrev();
+        onClick?.(e);
+      }}
       aria-label="Go to previous slide"
       {...props}
     >
@@ -534,7 +598,7 @@ const CarouselPrevious = React.forwardRef<
 CarouselPrevious.displayName = "CarouselPrevious";
 
 const CarouselNext = React.forwardRef<HTMLButtonElement, CarouselNextProps>(
-  ({ className, variant, position = "absolute", ...props }, ref) => {
+  ({ className, variant, position = "absolute", onClick, ...props }, ref) => {
     const carouselContext = React.useContext(CarouselContext);
     const scrollNext = carouselContext?.scrollNext ?? (() => {});
     const canScrollNext = carouselContext?.canScrollNext ?? false;
@@ -553,7 +617,10 @@ const CarouselNext = React.forwardRef<HTMLButtonElement, CarouselNextProps>(
               ? "right-4 top-1/2 -translate-y-1/2"
               : "bottom-4 left-1/2 -translate-x-1/2 rotate-90"),
         )}
-        onClick={scrollNext}
+        onClick={(e) => {
+          scrollNext();
+          onClick?.(e);
+        }}
         aria-label="Go to next slide"
         {...props}
       >
@@ -568,7 +635,7 @@ CarouselNext.displayName = "CarouselNext";
 const CarouselDots = React.forwardRef<HTMLDivElement, CarouselDotsProps>(
   ({ className, count, children, ...props }, ref) => {
     const carouselContext = useCarousel();
-    const { carouselId, slideCount, selectedIndex, scrollTo } = carouselContext;
+    const { carouselId, slideCount, selectedIndex } = carouselContext;
     const dotCount = count ?? slideCount;
 
     return (
@@ -588,7 +655,6 @@ const CarouselDots = React.forwardRef<HTMLDivElement, CarouselDotsProps>(
                 key={snapIndex}
                 index={snapIndex}
                 isActive={snapIndex === selectedIndex}
-                onClick={() => scrollTo(snapIndex)}
               />
             ),
           )}
@@ -732,12 +798,7 @@ const CarouselProgressBar = React.forwardRef<
 
   return (
     <div
-      ref={(node) => {
-        barRef.current = node;
-
-        if (isFunctionProp(ref)) ref(node);
-        else if (ref) ref.current = node;
-      }}
+      ref={mergeRefs(barRef, ref)}
       data-slot="carousel-progress-bar"
       className={cn(
         "h-1 w-full overflow-hidden rounded-full bg-muted",
@@ -807,9 +868,11 @@ const CarouselThumbnails = React.forwardRef<
       {...props}
     >
       <div ref={thumbnailsRef} className="flex gap-2">
-        {carouselImageEntries(images).map(({ image, id }, index) => (
+        {withOccurrenceKeys(images, (image) =>
+          JSON.stringify([image.src, image.alt]),
+        ).map(({ item: image, key }, index) => (
           <button
-            key={id}
+            key={key}
             type="button"
             role="tab"
             aria-selected={index === selectedIndex}
@@ -836,19 +899,391 @@ const CarouselThumbnails = React.forwardRef<
 
 CarouselThumbnails.displayName = "CarouselThumbnails";
 
+const LIGHTBOX_SLIDESHOW_MS = 4000;
+
+function useLightboxFullscreen(
+  popupRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const [isFullscreen, setIsFullscreen] = React.useState(false);
+
+  React.useEffect(() => {
+    const sync = () => setIsFullscreen(Boolean(document.fullscreenElement));
+
+    document.addEventListener("fullscreenchange", sync);
+
+    return () => document.removeEventListener("fullscreenchange", sync);
+  }, []);
+
+  const toggleFullscreen = React.useCallback(() => {
+    if (typeof document === "undefined") return;
+
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+
+      return;
+    }
+
+    const target = popupRef.current ?? document.documentElement;
+    void target.requestFullscreen?.().catch(() => {});
+  }, [popupRef]);
+
+  return { isFullscreen, toggleFullscreen };
+}
+
+function useLightboxSlideshow({
+  open,
+  isPlaying,
+  imagesLength,
+  prefersReducedMotion,
+  goToNext,
+  progressRef,
+}: {
+  open: boolean;
+  isPlaying: boolean;
+  imagesLength: number;
+  prefersReducedMotion: boolean;
+  goToNext: () => void;
+  progressRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  React.useEffect(() => {
+    if (!open || !isPlaying || imagesLength <= 1) return;
+
+    const timer = window.setInterval(goToNext, LIGHTBOX_SLIDESHOW_MS);
+
+    return () => window.clearInterval(timer);
+  }, [open, isPlaying, imagesLength, goToNext]);
+
+  useGSAP(
+    () => {
+      const bar = progressRef.current;
+
+      if (!bar) return;
+
+      gsap.killTweensOf(bar);
+
+      if (!open || !isPlaying || imagesLength <= 1) {
+        gsap.set(bar, { scaleX: 0 });
+
+        return;
+      }
+
+      gsap.fromTo(
+        bar,
+        { scaleX: 0 },
+        {
+          scaleX: 1,
+          duration: prefersReducedMotion ? 0 : LIGHTBOX_SLIDESHOW_MS / 1000,
+          ease: "none",
+          repeat: -1,
+        },
+      );
+    },
+    { dependencies: [open, isPlaying, imagesLength, prefersReducedMotion] },
+  );
+}
+
+function useLightboxEntranceAnimation({
+  open,
+  prefersReducedMotion,
+  backdropRef,
+  containerRef,
+}: {
+  open: boolean;
+  prefersReducedMotion: boolean;
+  backdropRef: React.RefObject<HTMLDivElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+}) {
+  useGSAP(
+    () => {
+      if (!open || prefersReducedMotion) return;
+
+      if (backdropRef.current) {
+        gsap.fromTo(
+          backdropRef.current,
+          { opacity: 0 },
+          { opacity: 1, duration: 0.24, ease: "power2.out" },
+        );
+      }
+
+      if (containerRef.current) {
+        gsap.fromTo(
+          containerRef.current,
+          { opacity: 0, scale: 0.96 },
+          {
+            opacity: 1,
+            scale: 1,
+            duration: 0.28,
+            ease: "power3.out",
+            clearProps: "scale,opacity",
+          },
+        );
+      }
+    },
+    { dependencies: [open, prefersReducedMotion] },
+  );
+}
+
+function useLightboxChromeState(
+  open: boolean,
+  imagesLength: number,
+  prefersReducedMotion: boolean,
+  goToNext: () => void,
+  popupRef: React.RefObject<HTMLDivElement | null>,
+  progressRef: React.RefObject<HTMLDivElement | null>,
+) {
+  const [showKeyboardHelp, setShowKeyboardHelp] = React.useState(false);
+  const [isSlideshowPlaying, setIsSlideshowPlaying] = React.useState(false);
+  const [chromeHidden, setChromeHidden] = React.useState(false);
+  const { isFullscreen, toggleFullscreen } = useLightboxFullscreen(popupRef);
+
+  useLightboxSlideshow({
+    open,
+    isPlaying: isSlideshowPlaying,
+    imagesLength,
+    prefersReducedMotion,
+    goToNext,
+    progressRef,
+  });
+
+  const toggleSlideshow = React.useCallback(
+    () => setIsSlideshowPlaying((prev) => !prev),
+    [],
+  );
+
+  const toggleChrome = React.useCallback(
+    () => setChromeHidden((prev) => !prev),
+    [],
+  );
+
+  return {
+    showKeyboardHelp,
+    setShowKeyboardHelp,
+    isSlideshowPlaying,
+    setIsSlideshowPlaying,
+    toggleSlideshow,
+    chromeHidden,
+    setChromeHidden,
+    toggleChrome,
+    isFullscreen,
+    toggleFullscreen,
+  };
+}
+
+function useLightboxNavigation({
+  imagesLength,
+  initialIndex,
+  emblaApi,
+  resetTransform,
+}: {
+  imagesLength: number;
+  initialIndex: number;
+  emblaApi: EmblaCarouselType | undefined;
+  resetTransform: () => void;
+}) {
+  const [currentIndex, setCurrentIndex] = React.useState(initialIndex);
+
+  const goToImage = React.useCallback(
+    (index: number) => {
+      if (imagesLength === 0) return;
+
+      const next = ((index % imagesLength) + imagesLength) % imagesLength;
+
+      setCurrentIndex(next);
+      resetTransform();
+      emblaApi?.scrollTo(next);
+    },
+    [emblaApi, imagesLength, resetTransform],
+  );
+
+  const safeIndex =
+    imagesLength > 0
+      ? ((currentIndex % imagesLength) + imagesLength) % imagesLength
+      : 0;
+
+  const goToNext = React.useCallback(
+    () => goToImage(safeIndex + 1),
+    [goToImage, safeIndex],
+  );
+
+  return { currentIndex: safeIndex, setCurrentIndex, goToImage, goToNext };
+}
+
+function useLightboxRefs() {
+  const popupRef = React.useRef<HTMLDivElement>(null);
+  const backdropRef = React.useRef<HTMLDivElement>(null);
+  const imageRef = React.useRef<HTMLImageElement>(null);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const progressRef = React.useRef<HTMLDivElement>(null);
+
+  return { popupRef, backdropRef, imageRef, containerRef, progressRef };
+}
+
+function useCarouselLightboxState({
+  images,
+  initialIndex,
+  open,
+  onOpenChange,
+}: {
+  images: CarouselLightboxProps["images"];
+  initialIndex: number;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const { emblaApi, prefersReducedMotion } = useCarousel();
+  const refs = useLightboxRefs();
+
+  const zoomPan = useLightboxZoomAndPan({
+    imageRef: refs.imageRef,
+    containerRef: refs.containerRef,
+    prefersReducedMotion,
+  });
+
+  const nav = useLightboxNavigation({
+    imagesLength: images.length,
+    initialIndex,
+    emblaApi,
+    resetTransform: zoomPan.resetTransform,
+  });
+
+  const chrome = useLightboxChromeState(
+    open,
+    images.length,
+    prefersReducedMotion,
+    nav.goToNext,
+    refs.popupRef,
+    refs.progressRef,
+  );
+
+  const touch = useLightboxTouch({
+    zoom: zoomPan.zoom,
+    position: zoomPan.position,
+    currentIndex: nav.currentIndex,
+    setZoom: zoomPan.setZoom,
+    setPosition: zoomPan.setPosition,
+    goToImage: nav.goToImage,
+    onOpenChange,
+  });
+
+  useResetCarouselLightboxSession({
+    open,
+    initialIndex,
+    setCurrentIndex: nav.setCurrentIndex,
+    zoomPan,
+    setSwipeOffset: touch.setSwipeOffset,
+    chrome,
+  });
+
+  useLightboxEntranceAnimation({
+    open,
+    prefersReducedMotion,
+    backdropRef: refs.backdropRef,
+    containerRef: refs.containerRef,
+  });
+
+  const actions = useLightboxActions({
+    images,
+    currentIndex: nav.currentIndex,
+    goToImage: nav.goToImage,
+    zoomPan,
+    chrome,
+  });
+
+  return {
+    prefersReducedMotion,
+    currentIndex: nav.currentIndex,
+    ...chrome,
+    ...refs,
+    goToImage: nav.goToImage,
+    zoomPan,
+    touch,
+    actions,
+  };
+}
+
 const CarouselLightbox = React.forwardRef<
   HTMLDivElement,
   CarouselLightboxProps
->((input0, input1) => {
-  const state0 = useCarouselLightboxSetup(input0, input1);
-  const state1 = useCarouselLightboxState2(state0);
-  const state2 = useCarouselLightboxState3(state1);
-  const state3 = useCarouselLightboxState4(state2);
-  const state4 = useCarouselLightboxState5(state3);
-  const state5 = useCarouselLightboxActions(state4);
+>(
+  (
+    { className, images, initialIndex = 0, open, onOpenChange, ...props },
+    ref,
+  ) => {
+    const state = useCarouselLightboxState({
+      images,
+      initialIndex,
+      open,
+      onOpenChange,
+    });
 
-  return renderCarouselLightbox(state5);
-});
+    const { popupRef, backdropRef, progressRef, containerRef, imageRef } =
+      state;
+
+    const activeTitle = images[state.currentIndex]?.title;
+
+    return (
+      <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Backdrop
+            ref={backdropRef}
+            data-slot="carousel-lightbox-backdrop"
+            className="fixed inset-0 z-50 bg-black/95 backdrop-blur-md"
+          />
+          <DialogPrimitive.Popup
+            ref={mergeRefs(popupRef, ref)}
+            data-slot="carousel-lightbox"
+            className={cn("fixed inset-0 z-50 outline-none", className)}
+            onKeyDown={state.actions.handleKeyDown}
+            {...props}
+          >
+            <div className="pointer-events-none absolute inset-0">
+              <div className="pointer-events-auto relative flex h-full w-full items-center justify-center">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 z-60 h-0.5 bg-white/10"
+                >
+                  <div
+                    ref={progressRef}
+                    className="h-full w-full origin-left bg-white/90"
+                    style={{ transform: "scaleX(0)" }}
+                  />
+                </div>
+                <LightboxViewport
+                  containerRef={containerRef}
+                  imageRef={imageRef}
+                  images={images}
+                  currentIndex={state.currentIndex}
+                  prefersReducedMotion={state.prefersReducedMotion}
+                  zoomPan={state.zoomPan}
+                  touch={state.touch}
+                  onBackdropClick={() => onOpenChange(false)}
+                />
+                <LightboxChrome
+                  imagesLength={images.length}
+                  activeTitle={activeTitle}
+                  state={state}
+                  onClose={() => onOpenChange(false)}
+                />
+                <LightboxBottomDock
+                  images={images}
+                  currentIndex={state.currentIndex}
+                  activeTitle={activeTitle}
+                  chromeHidden={state.chromeHidden}
+                  prefersReducedMotion={state.prefersReducedMotion}
+                  goToImage={state.goToImage}
+                />
+              </div>
+            </div>
+            {state.showKeyboardHelp && (
+              <LightboxKeyboardHelp
+                onClose={() => state.setShowKeyboardHelp(false)}
+              />
+            )}
+          </DialogPrimitive.Popup>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    );
+  },
+);
 
 CarouselLightbox.displayName = "CarouselLightbox";
 
@@ -869,8 +1304,15 @@ const CarouselImage = React.forwardRef<HTMLImageElement, CarouselImageProps>(
     },
     ref,
   ) => {
+    const [prevSrc, setPrevSrc] = React.useState(src);
     const [isLoading, setIsLoading] = React.useState(true);
     const [error, setError] = React.useState(false);
+
+    if (src !== prevSrc) {
+      setPrevSrc(src);
+      setIsLoading(true);
+      setError(false);
+    }
 
     const handleLoad = (e: React.SyntheticEvent<HTMLImageElement>) => {
       setIsLoading(false);
@@ -889,7 +1331,7 @@ const CarouselImage = React.forwardRef<HTMLImageElement, CarouselImageProps>(
         {isLoading && showSkeleton && (
           <div
             className={cn(
-              "absolute inset-0 bg-muted animate-pulse",
+              "absolute inset-0 bg-muted animate-pulse motion-reduce:animate-none",
               skeletonClassName,
             )}
           >
@@ -948,7 +1390,7 @@ const CarouselCounter = React.forwardRef<HTMLDivElement, CarouselCounterProps>(
         className={cn("text-sm text-muted-foreground", className)}
         {...props}
       >
-        {selectedIndex + 1} / {slideCount}
+        {slideCount > 0 ? selectedIndex + 1 : 0} / {slideCount}
       </div>
     );
   },
@@ -1001,19 +1443,28 @@ function KiraCarousel(inputProps: KiraCarouselProps) {
     thumbnails: false,
   });
 
-  return renderKiraCarouselSectionPart6({
-    className,
-    autoplay,
-    props,
-    items,
-    itemClassName,
-    arrows,
-    counter,
-    dots,
-    progressBar,
-    thumbnails,
-    thumbnailImages,
-  });
+  return (
+    <Carousel className={className} autoplay={autoplay} {...props}>
+      <CarouselContent>
+        {React.Children.map(items, (item) => (
+          <CarouselItem className={itemClassName}>{item}</CarouselItem>
+        ))}
+      </CarouselContent>
+      {arrows && <CarouselPrevious />}
+      {arrows && <CarouselNext />}
+      {counter && <CarouselCounter className="mt-2 text-center" />}
+      {dots && <CarouselDots className="mt-4" />}
+      {progressBar && <CarouselProgressBar className="mt-2" />}
+      {autoplay && (
+        <div className="mt-2 flex justify-center">
+          <CarouselAutoplayButton />
+        </div>
+      )}
+      {thumbnails && thumbnailImages && (
+        <CarouselThumbnails className="mt-2" images={thumbnailImages} />
+      )}
+    </Carousel>
+  );
 }
 
 KiraCarousel.displayName = "KiraCarousel";
@@ -1059,209 +1510,340 @@ export type {
   KiraCarouselProps,
 };
 
-type renderCarouselItemPart1Args = {
-  itemRef: React.RefObject<HTMLDivElement | null>;
-  ref: React.ForwardedRef<HTMLDivElement>;
-  carouselId: string;
-  index: number;
-  slideCount: number;
-  isFade: boolean;
-  isActive: boolean;
-  itemVariant: "default" | "cards" | "fade" | "peek" | "zoom" | "flip";
-  className: string | undefined;
-  isFlip: boolean;
-  props: React.ComponentPropsWithoutRef<"div">;
-  children: React.ReactNode;
-};
+const LIGHTBOX_CHROME_BUTTON_CLASS =
+  "inline-flex h-8 w-8 items-center justify-center rounded-full text-white/85 transition-[background-color,color,transform] hover:bg-white/15 hover:text-white active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white disabled:pointer-events-none disabled:opacity-40";
 
-function RenderCarouselItemPart1({
-  itemRef,
-  ref,
-  carouselId,
-  index,
-  slideCount,
-  isFade,
-  isActive,
-  itemVariant,
-  className,
-  isFlip,
-  props,
+const LIGHTBOX_SHORTCUTS = [
+  ["← / →", "Previous / Next image"],
+  ["+ / −", "Zoom in / out"],
+  ["Scroll", "Wheel zoom"],
+  ["0", "Reset zoom & rotation"],
+  ["R", "Rotate 90° clockwise"],
+  ["Space", "Play / pause slideshow"],
+  ["F", "Toggle fullscreen"],
+  ["H", "Hide / show controls"],
+  ["?", "Toggle shortcuts"],
+  ["Esc", "Close help or lightbox"],
+] as const;
+
+type LightboxState = ReturnType<typeof useCarouselLightboxState>;
+
+function LightboxIconButton({
+  label,
+  disabled,
+  pressed,
+  onClick,
   children,
-}: renderCarouselItemPart1Args) {
+}: {
+  label: string;
+  disabled?: boolean;
+  pressed?: boolean;
+  onClick: () => void | Promise<void>;
+  children: React.ReactNode;
+}) {
   return (
-    <div
-      ref={(node) => {
-        itemRef.current = node;
-
-        if (isFunctionProp(ref)) ref(node);
-        else if (ref) ref.current = node;
-      }}
-      data-slot="carousel-item"
-      id={`carousel-slide-${carouselId}-${index}`}
-      role="tabpanel"
-      aria-roledescription="slide"
-      aria-label={`Slide ${index + 1} of ${slideCount}`}
-      aria-hidden={isFade && !isActive ? true : undefined}
-      inert={isFade && !isActive ? true : undefined}
-      className={cn(
-        carouselItemVariants({ variant: itemVariant, className }),
-        isFade && (isActive ? "opacity-100 z-10" : "opacity-0 z-0"),
-        isFlip && "transform-style-3d backface-hidden",
-      )}
-      {...props}
+    <button
+      type="button"
+      className={LIGHTBOX_CHROME_BUTTON_CLASS}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={label}
     >
       {children}
-    </div>
+    </button>
   );
 }
 
-type renderCarouseltsxSectionPart2Args = {
-  chromeButtonClass: "inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:bg-white/20 disabled:opacity-50";
-  setZoom: React.Dispatch<React.SetStateAction<number>>;
-  zoom: number;
-  setPosition: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
-  handleDownload: () => Promise<void>;
-  handleShare: () => Promise<void>;
-  setShowKeyboardHelp: React.Dispatch<React.SetStateAction<boolean>>;
-};
+function LightboxZoomControls({ zoomPan }: { zoomPan: LightboxZoomPan }) {
+  const isTransformed = zoomPan.zoom > 1 || zoomPan.rotation % 360 !== 0;
 
-function renderCarouseltsxSectionPart2({
-  chromeButtonClass,
-  setZoom,
-  zoom,
-  setPosition,
-  handleDownload,
-  handleShare,
-  setShowKeyboardHelp,
-}: renderCarouseltsxSectionPart2Args) {
   return (
-    <div className="absolute top-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full bg-white/10 p-1">
+    <>
+      <LightboxIconButton
+        label="Zoom out"
+        disabled={zoomPan.zoom <= 1}
+        onClick={() => zoomPan.setZoom((prev) => Math.max(prev - 0.5, 1))}
+      >
+        <IconZoomOut className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
       <button
         type="button"
-        className={chromeButtonClass}
-        onClick={() => setZoom((prev) => Math.max(prev - 0.5, 1))}
-        disabled={zoom <= 1}
-        aria-label="Zoom out"
+        onClick={zoomPan.resetTransform}
+        disabled={!isTransformed}
+        aria-label="Reset zoom and rotation"
+        className="min-w-12 rounded-full px-1.5 py-1 text-center text-xs font-medium tabular-nums text-white/90 transition-colors hover:bg-white/15 disabled:pointer-events-none disabled:opacity-80"
       >
-        <IconZoomOut className="h-4 w-4" />
+        {Math.round(zoomPan.zoom * 100)}%
       </button>
-      <span className="min-w-12 text-center text-sm text-white">
-        {Math.round(zoom * 100)}%
-      </span>
-      <button
-        type="button"
-        className={chromeButtonClass}
-        onClick={() => setZoom((prev) => Math.min(prev + 0.5, 4))}
-        disabled={zoom >= 4}
-        aria-label="Zoom in"
+      <LightboxIconButton
+        label="Zoom in"
+        disabled={zoomPan.zoom >= 4}
+        onClick={() => zoomPan.setZoom((prev) => Math.min(prev + 0.5, 4))}
       >
-        <IconZoomIn className="h-4 w-4" />
-      </button>
-      <div className="mx-1 h-4 w-px bg-white/30" />
-      <button
-        type="button"
-        className={chromeButtonClass}
-        onClick={() => {
-          setZoom(1);
-          setPosition({ x: 0, y: 0 });
-        }}
-        aria-label="Reset zoom"
+        <IconZoomIn className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
+      <LightboxIconButton
+        label="Reset view"
+        disabled={!isTransformed}
+        onClick={zoomPan.resetTransform}
       >
-        <IconMaximize className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        className={chromeButtonClass}
-        onClick={handleDownload}
-        aria-label="Download image"
+        <IconZoomReset className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
+    </>
+  );
+}
+
+function LightboxToolbar({ state }: { state: LightboxState }) {
+  const { zoomPan, actions } = state;
+
+  return (
+    <div className="flex items-center gap-1 rounded-full border border-white/15 bg-zinc-900/75 px-1.5 py-1 shadow-2xl backdrop-blur-xl">
+      <LightboxZoomControls zoomPan={zoomPan} />
+      <div className="mx-1 h-4 w-px bg-white/20" aria-hidden="true" />
+      <LightboxIconButton
+        label="Rotate clockwise"
+        onClick={zoomPan.rotateClockwise}
       >
-        <IconDownload className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        className={chromeButtonClass}
-        onClick={handleShare}
-        aria-label="Share image"
+        <IconRotateClockwise className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
+      <LightboxIconButton
+        label={state.isSlideshowPlaying ? "Pause slideshow" : "Play slideshow"}
+        pressed={state.isSlideshowPlaying}
+        onClick={state.toggleSlideshow}
       >
-        <IconShare className="h-4 w-4" />
-      </button>
-      <button
-        type="button"
-        className={chromeButtonClass}
-        onClick={() => setShowKeyboardHelp((prev) => !prev)}
-        aria-label="Show keyboard shortcuts"
+        {state.isSlideshowPlaying ? (
+          <IconPlayerPause className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <IconPlayerPlay className="h-4 w-4" aria-hidden="true" />
+        )}
+      </LightboxIconButton>
+      <LightboxIconButton
+        label={state.isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+        pressed={state.isFullscreen}
+        onClick={state.toggleFullscreen}
       >
-        <IconKeyboard className="h-4 w-4" />
-      </button>
+        {state.isFullscreen ? (
+          <IconMinimize className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <IconMaximize className="h-4 w-4" aria-hidden="true" />
+        )}
+      </LightboxIconButton>
+      <LightboxIconButton
+        label={state.chromeHidden ? "Show controls" : "Hide controls"}
+        pressed={state.chromeHidden}
+        onClick={state.toggleChrome}
+      >
+        {state.chromeHidden ? (
+          <IconEye className="h-4 w-4" aria-hidden="true" />
+        ) : (
+          <IconEyeOff className="h-4 w-4" aria-hidden="true" />
+        )}
+      </LightboxIconButton>
+      <div className="mx-1 h-4 w-px bg-white/20" aria-hidden="true" />
+      <LightboxIconButton
+        label="Download image"
+        onClick={actions.handleDownload}
+      >
+        <IconDownload className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
+      <LightboxIconButton
+        label={actions.copied ? "Image link copied" : "Share image"}
+        onClick={actions.handleShare}
+      >
+        {actions.copied ? (
+          <IconCheck className="h-4 w-4 text-emerald-400" aria-hidden="true" />
+        ) : (
+          <IconShare className="h-4 w-4" aria-hidden="true" />
+        )}
+      </LightboxIconButton>
+      <LightboxIconButton
+        label="Show keyboard shortcuts"
+        onClick={() => state.setShowKeyboardHelp((prev) => !prev)}
+      >
+        <IconKeyboard className="h-4 w-4" aria-hidden="true" />
+      </LightboxIconButton>
     </div>
   );
 }
 
-type renderCarouseltsxSectionPart3Args = {
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  zoom: number;
-  isDragging: boolean;
-  swipeOffset: { x: number; y: number };
-  prefersReducedMotion: boolean;
-  handleMouseDown: (e: React.MouseEvent) => void;
-  handleMouseMove: (e: React.MouseEvent) => void;
-  handleMouseUp: () => void;
-  handleTouchStart: (e: React.TouchEvent) => void;
-  handleTouchMove: (e: React.TouchEvent) => void;
-  handleTouchEnd: () => void;
-  handleDoubleTap: () => void;
-  currentIndex: number;
-  images: { src: string; alt: string; title?: string }[];
-  imageRef: React.RefObject<HTMLImageElement | null>;
-};
+type LightboxZoomPan = ReturnType<typeof useLightboxZoomAndPan>;
 
-function renderCarouseltsxSectionPart3({
-  containerRef,
-  zoom,
-  isDragging,
-  swipeOffset,
-  prefersReducedMotion,
-  handleMouseDown,
-  handleMouseMove,
-  handleMouseUp,
-  handleTouchStart,
-  handleTouchMove,
-  handleTouchEnd,
-  handleDoubleTap,
+function LightboxSideArrows({
+  imagesLength,
   currentIndex,
-  images,
-  imageRef,
-}: renderCarouseltsxSectionPart3Args) {
+  chromeFadeClass,
+  goToImage,
+}: {
+  imagesLength: number;
+  currentIndex: number;
+  chromeFadeClass: string;
+  goToImage: (index: number) => void;
+}) {
+  if (imagesLength <= 1) return null;
+
+  const arrowClass = cn(
+    "absolute top-1/2 z-50 inline-flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full border border-white/15 bg-zinc-900/65 text-white shadow-xl backdrop-blur-md transition-[background-color,transform,opacity] hover:scale-105 hover:bg-zinc-800/90 active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100 motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white",
+    chromeFadeClass,
+  );
+
   return (
-    // oxlint-disable-next-line jsx-a11y/no-static-element-interactions -- This image surface provides drag, pinch, and swipe gestures; the enclosing dialog provides equivalent keyboard navigation and zoom controls.
+    <>
+      <button
+        type="button"
+        className={cn(arrowClass, "left-4")}
+        onClick={() => goToImage(currentIndex - 1)}
+        aria-label="Previous image"
+      >
+        <IconChevronLeft className="h-6 w-6" aria-hidden="true" />
+      </button>
+      <button
+        type="button"
+        className={cn(arrowClass, "right-4")}
+        onClick={() => goToImage(currentIndex + 1)}
+        aria-label="Next image"
+      >
+        <IconChevronRight className="h-6 w-6" aria-hidden="true" />
+      </button>
+    </>
+  );
+}
+
+function LightboxChrome({
+  imagesLength,
+  activeTitle,
+  state,
+  onClose,
+}: {
+  imagesLength: number;
+  activeTitle?: string;
+  state: LightboxState;
+  onClose: () => void;
+}) {
+  const chromeFadeClass = cn(
+    "transition-opacity duration-200 motion-reduce:transition-none",
+    state.chromeHidden && "pointer-events-none opacity-0",
+  );
+
+  return (
+    <>
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-0 z-40 h-24 bg-gradient-to-b from-black/70 via-black/30 to-transparent",
+          chromeFadeClass,
+        )}
+        aria-hidden="true"
+      />
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 top-0 z-50 flex items-center justify-between gap-4 px-4 pt-4",
+          chromeFadeClass,
+        )}
+      >
+        <div className="pointer-events-auto flex min-w-0 items-center gap-2 rounded-full border border-white/15 bg-zinc-900/75 px-3 py-1.5 text-xs font-medium tabular-nums text-white/90 shadow-lg backdrop-blur-xl">
+          <span>
+            {imagesLength > 0 ? state.currentIndex + 1 : 0} / {imagesLength}
+          </span>
+          {activeTitle && (
+            <span className="hidden max-w-48 truncate border-l border-white/20 pl-2 text-white/75 md:inline">
+              {activeTitle}
+            </span>
+          )}
+        </div>
+        <div className="pointer-events-auto">
+          <LightboxToolbar state={state} />
+        </div>
+        <button
+          type="button"
+          className="pointer-events-auto inline-flex h-10 w-10 items-center justify-center rounded-full border border-white/15 bg-zinc-900/75 text-white shadow-lg backdrop-blur-xl transition-[background-color,transform] hover:bg-white/20 active:scale-95 motion-reduce:transition-none motion-reduce:active:scale-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+          onClick={onClose}
+          aria-label="Close lightbox"
+        >
+          <IconX className="h-5 w-5" aria-hidden="true" />
+        </button>
+      </div>
+      {state.chromeHidden && (
+        <button
+          type="button"
+          onClick={state.toggleChrome}
+          aria-label="Show lightbox controls"
+          className="absolute top-4 right-4 z-50 inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-zinc-900/60 px-3 text-xs font-medium text-white/80 backdrop-blur-md transition-opacity hover:bg-zinc-900/90 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
+        >
+          <IconEye className="h-4 w-4" aria-hidden="true" />
+          <span>Controls</span>
+        </button>
+      )}
+      <LightboxSideArrows
+        imagesLength={imagesLength}
+        currentIndex={state.currentIndex}
+        chromeFadeClass={chromeFadeClass}
+        goToImage={state.goToImage}
+      />
+    </>
+  );
+}
+
+type LightboxViewportProps = {
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  imageRef: React.RefObject<HTMLImageElement | null>;
+  images: { src: string; alt: string; title?: string }[];
+  currentIndex: number;
+  prefersReducedMotion: boolean;
+  zoomPan: LightboxZoomPan;
+  touch: ReturnType<typeof useLightboxTouch>;
+  onBackdropClick: () => void;
+};
+
+function LightboxViewport({
+  containerRef,
+  imageRef,
+  images,
+  currentIndex,
+  prefersReducedMotion,
+  zoomPan,
+  touch,
+  onBackdropClick,
+}: LightboxViewportProps) {
+  const { zoom, isDragging } = zoomPan;
+  const { swipeOffset } = touch;
+  const swipeScale = Math.max(0.88, 1 - Math.abs(swipeOffset.y) / 1400);
+
+  const handleBackdropClick = (event: React.MouseEvent<HTMLDivElement>) => {
+    if (zoom === 1 && event.target === event.currentTarget) onBackdropClick();
+  };
+
+  return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- This image surface provides drag, pinch, wheel-zoom, and swipe gestures; the enclosing dialog provides equivalent keyboard navigation and zoom controls.
     <div
       ref={containerRef}
       className={cn(
         "relative h-full w-full overflow-hidden touch-none",
-        zoom > 1 ? "cursor-grab" : "cursor-default",
+        zoom > 1 ? "cursor-grab" : "cursor-zoom-in",
         isDragging && "cursor-grabbing",
       )}
       style={{
-        opacity: 1 - Math.abs(swipeOffset.y) / 500,
+        opacity: Math.max(0.25, 1 - Math.abs(swipeOffset.y) / 450),
+        transform: `translateY(${swipeOffset.y}px) scale(${swipeScale})`,
         transition:
-          prefersReducedMotion || (swipeOffset.x === 0 && swipeOffset.y === 0)
+          prefersReducedMotion || swipeOffset.y !== 0
             ? "none"
-            : "opacity 0.3s ease",
+            : "opacity 0.25s ease, transform 0.25s cubic-bezier(0.22, 1, 0.36, 1)",
       }}
-      onMouseDown={handleMouseDown}
-      onMouseMove={handleMouseMove}
-      onMouseUp={handleMouseUp}
-      onMouseLeave={handleMouseUp}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
+      onMouseDown={zoomPan.handleMouseDown}
+      onMouseMove={zoomPan.handleMouseMove}
+      onMouseUp={zoomPan.handleMouseUp}
+      onMouseLeave={zoomPan.handleMouseUp}
+      onDoubleClick={zoomPan.toggleZoom}
+      onClick={handleBackdropClick}
+      onTouchStart={touch.handleTouchStart}
+      onTouchMove={touch.handleTouchMove}
       onTouchEnd={() => {
-        handleTouchEnd();
-        handleDoubleTap();
+        const isTap = Math.hypot(swipeOffset.x, swipeOffset.y) < 10;
+        touch.handleTouchEnd();
+
+        if (isTap) zoomPan.handleDoubleTap();
       }}
     >
-      {/* Sliding track: real slide transition instead of a hard
-                      src swap. translateX = -index*100% + live swipe offset;
-                      zoom/pan transforms apply to the active image only. */}
       <div
         className="flex h-full"
         style={{
@@ -1269,20 +1851,24 @@ function renderCarouseltsxSectionPart3({
           transition:
             prefersReducedMotion || swipeOffset.x !== 0
               ? "none"
-              : "transform 0.3s ease",
+              : "transform 0.32s cubic-bezier(0.22, 1, 0.36, 1)",
         }}
       >
-        {carouselImageEntries(images).map(({ image, id }, index) => (
+        {withOccurrenceKeys(images, (image) =>
+          JSON.stringify([image.src, image.alt]),
+        ).map(({ item: image, key }, index) => (
+          // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Backdrop area outside the image closes the dialog on click; Escape closes via DialogPrimitive.
           <div
-            key={id}
-            className="flex h-full w-full shrink-0 items-center justify-center"
+            key={key}
+            className="flex h-full w-full shrink-0 items-center justify-center p-6 md:p-16"
             aria-hidden={index !== currentIndex}
+            onClick={handleBackdropClick}
           >
             <img
               ref={index === currentIndex ? imageRef : undefined}
               src={image.src}
               alt={image.alt}
-              className="max-h-[85vh] max-w-[90vw] select-none object-contain"
+              className="max-h-[82vh] max-w-[88vw] rounded-lg object-contain shadow-2xl ring-1 ring-white/10 select-none"
               draggable={false}
             />
           </div>
@@ -1292,64 +1878,76 @@ function renderCarouseltsxSectionPart3({
   );
 }
 
-type renderCarouseltsxSectionPart4Args = {
-  images: { src: string; alt: string; title?: string }[];
-  currentIndex: number;
-  goToImage: (index: number) => void;
-};
+function handleLightboxThumbKeyDown(
+  e: React.KeyboardEvent<HTMLButtonElement>,
+  index: number,
+  imagesLength: number,
+  goToImage: (index: number) => void,
+) {
+  if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+  e.preventDefault();
 
-function renderCarouseltsxSectionPart4({
+  const delta = e.key === "ArrowLeft" ? -1 : 1;
+
+  const targetIndex = (index + delta + imagesLength) % imagesLength;
+
+  goToImage(targetIndex);
+  setTimeout(() => {
+    const target = e.currentTarget.parentElement?.children[targetIndex];
+
+    if (target instanceof HTMLElement) target.focus();
+  }, 0);
+}
+
+function LightboxThumbnailStrip({
   images,
   currentIndex,
+  prefersReducedMotion,
   goToImage,
-}: renderCarouseltsxSectionPart4Args) {
+}: {
+  images: { src: string; alt: string; title?: string }[];
+  currentIndex: number;
+  prefersReducedMotion: boolean;
+  goToImage: (index: number) => void;
+}) {
+  const stripRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const activeThumb = stripRef.current?.children[currentIndex];
+
+    if (activeThumb instanceof HTMLElement) {
+      activeThumb.scrollIntoView({
+        behavior: prefersReducedMotion ? "auto" : "smooth",
+        block: "nearest",
+        inline: "center",
+      });
+    }
+  }, [currentIndex, prefersReducedMotion]);
+
+  if (images.length <= 1) return null;
+
   return (
-    <div className="absolute bottom-4 left-1/2 z-50 flex max-w-[80vw] -translate-x-1/2 gap-2 overflow-x-auto rounded-lg bg-white/10 p-2 backdrop-blur-sm">
-      {carouselImageEntries(images).map(({ image, id }, index) => (
+    <div
+      ref={stripRef}
+      className="flex max-w-[82vw] items-center gap-2 overflow-x-auto rounded-2xl border border-white/15 bg-zinc-900/75 p-2 shadow-2xl backdrop-blur-xl scrollbar-none"
+    >
+      {withOccurrenceKeys(images, (image) =>
+        JSON.stringify([image.src, image.alt]),
+      ).map(({ item: image, key }, index) => (
         <button
-          key={id}
+          key={key}
           type="button"
           tabIndex={index === currentIndex ? 0 : -1}
           className={cn(
-            "relative h-12 w-12 shrink-0 overflow-hidden rounded-md border-2 transition-[border-color,box-shadow,opacity] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2",
+            "relative h-12 w-12 shrink-0 overflow-hidden rounded-lg border-2 transition-[border-color,transform,opacity] motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900",
             index === currentIndex
-              ? "border-white"
-              : "border-transparent opacity-50 hover:opacity-100",
+              ? "scale-105 border-white opacity-100 shadow-md motion-reduce:scale-100"
+              : "border-transparent opacity-50 hover:opacity-90",
           )}
           onClick={() => goToImage(index)}
-          onKeyDown={(e) => {
-            if (e.key === "ArrowLeft") {
-              e.preventDefault();
-
-              const prevIndex = (index - 1 + images.length) % images.length;
-
-              goToImage(prevIndex);
-              setTimeout(() => {
-                // SAFETY: parentElement is this thumbnail strip,
-                // its children are exactly the rendered buttons
-                // in index order; optional-chains guard removals.
-                (
-                  e.currentTarget.parentElement?.children[
-                    prevIndex
-                  ] as HTMLElement
-                )?.focus();
-              }, 0);
-            } else if (e.key === "ArrowRight") {
-              e.preventDefault();
-              const nextIndex = (index + 1) % images.length;
-              goToImage(nextIndex);
-              setTimeout(() => {
-                // SAFETY: parentElement is this thumbnail strip,
-                // its children are exactly the rendered buttons
-                // in index order; optional-chains guard removals.
-                (
-                  e.currentTarget.parentElement?.children[
-                    nextIndex
-                  ] as HTMLElement
-                )?.focus();
-              }, 0);
-            }
-          }}
+          onKeyDown={(e) =>
+            handleLightboxThumbKeyDown(e, index, images.length, goToImage)
+          }
           aria-label={`View ${image.alt}`}
         >
           <img
@@ -1363,219 +1961,91 @@ function renderCarouseltsxSectionPart4({
   );
 }
 
-type renderCarouseltsxSectionPart5Args = {
-  setShowKeyboardHelp: React.Dispatch<React.SetStateAction<boolean>>;
-};
-
-function renderCarouseltsxSectionPart5({
-  setShowKeyboardHelp,
-}: renderCarouseltsxSectionPart5Args) {
+function LightboxBottomDock({
+  images,
+  currentIndex,
+  activeTitle,
+  chromeHidden,
+  prefersReducedMotion,
+  goToImage,
+}: {
+  images: { src: string; alt: string; title?: string }[];
+  currentIndex: number;
+  activeTitle?: string;
+  chromeHidden: boolean;
+  prefersReducedMotion: boolean;
+  goToImage: (index: number) => void;
+}) {
   return (
-    <div className="absolute inset-0 z-60 flex items-center justify-center bg-black/80">
-      <div className="rounded-lg bg-zinc-900 p-6 text-white shadow-xl">
-        <h3 className="mb-4 text-lg font-semibold">Keyboard Shortcuts</h3>
-        <div className="grid grid-cols-2 gap-x-8 gap-y-2 text-sm">
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">←</kbd>
-            <span>Previous image</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">→</kbd>
-            <span>Next image</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">+</kbd>
-            <span>Zoom in</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">-</kbd>
-            <span>Zoom out</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">0</kbd>
-            <span>Reset zoom</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">Esc</kbd>
-            <span>Close</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <kbd className="rounded bg-zinc-700 px-2 py-0.5">?</kbd>
-            <span>Toggle help</span>
-          </div>
+    <>
+      <div
+        className={cn(
+          "pointer-events-none absolute inset-x-0 bottom-0 z-40 h-32 bg-gradient-to-t from-black/80 via-black/35 to-transparent transition-opacity duration-200 motion-reduce:transition-none",
+          chromeHidden && "opacity-0",
+        )}
+        aria-hidden="true"
+      />
+      <div
+        className={cn(
+          "absolute bottom-4 left-1/2 z-50 flex max-w-[90vw] -translate-x-1/2 flex-col items-center gap-2 transition-opacity duration-200 motion-reduce:transition-none",
+          chromeHidden && "pointer-events-none opacity-0",
+        )}
+      >
+        {activeTitle && (
+          <p className="max-w-md truncate rounded-full border border-white/10 bg-zinc-900/75 px-3.5 py-1 text-xs font-medium text-white/95 shadow-lg backdrop-blur-xl">
+            {activeTitle}
+          </p>
+        )}
+        <LightboxThumbnailStrip
+          images={images}
+          currentIndex={currentIndex}
+          prefersReducedMotion={prefersReducedMotion}
+          goToImage={goToImage}
+        />
+      </div>
+    </>
+  );
+}
+
+function LightboxKeyboardHelp({ onClose }: { onClose: () => void }) {
+  return (
+    // oxlint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- Backdrop click dismisses shortcuts help; Escape is handled on the parent DialogPopup.
+    <div
+      className="absolute inset-0 z-60 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-md rounded-2xl border border-white/15 bg-zinc-900/95 p-6 text-white shadow-2xl backdrop-blur-xl">
+        <div className="mb-4 flex items-center justify-between">
+          <h3 className="text-base font-semibold tracking-tight">
+            Keyboard Shortcuts
+          </h3>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close keyboard shortcuts"
+            className={LIGHTBOX_CHROME_BUTTON_CLASS}
+          >
+            <IconX className="h-4 w-4" aria-hidden="true" />
+          </button>
         </div>
-        <button
-          type="button"
-          className="mt-4 w-full rounded-md bg-white/10 py-2 hover:bg-white/20"
-          onClick={() => setShowKeyboardHelp(false)}
-        >
-          Close
-        </button>
+        <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2 sm:gap-x-6">
+          {LIGHTBOX_SHORTCUTS.map(([keyLabel, description]) => (
+            <div
+              key={keyLabel}
+              className="flex items-center justify-between gap-2 rounded-lg bg-white/5 px-2.5 py-1.5"
+            >
+              <span className="text-xs text-white/75">{description}</span>
+              <kbd className="shrink-0 rounded border border-white/15 bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-white">
+                {keyLabel}
+              </kbd>
+            </div>
+          ))}
+        </div>
       </div>
     </div>
   );
-}
-
-type renderKiraCarouselSectionPart6Args = {
-  className: KiraCarouselProps["className"];
-  autoplay: Exclude<KiraCarouselProps["autoplay"], undefined>;
-  props: Omit<
-    KiraCarouselProps,
-    | "items"
-    | "arrows"
-    | "dots"
-    | "progressBar"
-    | "counter"
-    | "autoplay"
-    | "thumbnails"
-    | "thumbnailImages"
-    | "itemClassName"
-    | "className"
-  >;
-  items: KiraCarouselProps["items"];
-  itemClassName: KiraCarouselProps["itemClassName"];
-  arrows: Exclude<KiraCarouselProps["arrows"], undefined>;
-  counter: Exclude<KiraCarouselProps["counter"], undefined>;
-  dots: Exclude<KiraCarouselProps["dots"], undefined>;
-  progressBar: Exclude<KiraCarouselProps["progressBar"], undefined>;
-  thumbnails: Exclude<KiraCarouselProps["thumbnails"], undefined>;
-  thumbnailImages: KiraCarouselProps["thumbnailImages"];
-};
-
-function renderKiraCarouselSectionPart6({
-  className,
-  autoplay,
-  props,
-  items,
-  itemClassName,
-  arrows,
-  counter,
-  dots,
-  progressBar,
-  thumbnails,
-  thumbnailImages,
-}: renderKiraCarouselSectionPart6Args) {
-  return (
-    <Carousel className={className} autoplay={autoplay} {...props}>
-      <CarouselContent>
-        {React.Children.map(items, (item) => (
-          <CarouselItem className={itemClassName}>{item}</CarouselItem>
-        ))}
-      </CarouselContent>
-      {arrows && <CarouselPrevious />}
-      {arrows && <CarouselNext />}
-      {counter && <CarouselCounter className="mt-2 text-center" />}
-      {dots && <CarouselDots className="mt-4" />}
-      {progressBar && <CarouselProgressBar className="mt-2" />}
-      {autoplay && (
-        <div className="mt-2 flex justify-center">
-          <CarouselAutoplayButton />
-        </div>
-      )}
-      {thumbnails && thumbnailImages && (
-        <CarouselThumbnails className="mt-2" images={thumbnailImages} />
-      )}
-    </Carousel>
-  );
-}
-
-function useCarouselSetup(
-  inputProps: CarouselProps,
-  ref: React.ForwardedRef<HTMLDivElement>,
-) {
-  const { resolvedProps, props } = resolveCarouselSetupProps(inputProps);
-
-  const {
-    orientation,
-    loop,
-    align,
-    autoplay,
-    autoplayInterval,
-    pauseOnHover,
-    pauseOnFocus,
-    onAutoplayChange,
-  } = resolvedProps;
-
-  const carouselId = useId();
-
-  const prefersReducedMotion = useReducedMotion();
-
-  const [isAutoPlaying, setIsAutoPlaying] = React.useState(autoplay);
-
-  const [isDragging, setIsDragging] = React.useState(false);
-
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  const liveRegionRef = React.useRef<HTMLDivElement>(null);
-
-  const dragAnimationRef = React.useRef<gsap.core.Tween | null>(null);
-
-  const engine = useCarouselEngine({
-    orientation: orientation ?? "horizontal",
-    loop,
-    align,
-    autoplay,
-    autoplayInterval,
-    pauseOnHover,
-    pauseOnFocus,
-    prefersReducedMotion,
-  });
-
-  const {
-    autoplayPlugin,
-    emblaRef,
-    emblaApi,
-    selectedIndex,
-    slideCount,
-    canScrollPrev,
-    canScrollNext,
-  } = engine;
-
-  // Mirror the plugin's play state into React so CarouselAutoplayButton and
-  // consumers stay in sync regardless of what stopped/started autoplay
-  // (hover, focus loss, toggle, reduced motion). Plugin events are exposed
-  // on the embla API, not the plugin object.
-  React.useEffect(() => {
-    if (!emblaApi) return;
-
-    const onPlay = () => {
-      setIsAutoPlaying(true);
-      onAutoplayChange?.(true);
-    };
-
-    const onStop = () => {
-      setIsAutoPlaying(false);
-      onAutoplayChange?.(false);
-    };
-
-    emblaApi.on("autoplay:play", onPlay).on("autoplay:stop", onStop);
-
-    return () => {
-      emblaApi.off("autoplay:play", onPlay).off("autoplay:stop", onStop);
-    };
-  }, [emblaApi, onAutoplayChange]);
-
-  return {
-    ...resolvedProps,
-    props,
-    ref,
-    carouselId,
-    prefersReducedMotion,
-    isAutoPlaying,
-    setIsAutoPlaying,
-    isDragging,
-    setIsDragging,
-    containerRef,
-    liveRegionRef,
-    dragAnimationRef,
-    autoplayPlugin,
-    emblaRef,
-    emblaApi,
-    selectedIndex,
-    slideCount,
-    canScrollPrev,
-    canScrollNext,
-  };
 }
 
 function resolveCarouselSetupProps(inputProps: CarouselProps) {
@@ -1589,8 +2059,8 @@ function resolveCarouselSetupProps(inputProps: CarouselProps) {
     pauseOnHover: true,
     pauseOnFocus: true,
   });
-  // SAFETY: These are the props consumed by Carousel setup rather than the root element.
 
+  // SAFETY: These are the props consumed by Carousel setup rather than the root element.
   const props = omitComponentProps(resolvedProps, [
     "className",
     "variant",
@@ -1667,21 +2137,82 @@ function useCarouselEngine({
   return { autoplayPlugin, emblaRef, emblaApi, ...navigation };
 }
 
-function useCarouselState2(state: ReturnType<typeof useCarouselSetup>) {
-  const {
-    autoplay,
-    onSlideChange,
-    onInit,
-    onResize,
-    onSettle,
-    onCarouselScroll,
-    setApi,
-    prefersReducedMotion,
-    isAutoPlaying,
-    liveRegionRef,
-    autoplayPlugin,
-    emblaApi,
-  } = state;
+function useCarouselAutoplayVisibility({
+  emblaApi,
+  autoplayPlugin,
+  autoplay,
+  isAutoPlaying,
+  prefersReducedMotion,
+}: {
+  emblaApi: EmblaCarouselType | undefined;
+  autoplayPlugin: ReturnType<typeof useCarouselEngine>["autoplayPlugin"];
+  autoplay: boolean;
+  isAutoPlaying: boolean;
+  prefersReducedMotion: boolean;
+}) {
+  const wasPlayingRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const handleVisibility = () => {
+      if (!emblaApi || !autoplay || prefersReducedMotion) return;
+
+      if (document.hidden) {
+        wasPlayingRef.current = isAutoPlaying;
+        autoplayPlugin.stop();
+      } else if (wasPlayingRef.current) {
+        wasPlayingRef.current = false;
+        autoplayPlugin.play();
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () =>
+      document.removeEventListener("visibilitychange", handleVisibility);
+  }, [emblaApi, autoplayPlugin, autoplay, isAutoPlaying, prefersReducedMotion]);
+}
+
+function useCarouselAutoplay({
+  autoplay,
+  pauseOnHover,
+  onAutoplayChange,
+  prefersReducedMotion,
+  autoplayPlugin,
+  emblaApi,
+}: {
+  autoplay: boolean;
+  pauseOnHover: boolean;
+  onAutoplayChange?: (isPlaying: boolean) => void;
+  prefersReducedMotion: boolean;
+  autoplayPlugin: ReturnType<typeof useCarouselEngine>["autoplayPlugin"];
+  emblaApi: EmblaCarouselType | undefined;
+}) {
+  const [isAutoPlaying, setIsAutoPlaying] = React.useState(autoplay);
+  const pausedByHoverRef = React.useRef(false);
+
+  // Mirror the plugin's play state into React so CarouselAutoplayButton and
+  // consumers stay in sync regardless of what stopped/started autoplay
+  // (hover, focus loss, toggle, reduced motion). Plugin events are exposed
+  // on the embla API, not the plugin object.
+  React.useEffect(() => {
+    if (!emblaApi) return;
+
+    const onPlay = () => {
+      setIsAutoPlaying(true);
+      onAutoplayChange?.(true);
+    };
+
+    const onStop = () => {
+      setIsAutoPlaying(false);
+      onAutoplayChange?.(false);
+    };
+
+    emblaApi.on("autoplay:play", onPlay).on("autoplay:stop", onStop);
+
+    return () => {
+      emblaApi.off("autoplay:play", onPlay).off("autoplay:stop", onStop);
+    };
+  }, [emblaApi, onAutoplayChange]);
 
   // Prop/reduced-motion changes drive the plugin; user toggles go through
   // toggleAutoplay (plugin events update isAutoPlaying). isAutoPlaying is
@@ -1690,20 +2221,81 @@ function useCarouselState2(state: ReturnType<typeof useCarouselSetup>) {
   React.useEffect(() => {
     if (!emblaApi) return;
 
-    if (prefersReducedMotion || !autoplay) {
-      autoplayPlugin.stop();
-    } else {
-      autoplayPlugin.play();
-    }
+    if (prefersReducedMotion || !autoplay) autoplayPlugin.stop();
+    else autoplayPlugin.play();
   }, [emblaApi, autoplayPlugin, autoplay, prefersReducedMotion]);
 
-  useCarouselVisibilityPause({
+  useCarouselAutoplayVisibility({
+    emblaApi,
     autoplayPlugin,
     autoplay,
     isAutoPlaying,
     prefersReducedMotion,
   });
 
+  const handleMouseEnter = React.useCallback(() => {
+    if (!emblaApi || !pauseOnHover || !isAutoPlaying) return;
+    pausedByHoverRef.current = true;
+    autoplayPlugin.stop();
+  }, [emblaApi, pauseOnHover, isAutoPlaying, autoplayPlugin]);
+
+  const handleMouseLeave = React.useCallback(() => {
+    const canResume =
+      emblaApi &&
+      pauseOnHover &&
+      autoplay &&
+      !prefersReducedMotion &&
+      pausedByHoverRef.current;
+
+    if (!canResume) return;
+
+    pausedByHoverRef.current = false;
+    autoplayPlugin.play();
+  }, [emblaApi, pauseOnHover, autoplay, autoplayPlugin, prefersReducedMotion]);
+
+  const toggleAutoplay = React.useCallback(() => {
+    if (!emblaApi) return;
+
+    pausedByHoverRef.current = false;
+
+    const next = !isAutoPlaying && !prefersReducedMotion;
+
+    if (next) autoplayPlugin.play();
+    else autoplayPlugin.stop();
+
+    setIsAutoPlaying(next);
+    onAutoplayChange?.(next);
+  }, [
+    emblaApi,
+    isAutoPlaying,
+    autoplayPlugin,
+    onAutoplayChange,
+    prefersReducedMotion,
+  ]);
+
+  return { isAutoPlaying, handleMouseEnter, handleMouseLeave, toggleAutoplay };
+}
+
+function useCarouselEvents(
+  emblaApi: EmblaCarouselType | undefined,
+  liveRegionRef: React.RefObject<HTMLDivElement | null>,
+  {
+    onSlideChange,
+    onInit,
+    onResize,
+    onSettle,
+    onCarouselScroll,
+    setApi,
+  }: Pick<
+    CarouselProps,
+    | "onSlideChange"
+    | "onInit"
+    | "onResize"
+    | "onSettle"
+    | "onCarouselScroll"
+    | "setApi"
+  >,
+) {
   React.useEffect(() => {
     if (!emblaApi) return;
 
@@ -1716,22 +2308,21 @@ function useCarouselState2(state: ReturnType<typeof useCarouselSetup>) {
       }
     };
 
+    // canScroll flags are width-dependent: after a resize/reInit (e.g.
+    // carousel becomes visible in a formerly zero-width tab) the buttons
+    // would stay disabled until the next manual scroll otherwise.
     const onResizeHandler = () => {
-      // canScroll flags are width-dependent: after a resize/reInit (e.g.
-      // carousel becomes visible in a formerly zero-width tab) the buttons
-      // would stay disabled until the next manual scroll otherwise.
       onResize?.();
     };
 
+    // Fast drags can settle out-of-order with select; re-sync edge flags
+    // so prev/next never go stale mid-gesture.
     const onSettleHandler = () => {
-      // Fast drags can settle out-of-order with select; re-sync edge flags
-      // so prev/next never go stale mid-gesture.
       onSettle?.();
     };
 
     const onScrollHandler = () => {
-      const progress = emblaApi.scrollProgress();
-      onCarouselScroll?.(progress);
+      onCarouselScroll?.(emblaApi.scrollProgress());
     };
 
     emblaApi.on("select", onSelect);
@@ -1758,62 +2349,93 @@ function useCarouselState2(state: ReturnType<typeof useCarouselSetup>) {
     setApi,
     liveRegionRef,
   ]);
-
-  return { ...state };
 }
 
-function useCarouselVisibilityPause({
-  autoplayPlugin,
-  autoplay,
-  isAutoPlaying,
-  prefersReducedMotion,
-}: {
-  autoplayPlugin: ReturnType<typeof useCarouselEngine>["autoplayPlugin"];
-  autoplay: boolean;
-  isAutoPlaying: boolean;
-  prefersReducedMotion: boolean;
-}) {
-  const wasPlayingRef = React.useRef(false);
+function useCarouselPressFeedback(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  emblaApi: EmblaCarouselType | undefined,
+  prefersReducedMotion: boolean,
+) {
+  const [isDragging, setIsDragging] = React.useState(false);
+  const dragAnimationRef = React.useRef<gsap.core.Tween | null>(null);
 
-  React.useEffect(() => {
-    const handleVisibility = () => {
-      if (!autoplay || prefersReducedMotion) return;
+  useGSAP(
+    () => {
+      if (!emblaApi || prefersReducedMotion) return;
 
-      if (document.hidden) {
-        wasPlayingRef.current = isAutoPlaying;
-        autoplayPlugin.stop();
-      } else if (wasPlayingRef.current) {
-        wasPlayingRef.current = false;
-        autoplayPlugin.play();
-      }
-    };
+      // Press feedback targets the VIEWPORT wrapper, never the translated
+      // container: both GSAP and embla write `transform`, so a tween tail
+      // from a press could overwrite embla's momentum/snap position and
+      // freeze the carousel half-way between slides.
+      const container = containerRef.current;
 
-    document.addEventListener("visibilitychange", handleVisibility);
+      if (!container) return;
 
-    return () =>
-      document.removeEventListener("visibilitychange", handleVisibility);
-  }, [autoplayPlugin, autoplay, isAutoPlaying, prefersReducedMotion]);
+      const viewportNode = emblaApi.rootNode();
+
+      const handlePointerDown = (event: PointerEvent) => {
+        if (event.button !== 0) return;
+
+        setIsDragging(true);
+
+        if (dragAnimationRef.current) dragAnimationRef.current.kill();
+        dragAnimationRef.current = gsap.to(viewportNode, {
+          scale: 0.98,
+          opacity: 0.9,
+          duration: 0.2,
+          ease: "power2.out",
+        });
+      };
+
+      const handlePointerUp = () => {
+        setIsDragging(false);
+
+        if (dragAnimationRef.current) {
+          dragAnimationRef.current.kill();
+          dragAnimationRef.current = gsap.to(viewportNode, {
+            scale: 1,
+            opacity: 1,
+            duration: 0.3,
+            ease: "back.out(1.7)",
+            clearProps: "scale,opacity",
+          });
+        }
+      };
+
+      container.addEventListener("pointerdown", handlePointerDown);
+      window.addEventListener("pointerup", handlePointerUp);
+      window.addEventListener("pointercancel", handlePointerUp);
+
+      return () => {
+        container.removeEventListener("pointerdown", handlePointerDown);
+        window.removeEventListener("pointerup", handlePointerUp);
+        window.removeEventListener("pointercancel", handlePointerUp);
+      };
+    },
+    { scope: containerRef, dependencies: [emblaApi, prefersReducedMotion] },
+  );
+
+  return isDragging;
 }
 
-function useCarouselState3(state: ReturnType<typeof useCarouselState2>) {
-  const {
-    orientation,
-    pauseOnHover,
-    onAutoplayChange,
-    prefersReducedMotion,
-    isAutoPlaying,
-    setIsAutoPlaying,
-    autoplayPlugin,
-    emblaApi,
-  } = state;
+function useCarouselControls(
+  emblaApi: EmblaCarouselType | undefined,
+  orientation: CarouselProps["orientation"],
+) {
+  const scrollPrev = React.useCallback(
+    () => emblaApi?.scrollPrev(),
+    [emblaApi],
+  );
 
-  const handleMouseEnter = React.useCallback(() => {
-    if (pauseOnHover) autoplayPlugin.stop();
-  }, [pauseOnHover, autoplayPlugin]);
+  const scrollNext = React.useCallback(
+    () => emblaApi?.scrollNext(),
+    [emblaApi],
+  );
 
-  const handleMouseLeave = React.useCallback(() => {
-    if (pauseOnHover && !prefersReducedMotion) autoplayPlugin.play();
-  }, [pauseOnHover, autoplayPlugin, prefersReducedMotion]);
+  const scrollTo = React.useCallback(
+    (index: number) => emblaApi?.scrollTo(index),
+    [emblaApi],
+  );
 
   const handleKeyDown = React.useCallback(
     (e: React.KeyboardEvent) => {
@@ -1845,350 +2467,155 @@ function useCarouselState3(state: ReturnType<typeof useCarouselState2>) {
     [emblaApi, orientation],
   );
 
-  const toggleAutoplay = React.useCallback(() => {
-    if (isAutoPlaying) {
-      autoplayPlugin.stop();
-      setIsAutoPlaying(false);
-      onAutoplayChange?.(false);
-    } else if (!prefersReducedMotion) {
-      autoplayPlugin.play();
-      setIsAutoPlaying(true);
-      onAutoplayChange?.(true);
-    }
-  }, [
-    isAutoPlaying,
-    autoplayPlugin,
-    onAutoplayChange,
-    prefersReducedMotion,
-    setIsAutoPlaying,
-  ]);
-
-  return {
-    ...state,
-    handleMouseEnter,
-    handleMouseLeave,
-    handleKeyDown,
-    toggleAutoplay,
-  };
+  return { scrollPrev, scrollNext, scrollTo, handleKeyDown };
 }
 
-function useCarouselActions(state: ReturnType<typeof useCarouselState3>) {
+function useCarouselState(inputProps: CarouselProps) {
+  const { resolvedProps, props } = resolveCarouselSetupProps(inputProps);
+
   const {
-    prefersReducedMotion,
-    setIsDragging,
-    containerRef,
-    dragAnimationRef,
-    emblaApi,
-  } = state;
-
-  const scrollPrev = React.useCallback(
-    () => emblaApi?.scrollPrev(),
-    [emblaApi],
-  );
-
-  const scrollNext = React.useCallback(
-    () => emblaApi?.scrollNext(),
-    [emblaApi],
-  );
-
-  const scrollTo = React.useCallback(
-    (index: number) => emblaApi?.scrollTo(index),
-    [emblaApi],
-  );
-
-  useGSAP(
-    () => {
-      if (!emblaApi || prefersReducedMotion) return;
-
-      // Press feedback targets the VIEWPORT wrapper, never the translated
-      // container: both GSAP and embla write `transform`, so a tween tail
-      // from a press could overwrite embla's momentum/snap position and
-      // freeze the carousel half-way between slides.
-      const viewportNode = emblaApi.rootNode();
-
-      const handlePointerDown = () => {
-        setIsDragging(true);
-
-        if (dragAnimationRef.current) dragAnimationRef.current.kill();
-        dragAnimationRef.current = gsap.to(viewportNode, {
-          scale: 0.98,
-          opacity: 0.9,
-          duration: 0.2,
-          ease: "power2.out",
-        });
-      };
-
-      const handlePointerUp = () => {
-        setIsDragging(false);
-
-        if (dragAnimationRef.current) {
-          dragAnimationRef.current.kill();
-          dragAnimationRef.current = gsap.to(viewportNode, {
-            scale: 1,
-            opacity: 1,
-            duration: 0.3,
-            ease: "back.out(1.7)",
-          });
-        }
-      };
-
-      containerRef.current?.addEventListener("pointerdown", handlePointerDown);
-      containerRef.current?.addEventListener("pointerup", handlePointerUp);
-
-      return () => {
-        containerRef.current?.removeEventListener(
-          "pointerdown",
-          handlePointerDown,
-        );
-        containerRef.current?.removeEventListener("pointerup", handlePointerUp);
-      };
-    },
-    { scope: containerRef, dependencies: [emblaApi, prefersReducedMotion] },
-  );
-
-  return { ...state, scrollPrev, scrollNext, scrollTo };
-}
-
-// oxlint-disable-next-line eslint/max-lines-per-function -- Pure compound JSX view: keeping related labels, controls, and conditional styling together makes the markup easier to review than further fragment extraction.
-function renderCarousel({
-  className,
-  variant,
-  orientation,
-  setApi,
-  children,
-  props,
-  ref,
-  carouselId,
-  prefersReducedMotion,
-  isAutoPlaying,
-  isDragging,
-  containerRef,
-  liveRegionRef,
-  emblaRef,
-  emblaApi,
-  selectedIndex,
-  slideCount,
-  canScrollPrev,
-  canScrollNext,
-  handleMouseEnter,
-  handleMouseLeave,
-  handleKeyDown,
-  toggleAutoplay,
-  scrollPrev,
-  scrollNext,
-  scrollTo,
-}: ReturnType<typeof useCarouselActions>) {
-  return (
-    <CarouselContext.Provider
-      value={{
-        emblaApi,
-        emblaRef,
-        carouselId,
-        scrollPrev,
-        scrollNext,
-        scrollTo,
-        canScrollPrev,
-        canScrollNext,
-        selectedIndex,
-        slideCount,
-        orientation: orientation ?? "horizontal",
-        variant,
-        prefersReducedMotion,
-        isAutoPlaying,
-        isDragging,
-        toggleAutoplay,
-        setApi,
-      }}
-    >
-      {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- The carousel region delegates arrow-key navigation and hover autoplay control; individual slides and navigation buttons retain their own interaction semantics. */}
-      <div
-        ref={(node) => {
-          containerRef.current = node;
-
-          if (isFunctionProp(ref)) ref(node);
-          else if (ref) ref.current = node;
-        }}
-        data-slot="carousel"
-        className={cn(carouselVariants({ variant, orientation, className }))}
-
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- The named region preserves the component's div root, layout, and public DOM ref contract.
-        role="region"
-        aria-roledescription="carousel"
-        aria-label={props["aria-label"] || "Image carousel"}
-        onKeyDown={handleKeyDown}
-        onMouseEnter={handleMouseEnter}
-        onMouseLeave={handleMouseLeave}
-        {...props}
-      >
-        <div
-          ref={liveRegionRef}
-          aria-live="polite"
-          aria-atomic="true"
-          className="sr-only"
-        />
-        {(() => {
-          const childArray = React.Children.toArray(children);
-
-          // SAFETY: isValidElement is checked above, so the node is a
-          // React element and its props can be inspected.
-          const isContentNode = (node: React.ReactNode): boolean => {
-            if (!React.isValidElement(node)) return false;
-
-            if (node.type === CarouselContent) return true;
-
-            // SAFETY: isValidElement returned true for this node, so it is
-            // a React element whose props are safe to inspect.
-            const nodeChildren = (
-              node as React.ReactElement<{ children?: React.ReactNode }>
-            ).props.children;
-
-            let found = false;
-            React.Children.forEach(nodeChildren, (child) => {
-              if (!found && isContentNode(child)) {
-                found = true;
-              }
-            });
-
-            return found;
-          };
-
-          const main = childArray.find(isContentNode);
-
-          const overlayNav = childArray.filter(
-            (child) =>
-              React.isValidElement(child) &&
-              (child.type === CarouselPrevious || child.type === CarouselNext),
-          );
-
-          const rest = childArray.filter(
-            (child) => child !== main && !overlayNav.includes(child),
-          );
-
-          return (
-            <>
-              <div className="relative">
-                {main}
-                {overlayNav}
-              </div>
-              {rest}
-            </>
-          );
-        })()}
-      </div>
-    </CarouselContext.Provider>
-  );
-}
-
-function useCarouselLightboxSetup(
-  {
     className,
-    images,
-    initialIndex = 0,
-    open,
-    onOpenChange,
-    ...props
-  }: CarouselLightboxProps,
-  ref: React.ForwardedRef<HTMLDivElement>,
-) {
-  const { emblaApi, prefersReducedMotion } = useCarousel();
+    variant,
+    orientation,
+    loop,
+    align,
+    autoplay,
+    autoplayInterval,
+    pauseOnHover,
+    pauseOnFocus,
+    onAutoplayChange,
+    setApi,
+    children,
+  } = resolvedProps;
 
-  const [currentIndex, setCurrentIndex] = React.useState(initialIndex);
-
-  const [zoom, setZoom] = React.useState(1);
-
-  const [position, setPosition] = React.useState({ x: 0, y: 0 });
-
-  const [isDragging, setIsDragging] = React.useState(false);
-
-  const [showKeyboardHelp, setShowKeyboardHelp] = React.useState(false);
-
-  const [swipeOffset, setSwipeOffset] = React.useState({ x: 0, y: 0 });
-
-  const imageRef = React.useRef<HTMLImageElement>(null);
-
+  const carouselId = useId();
+  const prefersReducedMotion = useReducedMotion();
   const containerRef = React.useRef<HTMLDivElement>(null);
+  const liveRegionRef = React.useRef<HTMLDivElement>(null);
 
-  const dragStartRef = React.useRef({ x: 0, y: 0 });
-
-  const touchStartRef = React.useRef<{
-    x: number;
-    y: number;
-    time: number;
-  } | null>(null);
-
-  const initialPinchDistanceRef = React.useRef<number | null>(null);
-
-  const initialZoomRef = React.useRef<number>(1);
-
-  useResetCarouselLightboxSession({
-    open,
-    initialIndex,
-    setCurrentIndex,
-    setZoom,
-    setPosition,
-    setSwipeOffset,
+  const engine = useCarouselEngine({
+    orientation: orientation ?? "horizontal",
+    loop,
+    align,
+    autoplay,
+    autoplayInterval,
+    pauseOnHover,
+    pauseOnFocus,
+    prefersReducedMotion,
   });
 
-  // Single navigation entry point: advances the lightbox index AND scrolls
-  // the underlying carousel to the matching slide, so closing the lightbox
-  // leaves the carousel on the image you were viewing.
-  const goToImage = React.useCallback(
-    (index: number) => {
-      const next = ((index % images.length) + images.length) % images.length;
+  const autoplayState = useCarouselAutoplay({
+    autoplay,
+    pauseOnHover,
+    onAutoplayChange,
+    prefersReducedMotion,
+    autoplayPlugin: engine.autoplayPlugin,
+    emblaApi: engine.emblaApi,
+  });
 
-      setCurrentIndex(next);
-      setZoom(1);
-      setPosition({ x: 0, y: 0 });
-      emblaApi?.scrollTo(next);
-    },
-    [emblaApi, images.length],
+  useCarouselEvents(engine.emblaApi, liveRegionRef, resolvedProps);
+
+  const isDragging = useCarouselPressFeedback(
+    containerRef,
+    engine.emblaApi,
+    prefersReducedMotion,
   );
+
+  const { scrollPrev, scrollNext, scrollTo, handleKeyDown } =
+    useCarouselControls(engine.emblaApi, orientation);
+
+  const contextValue: CarouselContextValue = {
+    emblaApi: engine.emblaApi,
+    emblaRef: engine.emblaRef,
+    carouselId,
+    scrollPrev,
+    scrollNext,
+    scrollTo,
+    canScrollPrev: engine.canScrollPrev,
+    canScrollNext: engine.canScrollNext,
+    selectedIndex: engine.selectedIndex,
+    slideCount: engine.slideCount,
+    orientation: orientation ?? "horizontal",
+    variant,
+    prefersReducedMotion,
+    isAutoPlaying: autoplayState.isAutoPlaying,
+    isDragging,
+    toggleAutoplay: autoplayState.toggleAutoplay,
+    setApi,
+  };
 
   return {
     className,
-    images,
-    open,
-    onOpenChange,
+    variant,
+    orientation,
+    children,
     props,
-    ref,
-    prefersReducedMotion,
-    currentIndex,
-    zoom,
-    setZoom,
-    position,
-    setPosition,
-    isDragging,
-    setIsDragging,
-    showKeyboardHelp,
-    setShowKeyboardHelp,
-    swipeOffset,
-    setSwipeOffset,
-    imageRef,
     containerRef,
-    dragStartRef,
-    touchStartRef,
-    initialPinchDistanceRef,
-    initialZoomRef,
-    goToImage,
+    liveRegionRef,
+    handleMouseEnter: autoplayState.handleMouseEnter,
+    handleMouseLeave: autoplayState.handleMouseLeave,
+    handleKeyDown,
+    contextValue,
   };
+}
+
+function splitCarouselChildren(children: React.ReactNode) {
+  const childArray = React.Children.toArray(children);
+
+  // SAFETY: isValidElement is checked above, so the node is a
+  // React element and its props can be inspected.
+  const isContentNode = (node: React.ReactNode): boolean => {
+    if (!React.isValidElement(node)) return false;
+
+    if (node.type === CarouselContent) return true;
+
+    // SAFETY: isValidElement returned true for this node, so it is
+    // a React element whose props are safe to inspect.
+    const nodeChildren = (
+      node as React.ReactElement<{ children?: React.ReactNode }>
+    ).props.children;
+
+    let found = false;
+    React.Children.forEach(nodeChildren, (child) => {
+      if (!found && isContentNode(child)) {
+        found = true;
+      }
+    });
+
+    return found;
+  };
+
+  const main = childArray.find(isContentNode);
+
+  const overlayNav = childArray.filter(
+    (child) =>
+      React.isValidElement(child) &&
+      (child.type === CarouselPrevious || child.type === CarouselNext),
+  );
+
+  const rest = childArray.filter(
+    (child) => child !== main && !overlayNav.includes(child),
+  );
+
+  return { main, overlayNav, rest };
 }
 
 function useResetCarouselLightboxSession({
   open,
   initialIndex,
   setCurrentIndex,
-  setZoom,
-  setPosition,
+  zoomPan,
   setSwipeOffset,
+  chrome,
 }: {
   open: boolean | undefined;
   initialIndex: number;
   setCurrentIndex: React.Dispatch<React.SetStateAction<number>>;
-  setZoom: React.Dispatch<React.SetStateAction<number>>;
-  setPosition: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
+  zoomPan: LightboxZoomPan;
   setSwipeOffset: React.Dispatch<
     React.SetStateAction<{ x: number; y: number }>
   >;
+  chrome: ReturnType<typeof useLightboxChromeState>;
 }) {
   const [previousSession, setPreviousSession] = React.useState({
     open,
@@ -2202,239 +2629,140 @@ function useResetCarouselLightboxSession({
     return;
   setPreviousSession({ open, initialIndex });
 
-  if (!open) return;
+  if (!open) {
+    chrome.setIsSlideshowPlaying(false);
+    chrome.setShowKeyboardHelp(false);
+
+    return;
+  }
+
   setCurrentIndex(initialIndex);
-  setZoom(1);
-  setPosition({ x: 0, y: 0 });
+  zoomPan.setZoom(1);
+  zoomPan.setRotation(0);
+  zoomPan.setPosition({ x: 0, y: 0 });
   setSwipeOffset({ x: 0, y: 0 });
+  chrome.setIsSlideshowPlaying(false);
+  chrome.setChromeHidden(false);
+  chrome.setShowKeyboardHelp(false);
 }
 
-function useCarouselLightboxState2(
-  state: ReturnType<typeof useCarouselLightboxSetup>,
+function useLightboxWheelZoom(
+  containerRef: React.RefObject<HTMLDivElement | null>,
+  setZoom: React.Dispatch<React.SetStateAction<number>>,
+  setPosition: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>,
 ) {
-  const {
-    zoom,
-    setZoom,
-    position,
-    setPosition,
-    setSwipeOffset,
-    touchStartRef,
-    initialPinchDistanceRef,
-    initialZoomRef,
-  } = state;
+  React.useEffect(() => {
+    const container = containerRef.current;
 
-  const handleTouchStart = React.useCallback(
-    (e: React.TouchEvent) => {
-      if (e.touches.length === 1) {
-        touchStartRef.current = {
-          x: e.touches[0].clientX,
-          y: e.touches[0].clientY,
-          time: Date.now(),
-        };
-      } else if (e.touches.length === 2) {
-        const distance = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY,
-        );
+    if (!container) return;
 
-        initialPinchDistanceRef.current = distance;
-        initialZoomRef.current = zoom;
-      }
-    },
-    [zoom, initialZoomRef, touchStartRef, initialPinchDistanceRef],
-  );
+    const onWheel = (event: WheelEvent) => {
+      if (event.deltaY === 0) return;
 
-  const handleTouchMove = React.useCallback(
-    (e: React.TouchEvent) => {
-      if (e.touches.length === 1 && touchStartRef.current && zoom === 1) {
-        const deltaX = e.touches[0].clientX - touchStartRef.current.x;
-        const deltaY = e.touches[0].clientY - touchStartRef.current.y;
-        setSwipeOffset({ x: deltaX, y: deltaY });
-      } else if (
-        e.touches.length === 2 &&
-        initialPinchDistanceRef.current !== null
-      ) {
-        const distance = Math.hypot(
-          e.touches[0].clientX - e.touches[1].clientX,
-          e.touches[0].clientY - e.touches[1].clientY,
-        );
+      event.preventDefault();
+      const step = event.deltaY < 0 ? 0.25 : -0.25;
 
-        const scale = distance / initialPinchDistanceRef.current;
+      setZoom((prev) => {
+        const next = Math.min(4, Math.max(1, Number((prev + step).toFixed(2))));
 
-        const newZoom = Math.min(
-          Math.max(initialZoomRef.current * scale, 1),
-          4,
-        );
+        if (next === 1) setPosition({ x: 0, y: 0 });
 
-        setZoom(newZoom);
+        return next;
+      });
+    };
 
-        if (newZoom === 1) setPosition({ x: 0, y: 0 });
-      } else if (e.touches.length === 1 && zoom > 1 && touchStartRef.current) {
-        setPosition({
-          x: e.touches[0].clientX - touchStartRef.current.x + position.x,
-          y: e.touches[0].clientY - touchStartRef.current.y + position.y,
-        });
-        touchStartRef.current = {
-          x: e.touches[0].clientX,
-          y: e.touches[0].clientY,
-          time: Date.now(),
-        };
-      }
-    },
-    [
-      zoom,
-      position,
-      touchStartRef,
-      setPosition,
-      setZoom,
-      initialPinchDistanceRef,
-      initialZoomRef,
-      setSwipeOffset,
-    ],
-  );
+    container.addEventListener("wheel", onWheel, { passive: false });
 
-  return { ...state, handleTouchStart, handleTouchMove };
+    return () => container.removeEventListener("wheel", onWheel);
+  }, [containerRef, setZoom, setPosition]);
 }
 
-function useCarouselLightboxState3(
-  state: ReturnType<typeof useCarouselLightboxState2>,
-) {
-  const {
-    onOpenChange,
-    currentIndex,
-    zoom,
-    setZoom,
-    setPosition,
-    swipeOffset,
-    setSwipeOffset,
-    touchStartRef,
-    initialPinchDistanceRef,
-    goToImage,
-  } = state;
+function useLightboxTransformTween({
+  imageRef,
+  zoom,
+  rotation,
+  position,
+  isDragging,
+  prefersReducedMotion,
+}: {
+  imageRef: React.RefObject<HTMLImageElement | null>;
+  zoom: number;
+  rotation: number;
+  position: { x: number; y: number };
+  isDragging: boolean;
+  prefersReducedMotion: boolean;
+}) {
+  useGSAP(
+    () => {
+      if (!imageRef.current) return;
 
-  const handleTouchEnd = React.useCallback(() => {
-    if (touchStartRef.current && zoom === 1) {
-      const deltaX = swipeOffset.x;
-      const deltaY = swipeOffset.y;
-      const deltaTime = Date.now() - touchStartRef.current.time;
-      const velocityX = Math.abs(deltaX) / deltaTime;
-      const velocityY = Math.abs(deltaY) / deltaTime;
+      gsap.to(imageRef.current, {
+        scale: zoom,
+        rotation,
+        x: position.x,
+        y: position.y,
+        duration: isDragging || prefersReducedMotion ? 0 : 0.28,
+        ease: "power2.out",
+        overwrite: true,
+      });
+    },
+    {
+      dependencies: [
+        zoom,
+        rotation,
+        position.x,
+        position.y,
+        isDragging,
+        prefersReducedMotion,
+      ],
+    },
+  );
+}
 
-      const SWIPE_THRESHOLD = 100;
-      const VELOCITY_THRESHOLD = 0.5;
-
-      if (
-        (Math.abs(deltaY) > SWIPE_THRESHOLD ||
-          velocityY > VELOCITY_THRESHOLD) &&
-        Math.abs(deltaY) > Math.abs(deltaX)
-      ) {
-        onOpenChange(false);
-        setSwipeOffset({ x: 0, y: 0 });
-        touchStartRef.current = null;
-        initialPinchDistanceRef.current = null;
-
-        return;
-      }
-
-      if (
-        Math.abs(deltaX) > SWIPE_THRESHOLD ||
-        velocityX > VELOCITY_THRESHOLD
-      ) {
-        goToImage(deltaX > 0 ? currentIndex - 1 : currentIndex + 1);
-      }
-    }
-
-    setSwipeOffset({ x: 0, y: 0 });
-    touchStartRef.current = null;
-    initialPinchDistanceRef.current = null;
-  }, [
-    zoom,
-    swipeOffset,
-    onOpenChange,
-    goToImage,
-    currentIndex,
-    setSwipeOffset,
-    initialPinchDistanceRef,
-    touchStartRef,
-  ]);
-
+function useLightboxZoomAndPan({
+  imageRef,
+  containerRef,
+  prefersReducedMotion,
+}: {
+  imageRef: React.RefObject<HTMLImageElement | null>;
+  containerRef: React.RefObject<HTMLDivElement | null>;
+  prefersReducedMotion: boolean;
+}) {
+  const [zoom, setZoom] = React.useState(1);
+  const [rotation, setRotation] = React.useState(0);
+  const [position, setPosition] = React.useState({ x: 0, y: 0 });
+  const [isDragging, setIsDragging] = React.useState(false);
+  const dragStartRef = React.useRef({ x: 0, y: 0 });
   const lastTapRef = React.useRef<number>(0);
+
+  const resetTransform = React.useCallback(() => {
+    setZoom(1);
+    setRotation(0);
+    setPosition({ x: 0, y: 0 });
+  }, []);
+
+  const rotateClockwise = React.useCallback(() => {
+    setRotation((prev) => prev + 90);
+  }, []);
+
+  const toggleZoom = React.useCallback(() => {
+    setZoom((prev) => {
+      if (prev > 1) setPosition({ x: 0, y: 0 });
+
+      return prev > 1 ? 1 : 2.25;
+    });
+  }, []);
 
   const handleDoubleTap = React.useCallback(() => {
     const now = Date.now();
-    const DOUBLE_TAP_DELAY = 300;
 
-    if (now - lastTapRef.current < DOUBLE_TAP_DELAY) {
-      if (zoom === 1) {
-        setZoom(2);
-      } else {
-        setZoom(1);
-        setPosition({ x: 0, y: 0 });
-      }
-    }
+    if (now - lastTapRef.current < 300) toggleZoom();
 
     lastTapRef.current = now;
-  }, [zoom, setPosition, setZoom]);
-
-  return { ...state, handleTouchEnd, handleDoubleTap };
-}
-
-function useCarouselLightboxState4(
-  state: ReturnType<typeof useCarouselLightboxState3>,
-) {
-  const {
-    currentIndex,
-    zoom,
-    setZoom,
-    position,
-    setPosition,
-    setIsDragging,
-    setShowKeyboardHelp,
-    dragStartRef,
-    goToImage,
-  } = state;
-
-  const handleKeyDown = React.useCallback(
-    (e: React.KeyboardEvent) => {
-      switch (e.key) {
-        case "ArrowLeft":
-          e.preventDefault();
-          goToImage(currentIndex - 1);
-          break;
-        case "ArrowRight":
-          e.preventDefault();
-          goToImage(currentIndex + 1);
-          break;
-        case "+":
-        case "=":
-          e.preventDefault();
-          setZoom((prev) => Math.min(prev + 0.5, 4));
-          break;
-        case "-":
-          e.preventDefault();
-          setZoom((prev) => {
-            const newZoom = Math.max(prev - 0.5, 1);
-
-            if (newZoom === 1) setPosition({ x: 0, y: 0 });
-
-            return newZoom;
-          });
-          break;
-        case "0":
-          e.preventDefault();
-          setZoom(1);
-          setPosition({ x: 0, y: 0 });
-          break;
-        case "?":
-          setShowKeyboardHelp((prev) => !prev);
-          break;
-      }
-    },
-    [goToImage, currentIndex, setZoom, setPosition, setShowKeyboardHelp],
-  );
+  }, [toggleZoom]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
-    if (zoom > 1) {
+    if (zoom > 1 && e.button === 0) {
       setIsDragging(true);
       dragStartRef.current = {
         x: e.clientX - position.x,
@@ -2442,25 +2770,6 @@ function useCarouselLightboxState4(
       };
     }
   };
-
-  return { ...state, handleKeyDown, handleMouseDown };
-}
-
-function useCarouselLightboxState5(
-  state: ReturnType<typeof useCarouselLightboxState4>,
-) {
-  const {
-    images,
-    prefersReducedMotion,
-    currentIndex,
-    zoom,
-    position,
-    setPosition,
-    isDragging,
-    setIsDragging,
-    imageRef,
-    dragStartRef,
-  } = state;
 
   const handleMouseMove = (e: React.MouseEvent) => {
     if (isDragging && zoom > 1) {
@@ -2471,28 +2780,323 @@ function useCarouselLightboxState5(
     }
   };
 
-  const handleMouseUp = () => {
-    setIsDragging(false);
-  };
+  const handleMouseUp = () => setIsDragging(false);
 
-  useGSAP(
-    () => {
-      if (imageRef.current) {
-        gsap.to(imageRef.current, {
-          scale: zoom,
-          x: position.x,
-          y: position.y,
-          duration: prefersReducedMotion ? 0 : 0.3,
-          ease: "power2.out",
-          overwrite: true,
-        });
+  useLightboxWheelZoom(containerRef, setZoom, setPosition);
+  useLightboxTransformTween({
+    imageRef,
+    zoom,
+    rotation,
+    position,
+    isDragging,
+    prefersReducedMotion,
+  });
+
+  return {
+    zoom,
+    setZoom,
+    rotation,
+    setRotation,
+    position,
+    setPosition,
+    isDragging,
+    resetTransform,
+    rotateClockwise,
+    toggleZoom,
+    handleDoubleTap,
+    handleMouseDown,
+    handleMouseMove,
+    handleMouseUp,
+  };
+}
+
+function resolveLightboxTouchSwipe(
+  swipeOffset: { x: number; y: number },
+  deltaTime: number,
+): "close" | "prev" | "next" | null {
+  const deltaX = swipeOffset.x;
+  const deltaY = swipeOffset.y;
+  const safeDeltaTime = Math.max(1, deltaTime);
+  const velocityX = Math.abs(deltaX) / safeDeltaTime;
+  const velocityY = Math.abs(deltaY) / safeDeltaTime;
+  const SWIPE_THRESHOLD = 100;
+  const VELOCITY_THRESHOLD = 0.5;
+
+  if (
+    (Math.abs(deltaY) > SWIPE_THRESHOLD || velocityY > VELOCITY_THRESHOLD) &&
+    Math.abs(deltaY) > Math.abs(deltaX)
+  ) {
+    return "close";
+  }
+
+  if (Math.abs(deltaX) > SWIPE_THRESHOLD || velocityX > VELOCITY_THRESHOLD) {
+    return deltaX > 0 ? "prev" : "next";
+  }
+
+  return null;
+}
+
+type LightboxTouchPoint = {
+  x: number;
+  y: number;
+  time: number;
+};
+
+type LightboxTouchOptions = {
+  zoom: number;
+  position: { x: number; y: number };
+  currentIndex: number;
+  setZoom: React.Dispatch<React.SetStateAction<number>>;
+  setPosition: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
+  goToImage: (index: number) => void;
+  onOpenChange: (open: boolean) => void;
+};
+
+function applyLightboxTouchMove(
+  e: React.TouchEvent,
+  {
+    zoom,
+    position,
+    setZoom,
+    setPosition,
+    setSwipeOffset,
+    touchStartRef,
+    initialPinchDistanceRef,
+    initialZoomRef,
+  }: {
+    zoom: number;
+    position: { x: number; y: number };
+    setZoom: React.Dispatch<React.SetStateAction<number>>;
+    setPosition: React.Dispatch<React.SetStateAction<{ x: number; y: number }>>;
+    setSwipeOffset: React.Dispatch<
+      React.SetStateAction<{ x: number; y: number }>
+    >;
+    touchStartRef: React.RefObject<LightboxTouchPoint | null>;
+    initialPinchDistanceRef: React.RefObject<number | null>;
+    initialZoomRef: React.RefObject<number>;
+  },
+) {
+  const initialPinchDistance = initialPinchDistanceRef.current;
+
+  if (e.touches.length === 1 && touchStartRef.current && zoom === 1) {
+    setSwipeOffset({
+      x: e.touches[0].clientX - touchStartRef.current.x,
+      y: e.touches[0].clientY - touchStartRef.current.y,
+    });
+  } else if (e.touches.length === 2 && Number(initialPinchDistance) > 0) {
+    const distance = Math.hypot(
+      e.touches[0].clientX - e.touches[1].clientX,
+      e.touches[0].clientY - e.touches[1].clientY,
+    );
+
+    const newZoom = Math.min(
+      Math.max(
+        initialZoomRef.current * (distance / Number(initialPinchDistance)),
+        1,
+      ),
+      4,
+    );
+
+    setZoom(newZoom);
+
+    if (newZoom === 1) setPosition({ x: 0, y: 0 });
+  } else if (e.touches.length === 1 && zoom > 1 && touchStartRef.current) {
+    setPosition({
+      x: e.touches[0].clientX - touchStartRef.current.x + position.x,
+      y: e.touches[0].clientY - touchStartRef.current.y + position.y,
+    });
+    touchStartRef.current = {
+      x: e.touches[0].clientX,
+      y: e.touches[0].clientY,
+      time: Date.now(),
+    };
+  }
+}
+
+function useLightboxTouch({
+  zoom,
+  position,
+  currentIndex,
+  setZoom,
+  setPosition,
+  goToImage,
+  onOpenChange,
+}: LightboxTouchOptions) {
+  const [swipeOffset, setSwipeOffset] = React.useState({ x: 0, y: 0 });
+
+  const touchStartRef = React.useRef<LightboxTouchPoint | null>(null);
+
+  const initialPinchDistanceRef = React.useRef<number | null>(null);
+  const initialZoomRef = React.useRef<number>(1);
+
+  const handleTouchStart = React.useCallback(
+    (e: React.TouchEvent) => {
+      if (e.touches.length === 1) {
+        touchStartRef.current = {
+          x: e.touches[0].clientX,
+          y: e.touches[0].clientY,
+          time: Date.now(),
+        };
+      } else if (e.touches.length === 2) {
+        initialPinchDistanceRef.current = Math.hypot(
+          e.touches[0].clientX - e.touches[1].clientX,
+          e.touches[0].clientY - e.touches[1].clientY,
+        );
+        initialZoomRef.current = zoom;
       }
     },
-    { dependencies: [zoom, position.x, position.y, prefersReducedMotion] },
+    [zoom],
+  );
+
+  const handleTouchMove = React.useCallback(
+    (e: React.TouchEvent) => {
+      applyLightboxTouchMove(e, {
+        zoom,
+        position,
+        setZoom,
+        setPosition,
+        setSwipeOffset,
+        touchStartRef,
+        initialPinchDistanceRef,
+        initialZoomRef,
+      });
+    },
+    [zoom, position, setPosition, setZoom],
+  );
+
+  const handleTouchEnd = React.useCallback(() => {
+    if (touchStartRef.current && zoom === 1) {
+      const action = resolveLightboxTouchSwipe(
+        swipeOffset,
+        Date.now() - touchStartRef.current.time,
+      );
+
+      if (action === "close") onOpenChange(false);
+      else if (action === "prev") goToImage(currentIndex - 1);
+      else if (action === "next") goToImage(currentIndex + 1);
+    }
+
+    setSwipeOffset({ x: 0, y: 0 });
+    touchStartRef.current = null;
+    initialPinchDistanceRef.current = null;
+  }, [zoom, swipeOffset, onOpenChange, goToImage, currentIndex]);
+
+  return {
+    swipeOffset,
+    setSwipeOffset,
+    handleTouchStart,
+    handleTouchMove,
+    handleTouchEnd,
+  };
+}
+
+type LightboxActionsOptions = {
+  images: { src: string; alt: string; title?: string }[];
+  currentIndex: number;
+  goToImage: (index: number) => void;
+  zoomPan: LightboxZoomPan;
+  chrome: ReturnType<typeof useLightboxChromeState>;
+};
+
+async function shareLightboxImage(image: {
+  src: string;
+  alt: string;
+  title?: string;
+}): Promise<boolean> {
+  if (navigator.share) {
+    try {
+      await navigator.share({
+        title: image.title || image.alt,
+        url: image.src,
+      });
+    } catch {
+      /* empty */
+    }
+
+    return false;
+  }
+
+  if (typeof navigator !== "undefined" && navigator.clipboard) {
+    try {
+      await navigator.clipboard.writeText(image.src);
+
+      return true;
+    } catch {
+      /* empty */
+    }
+  }
+
+  return false;
+}
+
+function handleLightboxShortcutKey(
+  e: React.KeyboardEvent,
+  options: Omit<LightboxActionsOptions, "images">,
+) {
+  const key = e.key.toLowerCase();
+  const { zoomPan, chrome } = options;
+
+  if (e.key === "Escape" && chrome.showKeyboardHelp) {
+    e.preventDefault();
+    e.stopPropagation();
+    chrome.setShowKeyboardHelp(false);
+
+    return;
+  }
+
+  const keyActions = new Map<string, () => void>([
+    ["arrowleft", () => options.goToImage(options.currentIndex - 1)],
+    ["arrowright", () => options.goToImage(options.currentIndex + 1)],
+    ["+", () => zoomPan.setZoom((prev) => Math.min(prev + 0.5, 4))],
+    ["=", () => zoomPan.setZoom((prev) => Math.min(prev + 0.5, 4))],
+    [
+      "-",
+      () =>
+        zoomPan.setZoom((prev) => {
+          const next = Math.max(prev - 0.5, 1);
+
+          if (next === 1) zoomPan.setPosition({ x: 0, y: 0 });
+
+          return next;
+        }),
+    ],
+    ["0", zoomPan.resetTransform],
+    ["r", zoomPan.rotateClockwise],
+    ["f", chrome.toggleFullscreen],
+    ["h", chrome.toggleChrome],
+    [" ", chrome.toggleSlideshow],
+    ["?", () => chrome.setShowKeyboardHelp((prev) => !prev)],
+  ]);
+
+  const action = keyActions.get(key);
+
+  if (!action) return;
+
+  e.preventDefault();
+  action();
+}
+
+function useLightboxActions(options: LightboxActionsOptions) {
+  const { images, currentIndex } = options;
+  const [copied, setCopied] = React.useState(false);
+  const copyTimerRef = React.useRef<number | undefined>(undefined);
+
+  React.useEffect(
+    () => () => {
+      window.clearTimeout(copyTimerRef.current);
+    },
+    [],
+  );
+
+  const handleKeyDown = React.useCallback(
+    (e: React.KeyboardEvent) => handleLightboxShortcutKey(e, options),
+    [options],
   );
 
   const handleDownload = async () => {
     const image = images[currentIndex];
+
+    if (!image) return;
 
     try {
       const response = await fetch(image.src);
@@ -2510,165 +3114,19 @@ function useCarouselLightboxState5(
     }
   };
 
-  return { ...state, handleMouseMove, handleMouseUp, handleDownload };
-}
-
-function useCarouselLightboxActions(
-  state: ReturnType<typeof useCarouselLightboxState5>,
-) {
-  const {
-    images,
-    onOpenChange,
-    currentIndex,
-    zoom,
-    setZoom,
-    setPosition,
-    setShowKeyboardHelp,
-    goToImage,
-    handleDownload,
-  } = state;
-
   const handleShare = async () => {
     const image = images[currentIndex];
 
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: image.title || image.alt,
-          url: image.src,
-        });
-      } catch {
-        /* empty */
-      }
-    } else {
-      navigator.clipboard.writeText(image.src);
+    if (!image) return;
+
+    const didCopy = await shareLightboxImage(image);
+
+    if (didCopy) {
+      setCopied(true);
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = window.setTimeout(() => setCopied(false), 1800);
     }
   };
 
-  const chromeButtonClass =
-    "inline-flex h-8 w-8 items-center justify-center rounded-full text-white hover:bg-white/20 disabled:opacity-50";
-
-  const lightboxChrome = (
-    <>
-      <button
-        type="button"
-        className="absolute top-4 right-4 z-50 inline-flex h-10 w-10 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        onClick={() => onOpenChange(false)}
-        aria-label="Close lightbox"
-      >
-        <IconX className="h-5 w-5" />
-      </button>
-      <div className="absolute top-4 left-4 z-50 rounded-full bg-white/10 px-3 py-1 text-sm text-white">
-        {currentIndex + 1} / {images.length}
-      </div>
-      {renderCarouseltsxSectionPart2({
-        chromeButtonClass,
-        setZoom,
-        zoom,
-        setPosition,
-        handleDownload,
-        handleShare,
-        setShowKeyboardHelp,
-      })}
-      <button
-        type="button"
-        className="absolute left-4 top-1/2 z-50 inline-flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        onClick={() => goToImage(currentIndex - 1)}
-        aria-label="Previous image"
-      >
-        <IconChevronLeft className="h-6 w-6" />
-      </button>
-      <button
-        type="button"
-        className="absolute right-4 top-1/2 z-50 inline-flex h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/10 text-white hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white"
-        onClick={() => goToImage(currentIndex + 1)}
-        aria-label="Next image"
-      >
-        <IconChevronRight className="h-6 w-6" />
-      </button>
-    </>
-  );
-
-  return { ...state, lightboxChrome };
-}
-
-function renderCarouselLightbox({
-  className,
-  images,
-  open,
-  onOpenChange,
-  props,
-  ref,
-  prefersReducedMotion,
-  currentIndex,
-  zoom,
-  isDragging,
-  showKeyboardHelp,
-  setShowKeyboardHelp,
-  swipeOffset,
-  imageRef,
-  containerRef,
-  goToImage,
-  handleTouchStart,
-  handleTouchMove,
-  handleTouchEnd,
-  handleDoubleTap,
-  handleKeyDown,
-  handleMouseDown,
-  handleMouseMove,
-  handleMouseUp,
-  lightboxChrome,
-}: ReturnType<typeof useCarouselLightboxActions>) {
-  return (
-    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
-      <DialogPrimitive.Portal>
-        <DialogPrimitive.Backdrop
-          data-slot="carousel-lightbox-backdrop"
-          className="fixed inset-0 z-50 bg-black/90 backdrop-blur-sm"
-        />
-        <DialogPrimitive.Popup
-          ref={ref}
-          data-slot="carousel-lightbox"
-          className={cn("fixed inset-0 z-50 outline-none", className)}
-          onKeyDown={handleKeyDown}
-          {...props}
-        >
-          <div className="pointer-events-none absolute inset-0">
-            <div className="pointer-events-auto relative flex h-full w-full items-center justify-center">
-              {lightboxChrome}
-              {renderCarouseltsxSectionPart3({
-                containerRef,
-                zoom,
-                isDragging,
-                swipeOffset,
-                prefersReducedMotion,
-                handleMouseDown,
-                handleMouseMove,
-                handleMouseUp,
-                handleTouchStart,
-                handleTouchMove,
-                handleTouchEnd,
-                handleDoubleTap,
-                currentIndex,
-                images,
-                imageRef,
-              })}
-              {images[currentIndex].title && (
-                <div className="absolute bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-white/10 px-4 py-2 text-white backdrop-blur-sm">
-                  {images[currentIndex].title}
-                </div>
-              )}
-              {renderCarouseltsxSectionPart4({
-                images,
-                currentIndex,
-                goToImage,
-              })}
-            </div>
-          </div>
-          {showKeyboardHelp &&
-            renderCarouseltsxSectionPart5({ setShowKeyboardHelp })}
-        </DialogPrimitive.Popup>
-      </DialogPrimitive.Portal>
-    </DialogPrimitive.Root>
-  );
+  return { copied, handleKeyDown, handleDownload, handleShare };
 }

@@ -7,10 +7,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { Button } from "@/components/ui/button";
 import { cn } from "cn";
-import {
-  isFunctionProp,
-  resolveComponentDefaults,
-} from "@/lib/component-utils";
+import { isFunctionProp } from "@/lib/component-utils";
 
 type ScrollAreaOrientation = "vertical" | "horizontal" | "both";
 
@@ -75,17 +72,15 @@ interface ScrollAreaRootProps extends ScrollAreaPrimitive.Root.Props {
   scrollShadows?: boolean;
 }
 
-function ScrollAreaRoot(input: ScrollAreaRootProps) {
-  const {
-    orientation,
-    scrollbarSize,
-    scrollbarVisibility,
-    scrollShadows,
-    className,
-    children,
-    ...props
-  } = resolveComponentDefaults(input, SCROLL_AREA_ROOT_DEFAULTS_1);
-
+function ScrollAreaRoot({
+  orientation = "vertical",
+  scrollbarSize = "default",
+  scrollbarVisibility = "always",
+  scrollShadows = false,
+  className,
+  children,
+  ...props
+}: ScrollAreaRootProps) {
   return (
     <ScrollAreaContext.Provider
       value={{ orientation, scrollbarSize, scrollbarVisibility }}
@@ -356,17 +351,19 @@ function useScrollFollower(
     followingChangeRef.current?.(next);
   }, []);
 
-  React.useEffect(() => {
-    return subscribeScrollFollower({
-      viewportRef,
-      contentRef,
-      enabled,
-      followingRef,
-      setUnseen,
-      notifyContentRef,
-      changeFollowing,
-    });
-  }, [enabled, changeFollowing]);
+  React.useEffect(
+    () =>
+      subscribeScrollFollower(
+        viewportRef.current,
+        contentRef.current,
+        enabled,
+        followingRef,
+        setUnseen,
+        notifyContentRef,
+        changeFollowing,
+      ),
+    [enabled, changeFollowing],
+  );
 
   React.useEffect(() => {
     if (enabled) notifyContentRef.current?.();
@@ -417,40 +414,10 @@ function KiraScrollArea({
     contentProps?.ref,
   );
 
-  const buildContent = () => (
-    <ScrollArea
-      {...props}
-      viewportRef={joinedViewportRef}
-      viewportProps={viewportProps}
-      contentProps={{ ...contentProps, ref: joinedContentRef }}
-    >
-      {children}
-    </ScrollArea>
-  );
+  let followStatus = "Reading earlier activity";
 
-  const buildFollowControls = () =>
-    followOutput && (
-      <div
-        data-slot="scroll-area-follow-controls"
-        className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2"
-      >
-        <output
-          data-slot="scroll-area-follow-status"
-
-          className="text-xs text-muted-foreground"
-        >
-          {resolvebuildFollowControlsChoice1({ follower })}
-        </output>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={follower.following}
-          onClick={follower.jumpToLatest}
-        >
-          Jump to latest
-        </Button>
-      </div>
-    );
+  if (follower.following) followStatus = "Following latest activity";
+  else if (follower.unseen) followStatus = "New activity below";
 
   return (
     <div
@@ -461,9 +428,36 @@ function KiraScrollArea({
       )}
     >
       <div data-slot="scroll-area-body" className="min-h-0 flex-1">
-        {buildContent()}
+        <ScrollArea
+          {...props}
+          viewportRef={joinedViewportRef}
+          viewportProps={viewportProps}
+          contentProps={{ ...contentProps, ref: joinedContentRef }}
+        >
+          {children}
+        </ScrollArea>
       </div>
-      {buildFollowControls()}
+      {followOutput && (
+        <div
+          data-slot="scroll-area-follow-controls"
+          className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-3 py-2"
+        >
+          <output
+            data-slot="scroll-area-follow-status"
+            className="text-xs text-muted-foreground"
+          >
+            {followStatus}
+          </output>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={follower.following}
+            onClick={follower.jumpToLatest}
+          >
+            Jump to latest
+          </Button>
+        </div>
+      )}
     </div>
   );
 }
@@ -497,54 +491,15 @@ export type {
   ScrollbarVisibility,
 };
 
-type resolvebuildFollowControlsChoice1Args = {
-  follower: ReturnType<typeof useScrollFollower>;
-};
-
-function resolvebuildFollowControlsChoice1({
-  follower,
-}: resolvebuildFollowControlsChoice1Args) {
-  if (follower.following) {
-    return "Following latest activity";
-  }
-
-  if (follower.unseen) {
-    return "New activity below";
-  }
-
-  return "Reading earlier activity";
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const SCROLL_AREA_ROOT_DEFAULTS_1 = {
-  orientation: "vertical",
-  scrollbarSize: "default",
-  scrollbarVisibility: "always",
-  scrollShadows: false,
-} as const;
-
-type subscribeScrollFollowerArgs = {
-  viewportRef: React.RefObject<HTMLDivElement | null>;
-  contentRef: React.RefObject<HTMLDivElement | null>;
-  enabled: boolean;
-  followingRef: React.RefObject<boolean>;
-  setUnseen: React.Dispatch<React.SetStateAction<boolean>>;
-  notifyContentRef: React.RefObject<(() => void) | null>;
-  changeFollowing: (next: boolean) => void;
-};
-
-function subscribeScrollFollower({
-  viewportRef,
-  contentRef,
-  enabled,
-  followingRef,
-  setUnseen,
-  notifyContentRef,
-  changeFollowing,
-}: subscribeScrollFollowerArgs) {
-  const viewport = viewportRef.current;
-  const content = contentRef.current;
-
+function subscribeScrollFollower(
+  viewport: HTMLDivElement | null,
+  content: HTMLDivElement | null,
+  enabled: boolean,
+  followingRef: React.RefObject<boolean>,
+  setUnseen: React.Dispatch<React.SetStateAction<boolean>>,
+  notifyContentRef: React.RefObject<(() => void) | null>,
+  changeFollowing: (next: boolean) => void,
+) {
   if (!enabled || !viewport || !content) return;
   let measuredHeight = 0;
   let ready = false;
@@ -591,27 +546,11 @@ function subscribeScrollFollower({
       changeFollowing(false);
   };
 
-  const {
-    onWheel,
-    onKeyDown,
-    onFocus,
-    onTouchStart,
-    onTouchMove,
-    onPointerDown,
-  } = scrollFollowerIntentHandlers(viewport, changeFollowing);
-
   const unbind = bindScrollFollowerInputs(
     viewport,
-    {
-      onScroll,
-      onWheel,
-      onKeyDown,
-      onFocus,
-      onTouchStart,
-      onTouchMove,
-      onPointerDown,
-    },
+    onScroll,
     schedule,
+    changeFollowing,
   );
 
   schedule();
@@ -624,8 +563,10 @@ function subscribeScrollFollower({
   };
 }
 
-function scrollFollowerIntentHandlers(
+function bindScrollFollowerInputs(
   viewport: HTMLDivElement,
+  onScroll: () => void,
+  schedule: () => void,
   changeFollowing: (next: boolean) => void,
 ) {
   const onWheel = (event: WheelEvent) => {
@@ -668,33 +609,6 @@ function scrollFollowerIntentHandlers(
       changeFollowing(false);
   };
 
-  return {
-    onWheel,
-    onKeyDown,
-    onFocus,
-    onTouchStart,
-    onTouchMove,
-    onPointerDown,
-  };
-}
-
-type ScrollFollowerListeners = ReturnType<
-  typeof scrollFollowerIntentHandlers
-> & { onScroll: () => void };
-
-function bindScrollFollowerInputs(
-  viewport: HTMLDivElement,
-  {
-    onScroll,
-    onWheel,
-    onKeyDown,
-    onFocus,
-    onTouchStart,
-    onTouchMove,
-    onPointerDown,
-  }: ScrollFollowerListeners,
-  schedule: () => void,
-) {
   const root = viewport.parentElement;
   root?.addEventListener("pointerdown", onPointerDown);
   viewport.addEventListener("scroll", onScroll);

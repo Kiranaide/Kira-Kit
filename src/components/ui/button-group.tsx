@@ -185,26 +185,24 @@ function useEntranceAnimation(
       );
 
       if (buttons.length > 0) {
-        let y = 0;
-
-        if (orientation === "vertical") {
-          y = -10;
-        }
-
-        let x = 0;
-
-        if (orientation === "horizontal") {
-          x = -10;
-        }
-
-        gsap.from(buttons, {
-          opacity: 0,
-          y,
-          x,
-          stagger: animationStagger / 1000,
-          duration: 0.3,
-          ease: "power2.out",
-        });
+        gsap.set(buttons, { transition: "none" });
+        gsap.fromTo(
+          buttons,
+          {
+            opacity: 0,
+            y: orientation === "vertical" ? -10 : 0,
+            x: orientation === "horizontal" ? -10 : 0,
+          },
+          {
+            opacity: 1,
+            y: 0,
+            x: 0,
+            stagger: Math.max(0, animationStagger) / 1000,
+            duration: 0.3,
+            ease: "power2.out",
+            clearProps: "opacity,transform,transition",
+          },
+        );
       }
     },
     {
@@ -248,19 +246,13 @@ function useSegmentedIndicator(
       const cRect = container.getBoundingClientRect();
       const sRect = selected.getBoundingClientRect();
 
-      let duration = 0.25;
-
-      if (reducedMotion) {
-        duration = 0;
-      }
-
       gsap.to(indicator, {
         autoAlpha: 1,
         x: sRect.left - cRect.left,
         y: sRect.top - cRect.top,
         width: sRect.width,
         height: sRect.height,
-        duration,
+        duration: reducedMotion ? 0 : 0.25,
         ease: "power3.out",
         overwrite: "auto",
       });
@@ -295,18 +287,12 @@ function buildContainerClasses({
   | "segmented"
   | "className"
 >): string {
-  let resolvedGap = gap;
-
-  if (connected && !gap) {
-    resolvedGap = undefined;
-  }
-
   return cn(
     // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
     buttonGroupVariants({ orientation, connected, shape: cornerStyle }),
     buttonGroupSizeVariants({
       size,
-      gap: resolvedGap,
+      gap: connected && !gap ? undefined : gap,
       justify,
     }),
     connected &&
@@ -357,11 +343,120 @@ const GROUP_DEFAULTS = {
   loop: true,
 } as const;
 
-function ButtonGroup(input0: ButtonGroupProps) {
-  const state0 = useButtonGroupSetup(input0);
-  const state1 = useButtonGroupActions(state0);
+const BUTTON_GROUP_OWN_KEYS = [
+  "className",
+  "size",
+  "gap",
+  "justify",
+  "value",
+  "onChange",
+  "variant",
+  "dir",
+  "children",
+  "orientation",
+  // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- `shape` is a published corner-style prop retained for API compatibility.
+  "shape",
+  "selectionMode",
+  "connected",
+  "segmented",
+  "animated",
+  "animationStagger",
+  "disabled",
+  "loop",
+] as const;
 
-  return renderButtonGroup(state1);
+function toPrimitiveValue(value: ButtonGroupValue): string[] {
+  if (Array.isArray(value)) return value;
+
+  return value === null ? [] : [value];
+}
+
+function ButtonGroup(inputProps: ButtonGroupProps) {
+  const resolved = resolveComponentDefaults(inputProps, GROUP_DEFAULTS);
+  const props = omitComponentProps(resolved, BUTTON_GROUP_OWN_KEYS);
+  const containerRef = React.useRef<HTMLDivElement>(null);
+  const indicatorRef = React.useRef<HTMLDivElement>(null);
+  const reducedMotion = useReducedMotion();
+  const isSelectable = resolved.selectionMode !== "none";
+
+  useEntranceAnimation(containerRef, {
+    animated: resolved.animated,
+    orientation: resolved.orientation,
+    animationStagger: resolved.animationStagger,
+    reducedMotion,
+  });
+
+  // Base UI sets `data-pressed` on pressed items (presence attribute).
+  useSegmentedIndicator(containerRef, indicatorRef, {
+    enabled: resolved.segmented,
+    selectedValue: Array.isArray(resolved.value) ? null : resolved.value,
+    reducedMotion,
+  });
+
+  const containerClasses = buildContainerClasses(resolved);
+
+  const indicator = resolved.segmented ? (
+    <SegmentedIndicator
+      indicatorRef={indicatorRef}
+      // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- `shape` is a published corner-style prop retained for API compatibility.
+      pill={resolved.shape === "pill"}
+    />
+  ) : null;
+
+  const sharedAttrs = {
+    "data-slot": "button-group",
+    "data-connected": resolved.connected,
+    "data-segmented": resolved.segmented || undefined,
+    dir: resolved.dir,
+    className: containerClasses,
+  };
+
+  return (
+    <ButtonGroupContext.Provider
+      value={{
+        selectable: isSelectable,
+        variant: resolved.variant,
+        disabled: resolved.disabled,
+        segmented: resolved.segmented,
+      }}
+    >
+      {isSelectable ? (
+        <ToggleGroupPrimitive
+          ref={containerRef}
+          value={toPrimitiveValue(resolved.value)}
+          onValueChange={(groupValue) =>
+            resolved.onChange?.(
+              resolved.selectionMode === "single"
+                ? (groupValue[0] ?? null)
+                : groupValue,
+            )
+          }
+          multiple={resolved.selectionMode === "multiple"}
+          orientation={resolved.orientation}
+          loopFocus={resolved.loop}
+          disabled={resolved.disabled}
+          aria-orientation={resolved.orientation}
+          {...sharedAttrs}
+          {...props}
+        >
+          {indicator}
+          {resolved.children}
+        </ToggleGroupPrimitive>
+      ) : (
+        <div
+          ref={containerRef}
+          // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
+          role="group"
+          data-orientation={resolved.orientation}
+          {...sharedAttrs}
+          {...props}
+        >
+          {indicator}
+          {resolved.children}
+        </div>
+      )}
+    </ButtonGroupContext.Provider>
+  );
 }
 
 interface ToggleGroupItemProps extends Omit<ButtonProps, "ref"> {
@@ -386,7 +481,7 @@ const pressedClassByVariant: Partial<
 function ToggleGroupItem({
   value,
   className,
-  variant: localVariant = "outline",
+  variant: localVariant,
   disabled: localDisabled,
   ...props
 }: ToggleGroupItemProps) {
@@ -397,26 +492,14 @@ function ToggleGroupItem({
     segmented,
   } = useButtonGroupContext();
 
-  const isDisabled = localDisabled ?? groupDisabled ?? false;
+  const isDisabled = Boolean(groupDisabled || localDisabled);
+  const effectiveVariant = localVariant ?? groupVariant ?? "outline";
 
-  let effectiveVariant = localVariant;
+  const buttonVariant = segmented ? "ghost" : effectiveVariant;
 
-  if (localVariant === "outline") {
-    effectiveVariant = groupVariant || "outline";
-  }
-
-  let buttonVariant = effectiveVariant;
-
-  if (segmented) {
-    buttonVariant = "ghost";
-  }
-
-  let itemClasses = pressedClassByVariant[effectiveVariant ?? "outline"];
-
-  if (segmented) {
-    itemClasses =
-      "z-10 bg-transparent hover:bg-transparent text-muted-foreground data-[pressed]:text-foreground";
-  }
+  const itemClasses = segmented
+    ? "z-10 bg-transparent hover:bg-transparent text-muted-foreground data-[pressed]:text-foreground"
+    : pressedClassByVariant[effectiveVariant ?? "outline"];
 
   const button = (
     <Button
@@ -488,21 +571,15 @@ function ButtonGroupToolbar({
   label,
   className,
   children,
+  "aria-label": ariaLabelProp,
   ...props
 }: ButtonGroupToolbarProps) {
   const toolbarId = React.useId();
+  const labelId = label ? `${toolbarId}-label` : undefined;
 
-  let labelId: string | undefined;
-
-  if (label) {
-    labelId = `${toolbarId}-label`;
-  }
-
-  let ariaLabel: string | undefined = "Button group toolbar";
-
-  if (label) {
-    ariaLabel = undefined;
-  }
+  const ariaLabel = label
+    ? undefined
+    : (ariaLabelProp ?? "Button group toolbar");
 
   return (
     <div
@@ -557,99 +634,60 @@ interface KiraButtonGroupProps extends Omit<
   onItemClick?: (value: string) => void;
 }
 
-function resolveSelectionMode(
-  type: "single" | "multiple" | undefined,
-  selectionMode: SelectionMode,
-): SelectionMode {
-  if (!type) {
-    return selectionMode;
-  }
-
-  if (type === "single") {
-    return "single";
-  }
-
-  return "multiple";
-}
-
 function shouldRejectSelectionChange(
   newValue: ButtonGroupValue,
   selectionMode: SelectionMode,
   required: boolean,
   allowEmpty: boolean,
 ): boolean {
-  if (required && selectionMode === "single" && newValue === null) {
-    return true;
+  if (selectionMode === "single" && newValue === null) {
+    return required || !allowEmpty;
   }
 
-  if (
+  return (
     required &&
     selectionMode === "multiple" &&
     Array.isArray(newValue) &&
     newValue.length === 0
-  ) {
-    return true;
-  }
-
-  return selectionMode === "single" && !allowEmpty && newValue === null;
-}
-
-function resolveCurrentValue(
-  value: ButtonGroupValue | undefined,
-  internalValue: ButtonGroupValue,
-): ButtonGroupValue {
-  let currentValue = internalValue;
-
-  if (value !== undefined) {
-    currentValue = value;
-  }
-
-  return currentValue;
+  );
 }
 
 function renderButtonGroupItems(
-  items: KiraButtonGroupItem[] | undefined,
+  items: KiraButtonGroupItem[],
   onItemClick: ((value: string) => void) | undefined,
 ) {
-  return items?.map((item) => {
-    let leftIcon = item.icon;
-
-    if (item.loading) {
-      leftIcon = (
-        <IconLoader2 className="size-4 animate-spin" aria-hidden="true" />
-      );
-    }
-
-    return (
-      <ToggleGroupItem
-        key={item.value}
-        value={item.value}
-        disabled={item.disabled || item.loading}
-        leftIcon={leftIcon}
-        rightIcon={item.rightIcon}
-        variant={item.variant}
-        className={item.className}
-        aria-label={item["aria-label"]}
-        aria-busy={item.loading || undefined}
-        onClick={() => onItemClick?.(item.value)}
-      >
-        {item.label}
-      </ToggleGroupItem>
-    );
-  });
+  return items.map((item) => (
+    <ToggleGroupItem
+      key={item.value}
+      value={item.value}
+      disabled={item.disabled || item.loading}
+      leftIcon={
+        item.loading ? (
+          <IconLoader2 className="size-4 animate-spin" aria-hidden="true" />
+        ) : (
+          item.icon
+        )
+      }
+      rightIcon={item.rightIcon}
+      variant={item.variant}
+      className={item.className}
+      aria-label={item["aria-label"]}
+      aria-busy={item.loading || undefined}
+      onClick={() => onItemClick?.(item.value)}
+    >
+      {item.label}
+    </ToggleGroupItem>
+  ));
 }
 
-function getButtonGroupContent(
-  items: KiraButtonGroupItem[] | undefined,
-  children: React.ReactNode,
-  onItemClick: ((value: string) => void) | undefined,
-) {
-  if (items && items.length > 0) {
-    return renderButtonGroupItems(items, onItemClick);
-  }
-
-  return children;
-}
+// SAFETY: Immutable fallback tokens preserve the component's public default values.
+const KIRA_BUTTON_GROUP_DEFAULTS = {
+  selectionMode: "none",
+  required: false,
+  fullWidth: false,
+  allowEmpty: true,
+  toolbar: false,
+} as const;
 
 function KiraButtonGroup(input: KiraButtonGroupProps) {
   const {
@@ -670,16 +708,15 @@ function KiraButtonGroup(input: KiraButtonGroupProps) {
     onItemClick,
     className,
     ...props
-  } = resolveComponentDefaults(input, KIRA_BUTTON_GROUP_DEFAULTS_1);
+  } = resolveComponentDefaults(input, KIRA_BUTTON_GROUP_DEFAULTS);
 
   const [internalValue, setInternalValue] = React.useState<ButtonGroupValue>(
     defaultValue ?? null,
   );
 
   const isControlled = value !== undefined;
-  const currentValue = resolveCurrentValue(value, internalValue);
-
-  const resolvedSelectionMode = resolveSelectionMode(type, selectionMode);
+  const currentValue = isControlled ? value : internalValue;
+  const resolvedSelectionMode = type ?? selectionMode;
 
   const handleChange = (newValue: ButtonGroupValue) => {
     if (
@@ -699,26 +736,16 @@ function KiraButtonGroup(input: KiraButtonGroupProps) {
     onValueChange?.(newValue);
   };
 
-  const content = getButtonGroupContent(items, children, onItemClick);
-
-  const group = (
-    <ButtonGroup
-      value={currentValue}
-      onChange={handleChange}
-      selectionMode={resolvedSelectionMode}
-      className={cn(fullWidth && "w-full", !toolbar && className)}
-      dir={dir}
-      {...props}
-    >
-      {content}
-    </ButtonGroup>
-  );
+  const content =
+    items && items.length > 0
+      ? renderButtonGroupItems(items, onItemClick)
+      : children;
 
   if (toolbar) {
     return (
       <ButtonGroupToolbar
         label={toolbarLabel}
-        className={className}
+        className={cn(fullWidth && "w-full", className)}
         value={currentValue}
         onChange={handleChange}
         selectionMode={resolvedSelectionMode}
@@ -730,7 +757,18 @@ function KiraButtonGroup(input: KiraButtonGroupProps) {
     );
   }
 
-  return group;
+  return (
+    <ButtonGroup
+      value={currentValue}
+      onChange={handleChange}
+      selectionMode={resolvedSelectionMode}
+      className={cn(fullWidth && "w-full", className)}
+      dir={dir}
+      {...props}
+    >
+      {content}
+    </ButtonGroup>
+  );
 }
 
 export {
@@ -753,334 +791,3 @@ export type {
   KiraButtonGroupItem,
   SelectionMode,
 };
-
-type renderButtonGroupSectionPart1Args = {
-  contextValue: ButtonGroupContextValue;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  primitiveValue: string[];
-  handleGroupValueChange: (groupValue: string[]) => void;
-  selectionMode: SelectionMode;
-  orientation: ButtonGroupOrientation;
-  loop: boolean;
-  disabled: boolean;
-  connected: boolean;
-  segmented: boolean;
-  dir: "ltr" | "rtl" | undefined;
-  containerClasses: ReturnType<typeof buildContainerClasses>;
-  props: Omit<
-    React.ComponentPropsWithoutRef<"div">,
-    "defaultValue" | "onChange"
-  >;
-  indicator: React.ReactNode;
-  children: React.ReactNode;
-};
-
-function RenderButtonGroupSectionPart1({
-  contextValue,
-  containerRef,
-  primitiveValue,
-  handleGroupValueChange,
-  selectionMode,
-  orientation,
-  loop,
-  disabled,
-  connected,
-  segmented,
-  dir,
-  containerClasses,
-  props,
-  indicator,
-  children,
-}: renderButtonGroupSectionPart1Args) {
-  return (
-    <ButtonGroupContext.Provider value={contextValue}>
-      <ToggleGroupPrimitive
-        ref={containerRef}
-        value={primitiveValue}
-        onValueChange={handleGroupValueChange}
-        multiple={selectionMode === "multiple"}
-        orientation={orientation}
-        loopFocus={loop}
-        disabled={disabled}
-        aria-orientation={orientation}
-        data-slot="button-group"
-        data-connected={connected}
-        data-segmented={segmented || undefined}
-        dir={dir}
-        className={containerClasses}
-        {...props}
-      >
-        {indicator}
-        {children}
-      </ToggleGroupPrimitive>
-    </ButtonGroupContext.Provider>
-  );
-}
-
-type renderButtonGroupSectionPart2Args = {
-  contextValue: ButtonGroupContextValue;
-  containerRef: React.RefObject<HTMLDivElement | null>;
-  orientation: ButtonGroupOrientation;
-  connected: boolean;
-  segmented: boolean;
-  dir: "ltr" | "rtl" | undefined;
-  containerClasses: ReturnType<typeof buildContainerClasses>;
-  props: Omit<
-    React.ComponentPropsWithoutRef<"div">,
-    "defaultValue" | "onChange"
-  >;
-  indicator: React.ReactNode;
-  children: React.ReactNode;
-};
-
-function RenderButtonGroupSectionPart2({
-  contextValue,
-  containerRef,
-  orientation,
-  connected,
-  segmented,
-  dir,
-  containerClasses,
-  props,
-  indicator,
-  children,
-}: renderButtonGroupSectionPart2Args) {
-  return (
-    <ButtonGroupContext.Provider value={contextValue}>
-      <div
-        ref={containerRef}
-        data-slot="button-group"
-
-        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
-        role="group"
-        data-orientation={orientation}
-        data-connected={connected}
-        data-segmented={segmented || undefined}
-        dir={dir}
-        className={containerClasses}
-        {...props}
-      >
-        {indicator}
-        {children}
-      </div>
-    </ButtonGroupContext.Provider>
-  );
-}
-
-// SAFETY: Immutable fallback tokens preserve the component's public default values.
-const KIRA_BUTTON_GROUP_DEFAULTS_1 = {
-  selectionMode: "none",
-  required: false,
-  fullWidth: false,
-  allowEmpty: true,
-  toolbar: false,
-} as const;
-
-function useButtonGroupSetup(groupProps: ButtonGroupProps) {
-  const resolvedProps = resolveComponentDefaults(groupProps, GROUP_DEFAULTS);
-
-  const {
-    value,
-    variant,
-    orientation,
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- `shape` is a published corner-style prop retained for API compatibility.
-    shape: cornerStyle,
-    selectionMode,
-    segmented,
-    animated,
-    animationStagger,
-    disabled,
-  } = resolvedProps;
-  // SAFETY: The excluded keys are exactly those removed by the original native-prop rest binding.
-
-  const props = omitComponentProps(resolvedProps, [
-    "className",
-    "size",
-    "gap",
-    "justify",
-    "value",
-    "onChange",
-    "variant",
-    "dir",
-    "children",
-    "orientation",
-    "shape",
-    "selectionMode",
-    "connected",
-    "segmented",
-    "animated",
-    "animationStagger",
-    "disabled",
-    "loop",
-  ] as const);
-
-  const containerRef = React.useRef<HTMLDivElement>(null);
-
-  const indicatorRef = React.useRef<HTMLDivElement>(null);
-
-  const reducedMotion = useReducedMotion();
-
-  const isSelectable = selectionMode !== "none";
-
-  useEntranceAnimation(containerRef, {
-    animated,
-    orientation,
-    animationStagger,
-    reducedMotion,
-  });
-
-  // Base UI sets `data-pressed` on pressed items (presence attribute).
-  const singleValue = Array.isArray(value) ? null : value;
-
-  useSegmentedIndicator(containerRef, indicatorRef, {
-    enabled: segmented,
-    selectedValue: singleValue,
-    reducedMotion,
-  });
-
-  const contextValue: ButtonGroupContextValue = {
-    selectable: isSelectable,
-    variant,
-    disabled,
-    segmented,
-  };
-
-  return {
-    ...resolvedProps,
-    cornerStyle,
-    props,
-    containerRef,
-    indicatorRef,
-    isSelectable,
-    contextValue,
-  };
-}
-
-function useButtonGroupActions(state: ReturnType<typeof useButtonGroupSetup>) {
-  const {
-    className,
-    size,
-    gap,
-    justify,
-    value,
-    onChange,
-    orientation,
-    cornerStyle,
-    selectionMode,
-    connected,
-    segmented,
-    indicatorRef,
-  } = state;
-
-  // Base UI ToggleGroup values are always arrays — including single-select
-  // (deselect yields []). Normalize both directions against the public API.
-  let primitiveValue: string[] = [];
-
-  if (Array.isArray(value)) {
-    primitiveValue = value;
-  } else if (value) {
-    primitiveValue = [value];
-  }
-
-  const handleGroupValueChange = (groupValue: string[]) => {
-    let next: ButtonGroupValue = groupValue;
-
-    if (selectionMode === "single") {
-      next = groupValue[0] ?? null;
-    }
-
-    onChange?.(next);
-  };
-
-  const containerClasses = buildContainerClasses({
-    orientation,
-    size,
-    gap,
-    justify,
-
-    // oxlint-disable-next-line anti-slop/no-shape-in-symbol-names -- Shape names denote the intentional public geometric corner API and CVA variant keys; renaming them would break consumers.
-    shape: cornerStyle,
-    connected,
-    segmented,
-    className,
-  });
-
-  let indicator: React.ReactNode = null;
-
-  if (segmented) {
-    indicator = (
-      <SegmentedIndicator
-        indicatorRef={indicatorRef}
-        pill={cornerStyle === "pill"}
-      />
-    );
-  }
-
-  return {
-    ...state,
-    primitiveValue,
-    handleGroupValueChange,
-    containerClasses,
-    indicator,
-  };
-}
-
-function renderButtonGroup({
-  dir,
-  children,
-  orientation,
-  selectionMode,
-  connected,
-  segmented,
-  disabled,
-  loop,
-  props,
-  containerRef,
-  isSelectable,
-  contextValue,
-  primitiveValue,
-  handleGroupValueChange,
-  containerClasses,
-  indicator,
-}: ReturnType<typeof useButtonGroupActions>) {
-  if (!isSelectable) {
-    return (
-      <RenderButtonGroupSectionPart2
-        {...{
-          contextValue,
-          containerRef,
-          orientation,
-          connected,
-          segmented,
-          dir,
-          containerClasses,
-          props,
-          indicator,
-          children,
-        }}
-      />
-    );
-  }
-
-  return (
-    <RenderButtonGroupSectionPart1
-      {...{
-        contextValue,
-        containerRef,
-        primitiveValue,
-        handleGroupValueChange,
-        selectionMode,
-        orientation,
-        loop,
-        disabled,
-        connected,
-        segmented,
-        dir,
-        containerClasses,
-        props,
-        indicator,
-        children,
-      }}
-    />
-  );
-}

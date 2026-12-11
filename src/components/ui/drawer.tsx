@@ -36,10 +36,19 @@ const drawerDirections = {
   bottom: "down",
 } as const;
 
-const DrawerModalContext = React.createContext({
+type DrawerModalMode = NonNullable<DrawerPrimitive.Root.Props["modal"]>;
+
+const DrawerModalContext = React.createContext<{
+  modal: DrawerModalMode;
+  hasSnapPoints: boolean;
+}>({
   modal: true,
   hasSnapPoints: false,
 });
+
+function hasSlotContent(node: React.ReactNode): boolean {
+  return node != null && node !== false && node !== true && node !== "";
+}
 
 type SnapProps = Pick<
   DrawerPrimitive.Root.Props,
@@ -62,14 +71,13 @@ type DrawerProps<Payload = unknown> = Omit<
 function Drawer<Payload = unknown>({
   side = "right",
   modal = true,
+  disablePointerDismissal,
   ...props
 }: DrawerProps<Payload>) {
-  const nonModal = modal === false;
-
   return (
     <DrawerModalContext.Provider
       value={{
-        modal: modal === true,
+        modal,
         hasSnapPoints: !!props.snapPoints?.length,
       }}
     >
@@ -82,9 +90,9 @@ function Drawer<Payload = unknown>({
         // non-modal drawers stay open while the page is used; Esc, Drawer.Close
         // and swipe still dismiss. An explicit consumer prop wins.
         disablePointerDismissal={
-          nonModal && props.disablePointerDismissal === undefined
+          disablePointerDismissal === undefined && modal === false
             ? true
-            : props.disablePointerDismissal
+            : disablePointerDismissal
         }
         {...props}
       />
@@ -92,15 +100,15 @@ function Drawer<Payload = unknown>({
   );
 }
 
-function DrawerTrigger({ ...props }: DrawerPrimitive.Trigger.Props) {
+function DrawerTrigger(props: DrawerPrimitive.Trigger.Props) {
   return <DrawerPrimitive.Trigger data-slot="drawer-trigger" {...props} />;
 }
 
-function DrawerPortal({ ...props }: DrawerPrimitive.Portal.Props) {
+function DrawerPortal(props: DrawerPrimitive.Portal.Props) {
   return <DrawerPrimitive.Portal data-slot="drawer-portal" {...props} />;
 }
 
-function DrawerClose({ ...props }: DrawerPrimitive.Close.Props) {
+function DrawerClose(props: DrawerPrimitive.Close.Props) {
   return <DrawerPrimitive.Close data-slot="drawer-close" {...props} />;
 }
 
@@ -186,10 +194,12 @@ function DrawerContent({
   ...props
 }: DrawerContentProps) {
   const { modal, hasSnapPoints } = React.useContext(DrawerModalContext);
+  const showOverlay = modal === true;
+  const nonModal = modal === false;
 
   return (
     <DrawerPortal {...portalProps}>
-      {modal && (
+      {showOverlay && (
         <DrawerOverlay
           {...overlayProps}
           data-snap-points={hasSnapPoints ? "" : undefined}
@@ -208,7 +218,7 @@ function DrawerContent({
           className={cn(
             drawerVariants({ size }),
             "pointer-events-auto data-snap-points:data-[swipe-direction=up]:h-dvh data-snap-points:data-[swipe-direction=up]:max-h-none data-snap-points:data-[swipe-direction=down]:h-dvh data-snap-points:data-[swipe-direction=down]:max-h-none",
-            { "data-[modal=false]:shadow-md": !modal },
+            { "data-[modal=false]:shadow-md": nonModal },
             className,
           )}
           {...props}
@@ -333,31 +343,20 @@ function KiraDrawer({
   contentProps,
   handle,
 }: KiraDrawerProps) {
-  const buildHeader = () => (
-    <DrawerHeader>
-      <DrawerTitle>{title}</DrawerTitle>
-      {description != null && (
-        <DrawerDescription>{description}</DrawerDescription>
-      )}
-    </DrawerHeader>
-  );
-
-  const buildFooter = () =>
-    footer != null && <DrawerFooter>{footer}</DrawerFooter>;
-
-  const wrapContent = () => (
-    <DrawerContent {...contentProps}>
-      {handle}
-      {buildHeader()}
-      <DrawerBody>{children}</DrawerBody>
-      {buildFooter()}
-    </DrawerContent>
-  );
-
   return (
     <Drawer {...rootProps}>
       <DrawerTrigger render={trigger} />
-      {wrapContent()}
+      <DrawerContent {...contentProps}>
+        {handle}
+        <DrawerHeader>
+          <DrawerTitle>{title}</DrawerTitle>
+          {hasSlotContent(description) && (
+            <DrawerDescription>{description}</DrawerDescription>
+          )}
+        </DrawerHeader>
+        <DrawerBody>{children}</DrawerBody>
+        {hasSlotContent(footer) && <DrawerFooter>{footer}</DrawerFooter>}
+      </DrawerContent>
     </Drawer>
   );
 }

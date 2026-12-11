@@ -773,7 +773,7 @@ export default function BadgePage() {
       <PageHeader
         title="Badge"
         description="Small status indicators and labels to highlight information, display counts, and show user status."
-        version="v4.0.2"
+        version="v4.0.3"
       />
 
       <FeatureGrid
@@ -1381,6 +1381,19 @@ const badgePageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const badgePageChangelogEntries = [
+  {
+    version: "4.0.3",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Badge dismiss timer, disabled interaction, and KiraBadge parity",
+        description:
+          "Prevented duplicate onClose calls and leaked dismiss timers on unmount, stopped click propagation from the dismiss button, avoided leaking the clickable prop or remounting disabled interactive badges, allowed explicit variant overrides on presets, and forwarded children/tag props in KiraBadge.",
+      },
+    ],
+  },
   {
     version: "4.0.2",
     date: "1 December 2026",

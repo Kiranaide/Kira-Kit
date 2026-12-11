@@ -8,7 +8,7 @@ import { cn } from "cn";
 type OTPInputType = "numeric" | "alphanumeric" | "alpha";
 
 const otpInputVariants = cva(
-  "flex items-center justify-center border bg-background text-center font-mono font-medium transition-[color,background-color,border-color,box-shadow] duration-150 focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
+  "flex items-center justify-center border bg-background text-center font-mono font-medium transition-[color,background-color,border-color,box-shadow] duration-150 motion-reduce:transition-none focus:outline-none focus:ring-2 focus:ring-ring disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       size: {
@@ -90,6 +90,7 @@ function renderOtpSlot(index: number, o: OtpSlotOptions) {
     <React.Fragment key={index}>
       <OTPField.Input
         {...(o.autoFocus && index === 0 && { autoFocus: true })}
+        aria-invalid={o.invalid || undefined}
         className={cn(otpInputVariants({ size: o.size, variant: o.variant }), {
           "border-destructive focus:ring-destructive": o.invalid,
         })}
@@ -106,7 +107,7 @@ function OTPInput({
   type = "numeric",
   mask = false,
   autoSubmit = false,
-  value = "",
+  value,
   onChange,
   onComplete,
   disabled = false,

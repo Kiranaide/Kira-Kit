@@ -17,13 +17,15 @@ import {
   type PanelImperativeHandle,
   type Layout,
   type LayoutChangedMeta,
-  type LayoutStorage,
   type PanelSize,
 } from "react-resizable-panels";
 
 import { useReducedMotion } from "@/hooks/use-reduced-motion";
 import { Button } from "@/components/ui/button";
-import { createValidatedLayoutStorage } from "@/lib/layout-storage";
+import {
+  createValidatedLayoutStorage,
+  unsavedLayoutStorage,
+} from "@/lib/layout-storage";
 import { cn } from "cn";
 
 type Orientation = "horizontal" | "vertical";
@@ -213,20 +215,12 @@ interface CollapsiblePanelProps extends ResizablePanelProps {
 }
 
 function CollapsiblePanel({
-  collapsible: collapsibleInput,
-  collapsedSize: collapsedSizeInput,
-  defaultSize: defaultSizeInput,
-  minSize: minSizeInput,
+  collapsible = true,
+  collapsedSize = "0%",
+  defaultSize = "20%",
+  minSize = "10%",
   ...props
 }: CollapsiblePanelProps) {
-  const { collapsible, collapsedSize, defaultSize, minSize } =
-    useCollapsiblePanelOptions({
-      collapsible: collapsibleInput,
-      collapsedSize: collapsedSizeInput,
-      defaultSize: defaultSizeInput,
-      minSize: minSizeInput,
-    });
-
   return (
     <ResizablePanel
       collapsible={collapsible}
@@ -332,16 +326,85 @@ function KiraPanel({
   );
 }
 
-function KiraResizableLayout(arg0: KiraResizableProps) {
-  const model = useKiraResizableLayoutModel(arg0);
+function KiraResizableLayout({
+  panels,
+  controls = true,
+  disabled = false,
+  disabledReason = "Layout is locked.",
+  handleProps,
+  className,
+  groupClassName,
+  groupRef,
+  defaultLayout,
+  onLayoutChange,
+  onLayoutChanged,
+  autoSaveId,
+  ...props
+}: KiraResizableProps) {
+  const panelState = useKiraPanelState();
 
-  return <KiraResizableLayoutView {...model} />;
+  const layout = useResizableLayoutBridge({
+    panels,
+    groupRef,
+    defaultLayout,
+    autoSaveId,
+    orientation: props.orientation,
+    onLayoutChange,
+    onLayoutChanged,
+  });
+
+  return (
+    <div
+      data-slot="kira-resizable"
+      className={cn(
+        "flex size-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border",
+        className,
+      )}
+    >
+      {controls && (
+        <ResizableLayoutControls
+          panels={panels}
+          disabled={disabled}
+          instanceId={layout.instanceId}
+          collapsed={panelState.collapsed}
+          onTogglePanel={panelState.togglePanel}
+          onRestoreLayout={layout.restoreLayout}
+          hasDefaultLayout={Boolean(defaultLayout)}
+          disabledReason={disabledReason}
+        />
+      )}
+      <div data-slot="resizable-layout" className="min-h-0 flex-1">
+        {panels.length ? (
+          <ResizablePanelGroup
+            {...props}
+            className={groupClassName}
+            disabled={disabled}
+            groupRef={layout.api}
+            defaultLayout={layout.resolvedDefaultLayout}
+            onLayoutChange={layout.handleLayoutChange}
+            onLayoutChanged={layout.handleLayoutChanged}
+          >
+            <ResizablePanelList
+              panels={panels}
+              handleProps={handleProps}
+              instanceId={layout.instanceId}
+              collapsed={panelState.collapsed}
+              register={panelState.register}
+              onCollapsedChange={panelState.onCollapsedChange}
+            />
+          </ResizablePanelGroup>
+        ) : (
+          <p
+            data-slot="resizable-empty"
+            className="p-4 text-sm text-muted-foreground"
+          >
+            No panels to display.
+          </p>
+        )}
+      </div>
+    </div>
+  );
 }
-
-const transientLayoutStorage: LayoutStorage = {
-  getItem: () => null,
-  setItem: () => {},
-};
 
 function KiraResizable(props: KiraResizableProps) {
   return (
@@ -379,37 +442,7 @@ export type {
   PanelSize,
 };
 
-function resolveCollapsiblePanelOptions({
-  collapsible = true,
-  collapsedSize = "0%",
-  defaultSize = "20%",
-  minSize = "10%",
-}: {
-  collapsible?: CollapsiblePanelProps["collapsible"];
-  collapsedSize?: CollapsiblePanelProps["collapsedSize"];
-  defaultSize?: CollapsiblePanelProps["defaultSize"];
-  minSize?: CollapsiblePanelProps["minSize"];
-}) {
-  return { collapsible, collapsedSize, defaultSize, minSize };
-}
-
-function useKiraResizableLayoutModel({
-  panels,
-  controls = true,
-  disabled = false,
-  disabledReason = "Layout is locked.",
-  handleProps,
-  className,
-  groupClassName,
-  groupRef,
-  defaultLayout,
-  onLayoutChange,
-  onLayoutChanged,
-  autoSaveId,
-  ...props
-}: KiraResizableProps) {
-  const instanceId = React.useId();
-  const api = useGroupRef();
+function useKiraPanelState() {
   const panelApis = React.useRef(new Map<string, PanelImperativeHandle>());
   const [collapsed, setCollapsed] = React.useState<Record<string, boolean>>({});
 
@@ -427,69 +460,39 @@ function useKiraResizableLayoutModel({
     );
   }, []);
 
-  const { toNativeLayout, fromNativeLayout, restoreLayout } =
-    useResizableLayoutBridge(panels, instanceId, api, groupRef, defaultLayout);
+  const togglePanel = (id: string) => {
+    const handle = panelApis.current.get(id);
 
-  const saved = useDefaultLayout({
-    id:
-      "kira-workspace:" +
-      (autoSaveId ?? instanceId) +
-      ":" +
-      (props.orientation ?? "horizontal"),
-    storage: autoSaveId ? layoutStorage : transientLayoutStorage,
-  });
-
-  const savedLayout = saved.defaultLayout;
-
-  const matchingSavedLayout =
-    savedLayout &&
-    Object.keys(savedLayout).length === panels.length &&
-    panels.every((panel) => Number.isFinite(savedLayout[panel.id]))
-      ? savedLayout
-      : undefined;
-
-  // oxlint-disable-next-line react/refs -- This JSX factory only closes panel refs for click handlers; it never reads their current values during render.
-  const { buildControls, buildPanels } = createResizableContent({
-    controls,
-    panels,
-    disabled,
-    instanceId,
-    collapsed,
-    panelApis,
-    restoreLayout,
-    defaultLayout,
-    disabledReason,
-    handleProps,
-    register,
-    onCollapsedChange,
-  });
-
-  return {
-    className,
-    buildControls,
-    panels,
-    props,
-    groupClassName,
-    disabled,
-    api,
-    matchingSavedLayout,
-    defaultLayout,
-    toNativeLayout,
-    onLayoutChange,
-    fromNativeLayout,
-    saved,
-    onLayoutChanged,
-    buildPanels,
+    if (handle?.isCollapsed()) handle.expand();
+    else handle?.collapse();
   };
+
+  return { collapsed, register, onCollapsedChange, togglePanel };
 }
 
-function useResizableLayoutBridge(
-  panels: KiraResizableProps["panels"],
-  instanceId: string,
-  api: React.RefObject<GroupImperativeHandle | null>,
-  groupRef: KiraResizableProps["groupRef"],
-  defaultLayout: KiraResizableProps["defaultLayout"],
-) {
+type ResizableLayoutBridgeInput = Pick<
+  KiraResizableProps,
+  | "panels"
+  | "groupRef"
+  | "defaultLayout"
+  | "autoSaveId"
+  | "orientation"
+  | "onLayoutChange"
+  | "onLayoutChanged"
+>;
+
+function useResizableLayoutBridge({
+  panels,
+  groupRef,
+  defaultLayout,
+  autoSaveId,
+  orientation,
+  onLayoutChange,
+  onLayoutChanged,
+}: ResizableLayoutBridgeInput) {
+  const instanceId = React.useId();
+  const api = useGroupRef();
+
   // Native panel IDs are globally unique; public and stored IDs remain stable.
   const toNativeLayout = (layout: Layout): Layout =>
     Object.fromEntries(
@@ -515,231 +518,156 @@ function useResizableLayoutBridge(
     api.current?.setLayout(toNativeLayout(defaultLayout ?? balanced));
   };
 
-  return { toNativeLayout, fromNativeLayout, restoreLayout };
-}
+  const saved = useDefaultLayout({
+    id:
+      "kira-workspace:" +
+      (autoSaveId ?? instanceId) +
+      ":" +
+      (orientation ?? "horizontal"),
+    storage: autoSaveId ? layoutStorage : unsavedLayoutStorage,
+  });
 
-function KiraResizableLayoutView({
-  className,
-  buildControls,
-  panels,
-  props,
-  groupClassName,
-  disabled,
-  api,
-  matchingSavedLayout,
-  defaultLayout,
-  toNativeLayout,
-  onLayoutChange,
-  fromNativeLayout,
-  saved,
-  onLayoutChanged,
-  buildPanels,
-}: ReturnType<typeof useKiraResizableLayoutModel>) {
-  return (
-    <div
-      data-slot="kira-resizable"
-      className={cn(
-        "flex size-full min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border",
-        className,
-      )}
-    >
-      {buildControls()}
-      <div data-slot="resizable-layout" className="min-h-0 flex-1">
-        {panels.length ? (
-          <ResizablePanelGroup
-            {...props}
-            className={groupClassName}
-            disabled={disabled}
-            groupRef={api}
-            defaultLayout={
-              matchingSavedLayout || defaultLayout
-                ? toNativeLayout(matchingSavedLayout ?? defaultLayout ?? {})
-                : undefined
-            }
-            onLayoutChange={(layout) =>
-              onLayoutChange?.(fromNativeLayout(layout))
-            }
-            onLayoutChanged={(layout, meta) =>
-              resizableCallback(
-                layout,
-                meta,
-                fromNativeLayout,
-                saved,
-                onLayoutChanged,
-              )
-            }
-          >
-            {buildPanels()}
-          </ResizablePanelGroup>
-        ) : (
-          <p
-            data-slot="resizable-empty"
-            className="p-4 text-sm text-muted-foreground"
-          >
-            No panels to display.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
+  const savedLayout = saved.defaultLayout;
 
-function useCollapsiblePanelOptions({
-  collapsible: collapsibleInput,
-  collapsedSize: collapsedSizeInput,
-  defaultSize: defaultSizeInput,
-  minSize: minSizeInput,
-}: Parameters<typeof resolveCollapsiblePanelOptions>[0]) {
-  return React.useMemo(
-    () =>
-      resolveCollapsiblePanelOptions({
-        collapsible: collapsibleInput,
-        collapsedSize: collapsedSizeInput,
-        defaultSize: defaultSizeInput,
-        minSize: minSizeInput,
-      }),
-    [collapsibleInput, collapsedSizeInput, defaultSizeInput, minSizeInput],
-  );
-}
+  const matchingSavedLayout =
+    savedLayout &&
+    Object.keys(savedLayout).length === panels.length &&
+    panels.every((panel) => Number.isFinite(savedLayout[panel.id]))
+      ? savedLayout
+      : undefined;
 
-function resizableCallback(
-  layout: Layout,
-  meta: LayoutChangedMeta<Layout>,
-  fromNativeLayout: (layout: Layout) => Layout,
-  saved: {
-    defaultLayout: Layout | undefined;
-    onLayoutChange: (layout: Layout) => void | undefined;
-    onLayoutChanged: (layout: Layout, meta: LayoutChangedMeta) => void;
-  },
-  onLayoutChanged:
-    ((layout: Layout, meta: LayoutChangedMeta) => void) | undefined,
-) {
-  const publicLayout = fromNativeLayout(layout);
+  const initialLayout = matchingSavedLayout ?? defaultLayout;
 
-  const publicMeta = {
-    ...meta,
-    requestedLayout: meta.requestedLayout
-      ? fromNativeLayout(meta.requestedLayout)
-      : undefined,
+  const resolvedDefaultLayout = initialLayout
+    ? toNativeLayout(initialLayout)
+    : undefined;
+
+  const handleLayoutChange = (layout: Layout) =>
+    onLayoutChange?.(fromNativeLayout(layout));
+
+  const handleLayoutChanged = (
+    layout: Layout,
+    meta: LayoutChangedMeta<Layout>,
+  ) => {
+    const publicLayout = fromNativeLayout(layout);
+
+    const publicMeta = {
+      ...meta,
+      requestedLayout: meta.requestedLayout
+        ? fromNativeLayout(meta.requestedLayout)
+        : undefined,
+    };
+
+    saved.onLayoutChanged(publicLayout, publicMeta);
+    onLayoutChanged?.(publicLayout, publicMeta);
   };
 
-  saved.onLayoutChanged(publicLayout, publicMeta);
-  onLayoutChanged?.(publicLayout, publicMeta);
+  return {
+    instanceId,
+    api,
+    restoreLayout,
+    resolvedDefaultLayout,
+    handleLayoutChange,
+    handleLayoutChanged,
+  };
+}
+
+function ResizablePanelList({
+  panels,
+  handleProps,
+  instanceId,
+  collapsed,
+  register,
+  onCollapsedChange,
+}: {
+  panels: KiraResizableProps["panels"];
+  handleProps: KiraResizableProps["handleProps"];
+  instanceId: string;
+  collapsed: Record<string, boolean>;
+  register: (id: string, handle: PanelImperativeHandle | null) => void;
+  onCollapsedChange: (id: string, value: boolean) => void;
+}) {
+  return panels.map((panel, index) => (
+    <React.Fragment key={panel.id}>
+      {index > 0 && (
+        <ResizableHandle
+          aria-label={
+            "Resize " + panels[index - 1].label + " and " + panel.label
+          }
+          {...handleProps}
+        />
+      )}
+      <KiraPanel
+        panel={panel}
+        domId={instanceId + panel.id}
+        collapsed={!!collapsed[panel.id]}
+        register={register}
+        onCollapsedChange={onCollapsedChange}
+      />
+    </React.Fragment>
+  ));
 }
 
 function ResizableLayoutControls({
-  controls,
   panels,
   disabled,
   instanceId,
   collapsed,
-  panelApis,
-  restoreLayout,
-  defaultLayout,
+  onTogglePanel,
+  onRestoreLayout,
+  hasDefaultLayout,
   disabledReason,
-}: CreateResizableContentParams) {
-  return (
-    controls && (
-      <div
-        data-slot="resizable-controls"
-        className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2"
-      >
-        {panels
-          .filter((panel) => panel.collapsible)
-          .map((panel) => (
-            <Button
-              key={panel.id}
-              data-slot="resizable-panel-toggle"
-              variant="ghost"
-              size="sm"
-              className="h-auto min-h-8 max-w-full"
-              disabled={disabled || panel.disabled}
-              aria-controls={instanceId + panel.id}
-              aria-expanded={!collapsed[panel.id]}
-              onClick={() => {
-                const handle = panelApis.current.get(panel.id);
-
-                if (handle?.isCollapsed()) handle.expand();
-                else handle?.collapse();
-              }}
-            >
-              <span className="min-w-0 whitespace-normal break-words">
-                {collapsed[panel.id] ? "Show " : "Hide "}
-                {panel.label}
-              </span>
-            </Button>
-          ))}
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={disabled || panels.length < 2}
-          onClick={restoreLayout}
-        >
-          {defaultLayout ? "Restore layout" : "Balance panels"}
-        </Button>
-        {disabled && (
-          <span
-            data-slot="resizable-disabled-reason"
-            className="text-xs text-muted-foreground"
-          >
-            {disabledReason}
-          </span>
-        )}
-      </div>
-    )
-  );
-}
-
-function createResizableContent(options: CreateResizableContentParams) {
-  const {
-    panels,
-    handleProps,
-    instanceId,
-    collapsed,
-    register,
-    onCollapsedChange,
-  } = options;
-
-  const buildControls = () => <ResizableLayoutControls {...options} />;
-
-  const buildPanels = () =>
-    panels.map((panel, index) => (
-      <React.Fragment key={panel.id}>
-        {index > 0 && (
-          <ResizableHandle
-            aria-label={
-              "Resize " + panels[index - 1].label + " and " + panel.label
-            }
-            {...handleProps}
-          />
-        )}
-        <KiraPanel
-          panel={panel}
-          domId={instanceId + panel.id}
-          collapsed={!!collapsed[panel.id]}
-          register={register}
-          onCollapsedChange={onCollapsedChange}
-        />
-      </React.Fragment>
-    ));
-
-  return { buildControls, buildPanels } satisfies {
-    buildControls: typeof buildControls;
-    buildPanels: typeof buildPanels;
-  };
-}
-
-type CreateResizableContentParams = {
-  controls: boolean;
+}: {
   panels: KiraResizableProps["panels"];
   disabled: boolean;
   instanceId: string;
   collapsed: Record<string, boolean>;
-  panelApis: React.RefObject<Map<string, PanelImperativeHandle>>;
-  restoreLayout: () => void;
-  defaultLayout: KiraResizableProps["defaultLayout"];
+  onTogglePanel: (id: string) => void;
+  onRestoreLayout: () => void;
+  hasDefaultLayout: boolean;
   disabledReason: string;
-  handleProps: KiraResizableProps["handleProps"];
-  register: (id: string, handle: PanelImperativeHandle | null) => void;
-  onCollapsedChange: (id: string, value: boolean) => void;
-};
+}) {
+  return (
+    <div
+      data-slot="resizable-controls"
+      className="flex shrink-0 flex-wrap items-center gap-2 border-b p-2"
+    >
+      {panels
+        .filter((panel) => panel.collapsible)
+        .map((panel) => (
+          <Button
+            key={panel.id}
+            data-slot="resizable-panel-toggle"
+            variant="ghost"
+            size="sm"
+            className="h-auto min-h-8 max-w-full"
+            disabled={disabled || panel.disabled}
+            aria-controls={instanceId + panel.id}
+            aria-expanded={!collapsed[panel.id]}
+            onClick={() => onTogglePanel(panel.id)}
+          >
+            <span className="min-w-0 whitespace-normal break-words">
+              {collapsed[panel.id] ? "Show " : "Hide "}
+              {panel.label}
+            </span>
+          </Button>
+        ))}
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={disabled || panels.length < 2}
+        onClick={onRestoreLayout}
+      >
+        {hasDefaultLayout ? "Restore layout" : "Balance panels"}
+      </Button>
+      {disabled && (
+        <span
+          data-slot="resizable-disabled-reason"
+          className="text-xs text-muted-foreground"
+        >
+          {disabledReason}
+        </span>
+      )}
+    </div>
+  );
+}

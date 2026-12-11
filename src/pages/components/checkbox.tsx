@@ -984,7 +984,7 @@ export default function CheckboxPage() {
     <ComponentPage>
       <PageHeader
         title="Checkbox"
-        version="v2.3.1"
+        version="v2.3.2"
         description="A control that allows the user to toggle between checked and unchecked states with support for variants, colors, indeterminate state, and more."
       />
 
@@ -1547,6 +1547,18 @@ const checkboxPageAPISections = [
 
 // Static demo metadata stays co-located and follows its source constants.
 const checkboxPageChangelogEntries = [
+  {
+    version: "2.3.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title: "Optimistic indeterminate state and aria-busy forwarding",
+        description:
+          "Used useOptimisticCommit's optimisticValue with singleFlight in CheckboxCard so toggling from indeterminate shows the pending target state accurately, and preserved caller aria-busy on Checkbox when loading is false.",
+      },
+    ],
+  },
   {
     version: "2.3.1",
     date: "26 November 2026",

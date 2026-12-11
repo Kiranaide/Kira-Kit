@@ -212,6 +212,7 @@
   --animate-marquee: marquee 18s linear infinite;
   --animate-shake: shake 0.4s cubic-bezier(0.36, 0.07, 0.19, 0.97);
   --animate-fade-in: fade-in 0.3s ease-out;
+  --animate-table-reveal: table-reveal 160ms cubic-bezier(0.23, 1, 0.32, 1) both;
   --animate-route-fade: route-fade 0.15s cubic-bezier(0.23, 1, 0.32, 1) both;
   --animate-route-fade-up: route-fade-up 0.25s var(--ease-spring) both;
   --animate-route-fade-down: route-fade-down 0.25s var(--ease-spring) both;
@@ -575,6 +576,18 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+/* Unified table data reveal (loading -> ready): single 160ms ease-out settle, no row stagger. */
+@keyframes table-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
   }
 }
 

@@ -134,16 +134,7 @@ function KiraCenter<Tag extends CenterElement = "div">({
   // SAFETY: composition-only props were removed; native props retain the same Tag.
   const centerProps = props as CenterProps<Tag>;
 
-  const buildContent = () => (
-    <div
-      data-slot="center-content"
-      className={cn(centerContentVariants({ width }), contentClassName)}
-    >
-      {children}
-    </div>
-  );
-
-  const wrapCenter = () => (
+  return (
     <Center<Tag>
       {...centerProps}
       type="grid"
@@ -155,11 +146,14 @@ function KiraCenter<Tag extends CenterElement = "div">({
       // SAFETY: this component-owned CSS variable accepts the documented CSS length.
       style={{ "--center-offset": offset, ...style } as React.CSSProperties}
     >
-      {buildContent()}
+      <div
+        data-slot="center-content"
+        className={cn(centerContentVariants({ width }), contentClassName)}
+      >
+        {children}
+      </div>
     </Center>
   );
-
-  return wrapCenter();
 }
 
 export {
