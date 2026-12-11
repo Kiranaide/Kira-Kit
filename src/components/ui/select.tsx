@@ -38,7 +38,7 @@ const COMBOBOX_VARIANT_CLASSES = {
 } as const;
 
 const COMBOBOX_ITEM_CLASSES = cn(
-  "flex w-full items-center gap-2 rounded-md px-2 py-1.5 min-h-8 text-sm outline-none cursor-pointer",
+  "group flex w-full items-center gap-2 rounded-md px-2 py-1.5 min-h-8 text-sm outline-none cursor-pointer",
   "data-highlighted:bg-accent data-highlighted:text-accent-foreground",
   "data-selected:font-medium",
   "data-disabled:opacity-50 data-disabled:pointer-events-none data-disabled:cursor-not-allowed",
@@ -331,11 +331,16 @@ function useDebounce<T>(value: T, delay: number): T {
 const SUBSEQUENCE_FILTER = (item: SelectOption, query: string) =>
   subsequenceMatch(item.label, query);
 
+const EMPTY_MULTI_VALUE: string[] = [];
+
 function KiraSelect<T extends SelectOption = SelectOption>(
   input: KiraSelectProps<T>,
 ) {
   const props = resolveComponentDefaults(input, KIRA_SELECT_DEFAULTS);
   const ctrl = useKiraSelectController(props);
+
+  const rootValue =
+    ctrl.currentValue ?? (props.multiple ? EMPTY_MULTI_VALUE : null);
 
   return (
     <ComboboxPrimitive.Root
@@ -344,9 +349,7 @@ function KiraSelect<T extends SelectOption = SelectOption>(
       multiple={props.multiple}
       items={ctrl.collection}
       /* SAFETY: createItems() makes the primitive's Value the derived string, matching the KiraSelect contract. */
-      value={ctrl.currentValue as never}
-      /* SAFETY: same string contract as `value` above. */
-      defaultValue={props.defaultValue as never}
+      value={rootValue as never}
       /* SAFETY: handler receives derived string values; runtime shape is guarded in the handler body. */
       onValueChange={ctrl.handleValueChange as never}
       inputValue={ctrl.isOpen ? ctrl.inputValue : ctrl.closedLabel}
@@ -368,8 +371,9 @@ function KiraSelect<T extends SelectOption = SelectOption>(
       />
       <SelectFieldPopup
         props={props}
-        virtualWindow={ctrl.virtualWindow}
+        popupEl={ctrl.popupEl}
         setPopupEl={ctrl.setPopupEl}
+        isOpen={ctrl.isOpen}
         reducedMotion={ctrl.reducedMotion}
         isLoading={ctrl.isLoading}
         trimmedQuery={ctrl.trimmedQuery}
@@ -465,21 +469,30 @@ function normalizeComboboxEventValue(next: RawComboboxEventValue): string[] {
   return rawList.map(toComboboxValueString);
 }
 
+function normalizePreviousValues(
+  previousValue: string | string[] | undefined,
+): string[] {
+  if (previousValue === undefined) return [];
+
+  return Array.isArray(previousValue) ? previousValue : [previousValue];
+}
+
 function isComboboxCreatePick<T extends SelectOption>(
   creatable: boolean,
   inputValue: string,
   options: T[],
+  previousValue: string | string[] | undefined,
   values: string[],
 ) {
-  const [candidate] = values;
   const query = inputValue.trim();
 
+  if (!creatable || query === "" || !values.includes(query)) return false;
+
+  const previous = normalizePreviousValues(previousValue);
+
   return (
-    creatable &&
-    values.length === 1 &&
-    candidate === query &&
-    query !== "" &&
-    !options.some((option) => option.value === candidate)
+    !previous.includes(query) &&
+    !options.some((option) => option.value === query)
   );
 }
 
@@ -624,6 +637,7 @@ function useAsyncSelectSearch<T extends SelectOption>(
 
     return () => {
       cancelled = true;
+      setIsLoading(false);
     };
   }, [asyncMode, debouncedQuery, isOpen, onSearch]);
 
@@ -657,7 +671,9 @@ function useSelectStaggerAnimation(
             opacity: 0,
             duration: 0.2,
             ease: "power2.out",
-            stagger: 0.03,
+            stagger: {
+              amount: Math.min(0.25, Math.max(0, items.length - 1) * 0.03),
+            },
           });
         });
       });
@@ -667,35 +683,46 @@ function useSelectStaggerAnimation(
         mm?.revert();
       };
     },
-    { dependencies: [isOpen, popupEl], revertOnUpdate: true },
+    {
+      dependencies: [isOpen, popupEl, isLoading, reducedMotion],
+      revertOnUpdate: true,
+    },
   );
 }
 
 function SelectFieldOption({
   option,
   multiple,
+  index,
+  setSize,
 }: {
   option: SelectOption;
   multiple: boolean;
+  index?: number;
+  setSize?: number;
 }) {
   return (
     <ComboboxPrimitive.Item
       data-slot="select-field-option"
       value={option.value}
+      index={index}
+      aria-setsize={setSize}
+      aria-posinset={index === undefined ? undefined : index + 1}
       disabled={option.disabled}
       className={COMBOBOX_ITEM_CLASSES}
     >
       {multiple && (
-        <div
+        <span
+          aria-hidden="true"
           className={cn(
-            "h-4 w-4 border rounded flex items-center justify-center shrink-0",
-            option.value !== undefined && "border-input",
+            "flex size-4 shrink-0 items-center justify-center rounded-sm border border-input bg-background shadow-2xs transition-[color,background-color,border-color] duration-150 motion-reduce:transition-none",
+            "has-[svg]:border-primary has-[svg]:bg-primary has-[svg]:text-primary-foreground",
           )}
         >
           <ComboboxPrimitive.ItemIndicator>
-            <IconCheck className="h-3 w-3 text-primary-foreground bg-primary" />
+            <IconCheck className="size-3 stroke-[2.5]" />
           </ComboboxPrimitive.ItemIndicator>
-        </div>
+        </span>
       )}
       <span className="flex-1 text-left truncate">{option.label}</span>
       {!multiple && (
@@ -780,31 +807,39 @@ function useSelectVirtualWindow(
     getScrollElement: () => popupEl,
     estimateSize: () => 32,
     overscan: 8,
-    getItemKey: (i) => options[i].value,
+    getItemKey: (i) => options[i]?.value ?? i,
     enabled,
   });
 
-  return enabled
-    ? {
-        items: virtualizer.getVirtualItems(),
-        height: virtualizer.getTotalSize(),
-      }
-    : null;
+  return {
+    items: virtualizer.getVirtualItems(),
+    height: virtualizer.getTotalSize(),
+  };
 }
 
-type SelectVirtualWindow = NonNullable<
-  ReturnType<typeof useSelectVirtualWindow>
->;
-
-function VirtualizedOptionsList<T extends SelectOption>({
-  options,
-  virtualWindow,
+function VirtualizedOptionsList({
+  popupEl,
+  isOpen,
   multiple,
 }: {
-  options: T[];
-  virtualWindow: SelectVirtualWindow;
+  popupEl: HTMLDivElement | null;
+  isOpen: boolean;
   multiple: boolean;
 }) {
+  const filtered = ComboboxPrimitive.useFilteredItems<
+    SelectOption | ComboboxFilteredGroup<SelectOption>
+  >();
+
+  const options = React.useMemo(
+    () =>
+      filtered.flatMap((entry) => ("items" in entry ? entry.items : [entry])),
+    [filtered],
+  );
+
+  const virtualWindow = useSelectVirtualWindow(options, popupEl, isOpen);
+
+  if (options.length === 0) return null;
+
   return (
     <div
       style={{
@@ -813,32 +848,42 @@ function VirtualizedOptionsList<T extends SelectOption>({
         width: "100%",
       }}
     >
-      {virtualWindow.items.map((vItem) => (
-        <div
-          key={vItem.key}
-          data-index={vItem.index}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            transform: `translateY(${vItem.start}px)`,
-            width: "100%",
-          }}
-        >
-          <SelectFieldOption
-            option={options[vItem.index]}
-            multiple={multiple}
-          />
-        </div>
-      ))}
+      {virtualWindow.items.map((vItem) => {
+        const option = options[vItem.index];
+
+        if (!option) return null;
+
+        return (
+          <div
+            key={vItem.key}
+            data-index={vItem.index}
+            style={{
+              position: "absolute",
+              top: 0,
+              left: 0,
+              transform: `translateY(${vItem.start}px)`,
+              width: "100%",
+            }}
+          >
+            <SelectFieldOption
+              option={option}
+              multiple={multiple}
+              index={vItem.index}
+              setSize={options.length}
+            />
+          </div>
+        );
+      })}
     </div>
   );
 }
 
 function SelectFieldChips<T extends SelectOption>({
   displayedTags,
+  remainingCount,
 }: {
   displayedTags: T[];
+  remainingCount: number;
 }) {
   return (
     <ComboboxPrimitive.Chips
@@ -849,7 +894,7 @@ function SelectFieldChips<T extends SelectOption>({
         <ComboboxPrimitive.Chip
           key={opt.value}
           data-slot="select-field-tag"
-          className="inline-flex items-center gap-1 px-2 py-0.5 text-xs rounded-md bg-muted shrink-0"
+          className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-muted px-2 py-0.5 text-xs font-medium text-foreground shrink-0"
         >
           {opt.label}
           <ComboboxPrimitive.ChipRemove
@@ -857,14 +902,22 @@ function SelectFieldChips<T extends SelectOption>({
               <button
                 type="button"
                 aria-label={`Remove ${opt.label}`}
-                className="hover:text-destructive rounded-sm"
+                className="inline-flex size-3.5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               />
             }
           >
-            <IconX className="h-3 w-3" />
+            <IconX className="size-3" />
           </ComboboxPrimitive.ChipRemove>
         </ComboboxPrimitive.Chip>
       ))}
+      {remainingCount > 0 && (
+        <span
+          data-slot="select-field-overflow"
+          className="inline-flex items-center rounded-md border border-border/60 bg-muted/50 px-2 py-0.5 text-xs font-medium text-muted-foreground tabular-nums shrink-0"
+        >
+          +{remainingCount} more
+        </span>
+      )}
     </ComboboxPrimitive.Chips>
   );
 }
@@ -952,18 +1005,13 @@ function useKiraSelectController<T extends SelectOption>(
 
   useSelectStaggerAnimation(isOpen, popupEl, isLoading, reducedMotion);
 
-  const virtualWindow = useSelectVirtualWindow(
-    flatOptionsList,
-    popupEl,
-    props.virtualized,
-  );
-
   const handleValueChange = useSelectValueChangeHandler({
     isControlled: props.value !== undefined,
+    currentValue,
     multiple: props.multiple,
     creatable: props.creatable,
     inputValue,
-    flat,
+    options: flatOptionsList,
     onChange: props.onChange,
     onCreateOption: props.onCreateOption,
     setInternalValue,
@@ -978,7 +1026,7 @@ function useKiraSelectController<T extends SelectOption>(
     setInputValue,
     isOpen,
     setIsOpen,
-    virtualWindow,
+    popupEl,
     setPopupEl,
     isLoading,
     flatOptionsList,
@@ -993,10 +1041,11 @@ function useKiraSelectController<T extends SelectOption>(
 
 function useSelectValueChangeHandler<T extends SelectOption>({
   isControlled,
+  currentValue,
   multiple,
   creatable,
   inputValue,
-  flat,
+  options,
   onChange,
   onCreateOption,
   setInternalValue,
@@ -1004,10 +1053,11 @@ function useSelectValueChangeHandler<T extends SelectOption>({
   setIsOpen,
 }: {
   isControlled: boolean;
+  currentValue: string | string[] | undefined;
   multiple: boolean;
   creatable: boolean;
   inputValue: string;
-  flat: T[];
+  options: T[];
   onChange?: (value: string | string[], option: T | T[] | null) => void;
   onCreateOption?: (inputValue: string) => void;
   setInternalValue: React.Dispatch<
@@ -1034,8 +1084,16 @@ function useSelectValueChangeHandler<T extends SelectOption>({
       // object, or null (clear). Normalize to a flat list of strings.
       const nextList = normalizeComboboxEventValue(next);
 
-      if (isComboboxCreatePick(creatable, inputValue, flat, nextList)) {
-        onCreateOption?.(nextList[0]);
+      if (
+        isComboboxCreatePick(
+          creatable,
+          inputValue,
+          options,
+          currentValue,
+          nextList,
+        )
+      ) {
+        onCreateOption?.(inputValue.trim());
         setInputValue("");
         setIsOpen(false);
         eventDetails.cancel();
@@ -1043,7 +1101,7 @@ function useSelectValueChangeHandler<T extends SelectOption>({
         return;
       }
 
-      emitComboboxValueChange(multiple, flat, nextList, (val, opt) => {
+      emitComboboxValueChange(multiple, options, nextList, (val, opt) => {
         if (!isControlled) setInternalValue(val);
         onChange?.(val, opt);
       });
@@ -1052,12 +1110,13 @@ function useSelectValueChangeHandler<T extends SelectOption>({
     },
     [
       creatable,
-      flat,
+      currentValue,
       inputValue,
       isControlled,
       multiple,
       onChange,
       onCreateOption,
+      options,
       setInputValue,
       setInternalValue,
       setIsOpen,
@@ -1069,15 +1128,54 @@ function selectTriggerClassName<T extends SelectOption>(
   props: ResolvedKiraSelectProps<T>,
 ) {
   return cn(
-    "flex items-center gap-2 py-1 rounded-lg border bg-transparent cursor-text w-full transition-colors",
-    props.multiple ? "flex-wrap" : "flex-nowrap",
+    "flex items-center gap-2 py-1 rounded-lg border bg-transparent cursor-default w-full transition-colors",
     COMBOBOX_SIZE_CLASSES[props.size || "default"],
+    "pe-2",
     COMBOBOX_VARIANT_CLASSES[props.variant],
     "focus-within:border-ring focus-within:ring-ring focus-within:ring-[3px]",
     props.invalid &&
       "border-destructive ring-destructive/20 focus-within:border-destructive focus-within:ring-destructive/30",
     props.disabled && "opacity-50 pointer-events-none cursor-not-allowed",
     props.className,
+  );
+}
+
+function shouldShowSearchIcon<T extends SelectOption>(
+  props: ResolvedKiraSelectProps<T>,
+) {
+  return (
+    (props.searchable || props.async || props.creatable) && !props.leftIcon
+  );
+}
+
+function SelectFieldInput<T extends SelectOption>({
+  props,
+  inputPlaceholder,
+  invalid,
+  isOpen,
+}: {
+  props: ResolvedKiraSelectProps<T>;
+  inputPlaceholder: string;
+  invalid: true | undefined;
+  isOpen: boolean;
+}) {
+  return (
+    <ComboboxPrimitive.Input
+      data-slot="select-field-input"
+      placeholder={inputPlaceholder}
+      aria-label={props["aria-label"]}
+      aria-describedby={props["aria-describedby"]}
+      aria-invalid={invalid}
+      onFocus={(event) => {
+        // Closed triggers show the selected label; select it so the first
+        // keystroke replaces it instead of appending to it.
+        if (!isOpen) event.currentTarget.select();
+      }}
+      className={cn(
+        "flex-1 bg-transparent text-sm placeholder:text-muted-foreground outline-none",
+        props.multiple ? "min-w-12" : "min-w-0",
+      )}
+    />
   );
 }
 
@@ -1094,11 +1192,10 @@ function SelectFieldTrigger<T extends SelectOption>({
   isOpen: boolean;
   isLoading: boolean;
 }) {
-  const displayedTags = selectedOptions.slice(0, props.maxDisplayedTags);
-  const remainingCount = selectedOptions.length - props.maxDisplayedTags;
-
-  const showSearchIcon =
-    (props.searchable || props.async || props.creatable) && !props.leftIcon;
+  const maxDisplayedTags = Math.max(0, props.maxDisplayedTags);
+  const displayedTags = selectedOptions.slice(0, maxDisplayedTags);
+  const remainingCount = selectedOptions.length - maxDisplayedTags;
+  const invalid = props.invalid || undefined;
 
   const inputPlaceholder = resolveInputPlaceholder(
     props.multiple,
@@ -1107,42 +1204,47 @@ function SelectFieldTrigger<T extends SelectOption>({
     props.placeholder,
   );
 
+  const inputEl = (
+    <SelectFieldInput
+      props={props}
+      inputPlaceholder={inputPlaceholder}
+      invalid={invalid}
+      isOpen={isOpen}
+    />
+  );
+
   return (
     <ComboboxPrimitive.InputGroup
       data-slot={props["data-slot"] ?? "select-field-trigger"}
       className={selectTriggerClassName(props)}
-      aria-label={props["aria-label"]}
-      aria-describedby={props["aria-describedby"]}
-      aria-invalid={props.invalid}
+      aria-invalid={invalid}
     >
       {props.leftIcon && (
         <span className="shrink-0 text-muted-foreground">{props.leftIcon}</span>
       )}
-      {showSearchIcon && (
+      {shouldShowSearchIcon(props) && (
         <IconSearch
           className="h-4 w-4 text-muted-foreground shrink-0"
           data-slot="select-field-search-icon"
         />
       )}
-      {props.multiple && <SelectFieldChips displayedTags={displayedTags} />}
-      {remainingCount > 0 && (
-        <span className="text-xs text-muted-foreground shrink-0">
-          +{remainingCount} more
-        </span>
+      {props.multiple ? (
+        <div
+          className={cn(
+            "flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            selectedOptions.length > 0 &&
+              "pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)]",
+          )}
+        >
+          <SelectFieldChips
+            displayedTags={displayedTags}
+            remainingCount={remainingCount}
+          />
+          {inputEl}
+        </div>
+      ) : (
+        inputEl
       )}
-      <ComboboxPrimitive.Input
-        data-slot="select-field-input"
-        placeholder={inputPlaceholder}
-        onFocus={(event) => {
-          // Closed triggers show the selected label; select it so the first
-          // keystroke replaces it instead of appending to it.
-          if (!isOpen) event.currentTarget.select();
-        }}
-        className={cn(
-          "flex-1 bg-transparent text-sm placeholder:text-muted-foreground outline-none",
-          props.multiple ? "min-w-20" : "min-w-0",
-        )}
-      />
       <SelectFieldTrailingControls
         isLoading={isLoading}
         clearable={props.clearable}
@@ -1171,7 +1273,7 @@ function SelectFieldTrailingControls({
   isOpen: boolean;
 }) {
   return (
-    <>
+    <div className="flex shrink-0 items-center gap-0.5">
       {isLoading && (
         <IconLoader2
           className="h-4 w-4 animate-spin text-muted-foreground shrink-0"
@@ -1184,28 +1286,39 @@ function SelectFieldTrailingControls({
             <button
               type="button"
               aria-label={multiple ? "Clear all selections" : "Clear selection"}
-              className="rounded-sm p-0.5 hover:bg-muted"
+              className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
               data-slot="select-field-clear"
             />
           }
         >
-          <IconX className="h-4 w-4" />
+          <IconX className="size-3.5" />
         </ComboboxPrimitive.Clear>
       )}
       {!isLoading && !hideChevron && (
-        <ComboboxPrimitive.Icon
+        <ComboboxPrimitive.Trigger
           render={
-            <IconChevronDown
-              className={cn(
-                "h-4 w-4 text-muted-foreground shrink-0 transition-transform",
-                isOpen && "rotate-180",
-              )}
-              data-slot="select-field-chevron"
+            <button
+              type="button"
+              aria-label={isOpen ? "Close options" : "Open options"}
+              className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground cursor-pointer"
+              data-slot="select-field-chevron-trigger"
             />
           }
-        />
+        >
+          <ComboboxPrimitive.Icon
+            render={
+              <IconChevronDown
+                className={cn(
+                  "h-4 w-4 shrink-0 transition-transform",
+                  isOpen && "rotate-180",
+                )}
+                data-slot="select-field-chevron"
+              />
+            }
+          />
+        </ComboboxPrimitive.Trigger>
       )}
-    </>
+    </div>
   );
 }
 
@@ -1233,8 +1346,9 @@ function canCreateOption<T extends SelectOption>(
 
 interface SelectFieldPopupProps<T extends SelectOption> {
   props: ResolvedKiraSelectProps<T>;
-  virtualWindow: SelectVirtualWindow | null;
+  popupEl: HTMLDivElement | null;
   setPopupEl: React.Dispatch<React.SetStateAction<HTMLDivElement | null>>;
+  isOpen: boolean;
   reducedMotion: boolean;
   isLoading: boolean;
   trimmedQuery: string;
@@ -1244,8 +1358,9 @@ interface SelectFieldPopupProps<T extends SelectOption> {
 
 function SelectFieldPopup<T extends SelectOption>({
   props,
-  virtualWindow,
+  popupEl,
   setPopupEl,
+  isOpen,
   reducedMotion,
   isLoading,
   trimmedQuery,
@@ -1272,7 +1387,7 @@ function SelectFieldPopup<T extends SelectOption>({
           ref={setPopupEl}
           data-slot="select-field-list"
           className={cn(
-            "z-50 max-h-60 overflow-auto rounded-lg border border-border bg-popover p-1 shadow-md min-w-36 w-(--anchor-width)",
+            "z-50 max-h-60 overflow-auto overscroll-contain origin-(--transform-origin) rounded-lg border border-border bg-popover p-1 shadow-md min-w-36 w-(--anchor-width)",
             !reducedMotion &&
               "data-open:animate-in data-closed:animate-out data-closed:fade-out-0 data-open:fade-in-0 data-closed:zoom-out-95 data-open:zoom-in-95",
           )}
@@ -1304,20 +1419,22 @@ function SelectFieldPopup<T extends SelectOption>({
               </span>
             </ComboboxPrimitive.Item>
           )}
-          <ComboboxPrimitive.List data-slot="select-field-options">
-            {virtualWindow ? (
-              <VirtualizedOptionsList
-                options={flatOptionsList}
-                virtualWindow={virtualWindow}
-                multiple={props.multiple}
-              />
-            ) : (
-              <FilteredItemsList
-                grouped={isGrouped && !props.async}
-                multiple={props.multiple}
-              />
-            )}
-          </ComboboxPrimitive.List>
+          {!isLoading && (
+            <ComboboxPrimitive.List data-slot="select-field-options">
+              {props.virtualized ? (
+                <VirtualizedOptionsList
+                  popupEl={popupEl}
+                  isOpen={isOpen}
+                  multiple={props.multiple}
+                />
+              ) : (
+                <FilteredItemsList
+                  grouped={isGrouped && !props.async}
+                  multiple={props.multiple}
+                />
+              )}
+            </ComboboxPrimitive.List>
+          )}
         </ComboboxPrimitive.Popup>
       </ComboboxPrimitive.Positioner>
     </ComboboxPrimitive.Portal>
