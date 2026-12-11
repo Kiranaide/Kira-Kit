@@ -365,27 +365,39 @@ function countdownLabel(
   return `${minutes}m ${seconds}s`;
 }
 
+function isPositiveDuration(value: number | undefined): value is number {
+  return value !== undefined && Number.isFinite(value) && value > 0;
+}
+
+function createPausedClockStore(_timestamp: number | undefined) {
+  let snapshot = clockTime;
+
+  return {
+    getSnapshot: () => snapshot,
+    subscribe: (notify: () => void) => {
+      snapshot = clockListeners.size ? clockTime : Date.now();
+      notify();
+
+      return () => {};
+    },
+  };
+}
+
 function useCountdown(target?: Date, paused = false) {
   const timestamp = target?.getTime();
 
-  const frozen = React.useMemo(
-    () => ({ paused, timestamp, time: clockTime }),
+  const pausedStore = React.useMemo(
+    () => (paused ? createPausedClockStore(timestamp) : null),
     [paused, timestamp],
   );
 
   const enabled =
     timestamp !== undefined && Number.isFinite(timestamp) && !paused;
 
-  const subscribe = React.useCallback(
-    (notify: () => void) => (enabled ? subscribeClock(notify) : () => {}),
-    [enabled],
-  );
+  const activeSubscribe = enabled ? subscribeClock : subscribeNoClock;
+  const subscribe = pausedStore ? pausedStore.subscribe : activeSubscribe;
 
-  const snapshot = React.useCallback(
-    () => (paused ? frozen.time : clockTime),
-    [paused, frozen],
-  );
-
+  const snapshot = pausedStore ? pausedStore.getSnapshot : getClock;
   const now = React.useSyncExternalStore(subscribe, snapshot, getServerClock);
 
   return countdownLabel(timestamp, now);
@@ -526,13 +538,13 @@ function AnnouncementBarContent({
   const [hovered, setHovered] = React.useState(false);
   const active = useAnnouncementActivity(element);
 
-  const stopped = [
-    paused,
-    hovered,
-    !active,
-    context?.isPaused,
-    reducedMotion,
-  ].some(Boolean);
+  const playbackPaused = Boolean(
+    paused || context?.playbackPaused || reducedMotion,
+  );
+
+  const stopped = [playbackPaused, hovered, !active, context?.isPaused].some(
+    Boolean,
+  );
 
   const moving = marquee && !stopped;
 
@@ -552,13 +564,21 @@ function AnnouncementBarContent({
         ),
         onPointerEnter: () => setHovered(true),
         onPointerLeave: () => setHovered(false),
-        onFocusCapture: () => setPaused(true),
+        onFocusCapture: (event) => {
+          // SAFETY: focus targets inside the content container are elements.
+          if (
+            !(event.target as Element).closest(
+              '[data-slot="announcement-bar-marquee-pause"]',
+            )
+          )
+            setPaused(true);
+        },
         children: (
           <AnnouncementBarMessageView
             moving={moving}
             setPaused={setPaused}
             marquee={marquee}
-            stopped={stopped}
+            playbackPaused={playbackPaused}
             context={context}
             reducedMotion={reducedMotion}
           >
@@ -692,6 +712,7 @@ function AnnouncementBarPause({
       aria-pressed={context.playbackPaused}
       className={cn("min-h-11 sm:min-h-8", className)}
       {...props}
+      disabled={props.disabled || context.disabled}
       onClick={(event) => {
         props.onClick?.(event);
 
@@ -730,6 +751,8 @@ function AnnouncementBarProgress({
     : 0;
 
   const [initialPercent] = React.useState(percent);
+  const hasDuration = isPositiveDuration(duration);
+  const animated = hasDuration && !reducedMotion;
 
   const colors: Record<AnnouncementVariant, string> = {
     default: "bg-muted-foreground",
@@ -754,7 +777,7 @@ function AnnouncementBarProgress({
       )}
       {...props}
     >
-      {duration && !reducedMotion && (
+      {animated && (
         <style data-slot="announcement-bar-progress-style">
           {
             "@keyframes kira-announcement-progress { to { transform: scaleX(0); } }"
@@ -767,12 +790,12 @@ function AnnouncementBarProgress({
           "h-full w-full origin-left rtl:origin-right",
           {
             "transition-transform duration-300 ease-linear motion-reduce:transition-none":
-              !duration,
+              !hasDuration,
           },
           colors[variant],
         )}
         style={
-          duration && !reducedMotion
+          animated
             ? {
                 transform: "scaleX(1)",
                 animation: `kira-announcement-progress ${duration}ms linear forwards`,
@@ -1394,7 +1417,7 @@ function AnnouncementBarMessageView({
   setPaused,
   children,
   marquee,
-  stopped,
+  playbackPaused,
   context,
   reducedMotion,
 }: {
@@ -1402,14 +1425,14 @@ function AnnouncementBarMessageView({
   setPaused: React.Dispatch<React.SetStateAction<boolean>>;
   children: React.ReactNode;
   marquee: boolean;
-  stopped: boolean;
+  playbackPaused: boolean;
   context: AnnouncementBarContextValue | undefined;
   reducedMotion: boolean;
 }) {
   let pauseLabel = "Pause text";
 
   if (reducedMotion) pauseLabel = "Motion disabled";
-  else if (stopped) pauseLabel = "Resume text";
+  else if (playbackPaused) pauseLabel = "Resume text";
 
   return (
     <>
@@ -1431,9 +1454,9 @@ function AnnouncementBarMessageView({
           data-slot="announcement-bar-marquee-pause"
           size="sm"
           variant="ghost"
-          aria-pressed={stopped}
+          aria-pressed={playbackPaused}
           onClick={() => {
-            const next = !stopped;
+            const next = !playbackPaused;
             setPaused(next);
 
             if (!next) context?.setIsPaused(false);
@@ -1595,10 +1618,9 @@ function useAnnouncementDismissTimer({
   isPaused,
   dismiss,
 }: AnnouncementTimerOptions) {
-  const duration =
-    autoDismiss && Number.isFinite(autoDismiss)
-      ? Math.max(1000, autoDismiss)
-      : 0;
+  const duration = isPositiveDuration(autoDismiss)
+    ? Math.max(1000, autoDismiss)
+    : 0;
 
   const [remaining, setRemaining] = React.useState(duration);
   const [previousDuration, setPreviousDuration] = React.useState(duration);
@@ -1811,7 +1833,11 @@ function observeAnnouncementObstruction(
   position: "top" | "bottom" | "floating" | "inline" | null,
   setObscured: React.Dispatch<React.SetStateAction<boolean>>,
 ) {
-  if (!element || position === "inline") return;
+  if (!element || position === "inline") {
+    setObscured(false);
+
+    return;
+  }
 
   const checkFocus = () => {
     const target = document.activeElement;
@@ -2079,7 +2105,7 @@ function KiraAnnouncementContent({ model }: { model: KiraAnnouncementModel }) {
       )}
     </div>
   ) : (
-    <AnnouncementBarContent>
+    <AnnouncementBarContent marquee={model.props.marquee}>
       <div data-slot="announcement-bar-content-body" className="min-w-0">
         {message}
         {feedback}
@@ -2124,6 +2150,8 @@ function KiraAnnouncementActions({ model }: { model: KiraAnnouncementModel }) {
   const actionsDisabled =
     props.disabled || state.status === "pending" || state.status === "success";
 
+  const hasAutoDismiss = isPositiveDuration(props.autoDismiss);
+
   return (
     <div
       ref={actionsRef}
@@ -2133,7 +2161,9 @@ function KiraAnnouncementActions({ model }: { model: KiraAnnouncementModel }) {
       {countdownTo && (
         <>
           <AnnouncementBarCountdown to={countdownTo} prefix={countdownPrefix} />
-          <AnnouncementBarPause disabled={props.disabled} />
+          {!hasAutoDismiss && (
+            <AnnouncementBarPause disabled={props.disabled} />
+          )}
         </>
       )}
       {consent
@@ -2309,6 +2339,7 @@ function AnnouncementRotatorControls({
         size="icon"
         variant="ghost"
         aria-label="Previous announcement"
+        disabled={model.context?.disabled}
         onClick={() => model.move(-1)}
         className="size-11"
       >
@@ -2326,6 +2357,7 @@ function AnnouncementRotatorControls({
         size="icon"
         variant="ghost"
         aria-label="Next announcement"
+        disabled={model.context?.disabled}
         onClick={() => model.move(1)}
         className="size-11"
       >
@@ -2339,6 +2371,7 @@ function AnnouncementRotatorControls({
           model.playbackPaused ? "Resume announcements" : "Pause announcements"
         }
         aria-pressed={model.playbackPaused}
+        disabled={model.context?.disabled}
         className="size-11"
         onClick={() => {
           const value = !model.playbackPaused;
