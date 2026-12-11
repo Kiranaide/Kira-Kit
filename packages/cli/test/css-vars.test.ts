@@ -175,6 +175,30 @@ describe("mergeCssVarsText (prefers-color-scheme: dark)", () => {
 
     expect(merged.match(/--popover: #222;/g)?.length).toBe(2);
   });
+
+  it("ignores unrelated @media (prefers-color-scheme: dark) blocks without :root", () => {
+    const css = `:root {
+  --popover: #fff;
+}
+
+.dark {
+  --popover: #111;
+}
+
+@media (prefers-color-scheme: dark) {
+  html {
+    color-scheme: dark;
+  }
+}
+`;
+
+    const merged = mergeCssVarsText(css, { dark: { "--popover": "#222" } });
+
+    expect(merged.match(/--popover: #222;/g)?.length).toBe(1);
+    expect(merged).not.toContain(
+      "@media (prefers-color-scheme: dark) {\n  html {\n    color-scheme: dark;\n  }\n  :root",
+    );
+  });
 });
 
 describe("mergeCssVars (file)", () => {

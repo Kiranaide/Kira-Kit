@@ -223,6 +223,21 @@ function mergeMediaDarkScope(
   );
 }
 
+function hasMediaDarkRootBlock(
+  css: string,
+  blocks: ReturnType<typeof topLevelBlocks>,
+): boolean {
+  return blocks.some((b) => {
+    if (!isMediaDarkSelector(b.selector)) return false;
+
+    const inner = css.slice(b.open + 1, b.close);
+
+    return topLevelBlocks(inner).some(
+      (child) => normalizeSelector(child.selector) === ":root",
+    );
+  });
+}
+
 function mergeScope(
   css: string,
   scope: Scope,
@@ -232,11 +247,9 @@ function mergeScope(
   const block = blocks.find((b) => matchesSelector(b.selector, scope));
 
   if (scope === "dark") {
-    const hasMediaDarkBlock = blocks.some((b) =>
-      isMediaDarkSelector(b.selector),
-    );
+    const hasMediaDarkRoot = hasMediaDarkRootBlock(css, blocks);
 
-    if (!block && (hasMediaDarkBlock || usesMediaDarkVariant(css))) {
+    if (!block && (hasMediaDarkRoot || usesMediaDarkVariant(css))) {
       return mergeMediaDarkScope(css, vars);
     }
 
@@ -247,7 +260,7 @@ function mergeScope(
       const next =
         css.slice(0, block.open + 1) + merged + css.slice(block.close);
 
-      return hasMediaDarkBlock ? mergeMediaDarkScope(next, vars) : next;
+      return hasMediaDarkRoot ? mergeMediaDarkScope(next, vars) : next;
     }
   }
 

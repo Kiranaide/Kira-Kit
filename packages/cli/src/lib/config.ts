@@ -257,7 +257,9 @@ export function upsertKiraRegistry(
 /** Resolve the @kira-kit registry base URL (without {name}.json suffix). */
 export function getRegistryUrl(cwd: string): string {
   const config = readConfig(cwd);
-  const url = config?.registries?.[KIRA_NAMESPACE] ?? DEFAULT_REGISTRY_URL;
+
+  const url =
+    config?.registries?.[KIRA_NAMESPACE]?.trim() || DEFAULT_REGISTRY_URL;
 
   return url.replace("/{name}.json", "").replace(/\/+$/, "");
 }

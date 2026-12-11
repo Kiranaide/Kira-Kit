@@ -1,6 +1,6 @@
 import { getImports, type Check, type Finding } from "./types";
 
-const FORBIDDEN_MOTION = /^(framer-motion|motion\/react)(\/|$)/;
+const FORBIDDEN_MOTION = /^(framer-motion|motion)(\/|$)/;
 
 /** Check 14: Motion library — flag Framer Motion imports (use tw-animate-css or GSAP). */
 export const motionLibrary: Check = (file) => {

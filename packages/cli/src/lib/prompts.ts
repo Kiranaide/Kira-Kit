@@ -8,7 +8,7 @@ export type PromptContext = {
 };
 
 function isInteractive(): boolean {
-  const ci = process.env.CI;
+  const ci = process.env.CI?.trim().toLowerCase();
   const isCi = Boolean(ci) && ci !== "false" && ci !== "0";
 
   return !isCi && process.stdin.isTTY === true && process.stdout.isTTY === true;
