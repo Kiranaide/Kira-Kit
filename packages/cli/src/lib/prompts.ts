@@ -8,11 +8,15 @@ export type PromptContext = {
 };
 
 function isInteractive(): boolean {
-  return (
-    !process.env.CI &&
-    process.stdin.isTTY === true &&
-    process.stdout.isTTY === true
-  );
+  const ci = process.env.CI;
+  const isCi = Boolean(ci) && ci !== "false" && ci !== "0";
+
+  return !isCi && process.stdin.isTTY === true && process.stdout.isTTY === true;
+}
+
+function cancelAndExit(): never {
+  p.cancel("Cancelled.");
+  process.exit(1);
 }
 
 /** True when no prompt must be shown: flag given, --yes, CI, or non-TTY. */
@@ -35,18 +39,13 @@ export async function select<T extends string>(
   const answer = await p.select<string>({
     message,
     options: options.map((option) => ({
-      // SAFETY: T extends string by the select() signature, so every option
-      // value is a string; the widening only satisfies clack's option type.
-      value: option.value as string,
+      value: option.value,
       label: option.label,
       hint: option.hint,
     })),
   });
 
-  if (p.isCancel(answer)) {
-    p.cancel("Cancelled.");
-    process.exit(1);
-  }
+  if (p.isCancel(answer)) cancelAndExit();
 
   // SAFETY: clack's select returns the chosen option's value verbatim, and
   // every option was built from a T-typed value above.
@@ -68,10 +67,7 @@ export async function confirm(
 
   const answer = await p.confirm({ message, initialValue: fallback });
 
-  if (p.isCancel(answer)) {
-    p.cancel("Cancelled.");
-    process.exit(1);
-  }
+  if (p.isCancel(answer)) cancelAndExit();
 
   return answer;
 }
@@ -94,10 +90,7 @@ export async function text(
     validate: validate ? (value) => validate(value ?? "") : undefined,
   });
 
-  if (p.isCancel(answer)) {
-    p.cancel("Cancelled.");
-    process.exit(1);
-  }
+  if (p.isCancel(answer)) cancelAndExit();
 
   return answer;
 }
