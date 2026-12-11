@@ -1,5 +1,5 @@
 import { readdirSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 
 const IGNORED_DIRS = new Set([
   "node_modules",
@@ -50,7 +50,10 @@ export function collectSourceFiles(dir: string): string[] {
 function isNestedUnder(child: string, parent: string): boolean {
   const rel = relative(parent, child);
 
-  return rel === "" || (!rel.startsWith("..") && rel !== child);
+  return (
+    rel === "" ||
+    (rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
+  );
 }
 
 /** Collapse overlapping directory roots so nested subtrees are walked only once. */
