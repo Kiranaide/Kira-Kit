@@ -684,7 +684,7 @@ export default function ColorPickerPage() {
     <ComponentPage>
       <PageHeader
         title="Color Picker"
-        version="v2.1.0"
+        version="v2.1.1"
         description="A compact color picker with shared controls, accurate color formats and optional contrast and token workflows."
       />
       <FeatureGrid
@@ -1169,6 +1169,19 @@ const colorPickerPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const colorPickerPageChangelogEntries = [
+  {
+    version: "2.1.1",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Popover trigger forwarding, live announcements, and describedby",
+        description:
+          "Forwarded Base UI trigger props and ref through ColorPickerSwatchButton so the popover opens on swatch/input click, stopped render-time copy-state resets from erasing color-change announcements, out-of-gamut OKLCH warnings, and accessible-suggestion confirmations, and joined error and disabled-reason IDs in aria-describedby.",
+      },
+    ],
+  },
   {
     version: "2.1.0",
     date: "6 December 2026",

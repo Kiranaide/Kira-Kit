@@ -626,11 +626,11 @@ function getColorPickerDescribedBy(
   errorText: string,
   disabledReason: string | undefined,
 ) {
-  if (errorText) return id + "-error";
-
-  if (disabledReason) return id + "-reason";
-
-  return undefined;
+  return (
+    [errorText && id + "-error", disabledReason && id + "-reason"]
+      .filter(Boolean)
+      .join(" ") || undefined
+  );
 }
 
 function isColorCopyCurrent(
@@ -864,9 +864,12 @@ function useColorPickerCore(resolved: ColorPickerResolvedProps) {
 
   if (previousCopyValue !== derived.formatted) {
     setPreviousCopyValue(derived.formatted);
-    setCopyState("idle");
-    setFeedback("");
-    setVisibleFeedback("");
+
+    if (copyState !== "idle") {
+      setCopyState("idle");
+      setFeedback("");
+      setVisibleFeedback("");
+    }
   }
 
   const eyedropperSupported = React.useSyncExternalStore(
@@ -1065,6 +1068,7 @@ function useColorPickerInteraction(
     const recordRecent = options?.recordRecent !== false;
     bumpCopyGeneration?.();
     core.setCopyState("idle");
+    core.setVisibleFeedback("");
     core.setRequiredError(false);
 
     if (resolved.value === undefined) core.setHasInternalValue(true);
@@ -1129,7 +1133,10 @@ function ColorPickerSwatchButton({
   size,
   hasValue,
   canonical,
-}: {
+  className,
+  style,
+  ...props
+}: Omit<React.ComponentProps<typeof Button>, "size"> & {
   size: ColorPickerResolvedProps["size"];
   hasValue: boolean;
   canonical: string;
@@ -1140,12 +1147,14 @@ function ColorPickerSwatchButton({
     <Button
       variant="outline"
       size="icon-sm"
+      {...props}
       className={cn(
         "relative shrink-0 overflow-hidden",
         size === "sm" && "size-7",
         size === "lg" && "size-9",
+        className,
       )}
-      style={CHECKERBOARD}
+      style={{ ...CHECKERBOARD, ...style }}
     >
       {hasValue && (
         <span
@@ -1966,8 +1975,11 @@ function useKiraColorPickerState(
 
   if (previousExportKey !== exportKey) {
     setPreviousExportKey(exportKey);
-    setCopyState({ status: "idle" });
-    setFeedback("");
+
+    if (copyState.status !== "idle") {
+      setCopyState({ status: "idle" });
+      setFeedback("");
+    }
   }
 
   return {
