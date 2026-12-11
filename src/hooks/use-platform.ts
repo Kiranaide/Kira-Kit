@@ -44,12 +44,12 @@ function detectPlatform(): Platform {
 
 const noopSubscribe = () => () => {};
 
+const getServerSnapshot = (): Platform => "unknown";
+
 export function usePlatform(): Platform {
   return React.useSyncExternalStore(
     noopSubscribe,
     detectPlatform,
-    // SAFETY: "unknown" is a member of Platform; the server tree renders
-    // Windows-style caps and the client snapshot replaces it on hydration.
-    () => "unknown" as Platform,
+    getServerSnapshot,
   );
 }
