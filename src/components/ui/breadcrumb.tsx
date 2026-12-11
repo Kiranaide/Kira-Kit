@@ -5,6 +5,7 @@ import { useRender } from "@base-ui/react/use-render";
 import { mergeProps } from "@base-ui/react/merge-props";
 import { Menu } from "@base-ui/react/menu";
 import {
+  IconChevronLeft,
   IconChevronRight,
   IconSlash,
   IconDots,
@@ -141,6 +142,7 @@ interface BreadcrumbCollapsibleProps {
   size?: "sm" | "default" | "lg";
   linkVariant?: "default" | "underline" | "ghost";
   homeIcon?: boolean;
+  jsonLd?: boolean;
 }
 
 interface UseBreadcrumbsOptions {
@@ -174,6 +176,9 @@ const useBreadcrumbContext = () => React.useContext(BreadcrumbContext);
  */
 function truncateMiddle(label: string, max = 24): string {
   if (label.length <= max) return label;
+
+  if (max <= 2) return label.slice(0, Math.max(0, max));
+
   const keep = Math.floor((max - 1) / 2);
 
   return `${label.slice(0, keep)}…${label.slice(-keep)}`;
@@ -189,10 +194,11 @@ function useBreadcrumbs(
   );
 
   return React.useMemo(() => {
+    const normalizedBase = basePath.replace(/\/+$/, "");
     let path = pathname;
 
-    if (basePath && path.startsWith(basePath)) {
-      path = path.slice(basePath.length);
+    if (normalizedBase && path.startsWith(normalizedBase)) {
+      path = path.slice(normalizedBase.length);
     }
 
     const segments = path.split("/").filter(Boolean);
@@ -201,13 +207,13 @@ function useBreadcrumbs(
 
     if (includeHome) {
       items.push({
-        href: basePath || "/",
+        href: normalizedBase || "/",
         label: homeLabel,
         current: segments.length === 0,
       });
     }
 
-    let currentPath = basePath || "";
+    let currentPath = normalizedBase;
     segments.forEach((segment, index) => {
       currentPath += `/${segment}`;
 
@@ -244,7 +250,18 @@ function useBreadcrumbsFromMatches(
 }
 
 const Breadcrumb = React.forwardRef<HTMLElement, BreadcrumbProps>(
-  ({ className, separator, children, ...props }, ref) => {
+  (
+    {
+      className,
+      separator,
+      maxItems: _maxItems,
+      itemsBeforeCollapse: _itemsBeforeCollapse,
+      itemsAfterCollapse: _itemsAfterCollapse,
+      children,
+      ...props
+    },
+    ref,
+  ) => {
     return (
       <BreadcrumbContext.Provider value={{ separator }}>
         <nav
@@ -376,13 +393,15 @@ const BreadcrumbEllipsis = React.forwardRef<
                 className="z-50 min-w-32 overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-lg max-h-(--available-height) overflow-y-auto origin-(--transform-original) outline-none data-open:animate-in data-closed:animate-out data-open:fade-in-0 data-closed:fade-out-0 data-open:zoom-in-95 data-closed:zoom-out-95"
               >
                 {items.map((item) => (
-                  <Menu.Item
+                  <Menu.LinkItem
                     key={item.href}
+                    href={item.href}
+                    closeOnClick
                     data-slot="breadcrumb-ellipsis-item"
-                    className="block rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground cursor-default"
+                    className="block rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                   >
-                    <a href={item.href}>{item.label}</a>
-                  </Menu.Item>
+                    {item.label}
+                  </Menu.LinkItem>
                 ))}
               </Menu.Popup>
             </Menu.Positioner>
@@ -504,7 +523,7 @@ function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
         item:
           item.href.startsWith("http") || typeof window === "undefined"
             ? item.href
-            : `${window.location.origin}${item.href}`,
+            : `${window.location.origin}${item.href.startsWith("/") ? item.href : `/${item.href}`}`,
       })),
     }),
     [items],
@@ -513,7 +532,9 @@ function BreadcrumbJsonLd({ items }: BreadcrumbJsonLdProps) {
   return (
     <script
       type="application/ld+json"
-      dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      dangerouslySetInnerHTML={{
+        __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+      }}
     />
   );
 }
@@ -602,6 +623,7 @@ function BreadcrumbCollapsible({
   size,
   linkVariant,
   homeIcon = false,
+  jsonLd = true,
 }: BreadcrumbCollapsibleProps) {
   const [isExpanded, setIsExpanded] = React.useState(false);
   const shouldCollapse = items.length > maxItems && !isExpanded;
@@ -609,10 +631,17 @@ function BreadcrumbCollapsible({
   const collapsed = React.useMemo(() => {
     if (!shouldCollapse) return null;
 
+    const beforeCount = Math.max(0, itemsBeforeCollapse);
+    const afterCount = Math.max(0, itemsAfterCollapse);
+    const afterStart = Math.max(beforeCount, items.length - afterCount);
+
+    if (afterStart <= beforeCount) return null;
+
     return {
-      beforeItems: items.slice(0, itemsBeforeCollapse),
-      afterItems: items.slice(-itemsAfterCollapse),
-      hiddenItems: items.slice(itemsBeforeCollapse, -itemsAfterCollapse),
+      beforeItems: items.slice(0, beforeCount),
+      afterItems: items.slice(afterStart),
+      hiddenItems: items.slice(beforeCount, afterStart),
+      afterStart,
     };
   }, [items, shouldCollapse, itemsBeforeCollapse, itemsAfterCollapse]);
 
@@ -635,9 +664,11 @@ function BreadcrumbCollapsible({
 
   return (
     <Breadcrumb separator={separator}>
-      <BreadcrumbJsonLd
-        items={items.map((i) => ({ name: i.label, href: i.href }))}
-      />
+      {jsonLd && (
+        <BreadcrumbJsonLd
+          items={items.map((i) => ({ name: i.label, href: i.href }))}
+        />
+      )}
       <BreadcrumbList size={size}>
         {collapsed ? (
           <>
@@ -645,7 +676,9 @@ function BreadcrumbCollapsible({
               entry(item, index + 1, index > 0, homeIcon && index === 0),
             )}
 
-            <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
+            {collapsed.beforeItems.length > 0 && (
+              <BreadcrumbSeparator size={size}>{separator}</BreadcrumbSeparator>
+            )}
             <BreadcrumbItem>
               <BreadcrumbEllipsis
                 items={collapsed.hiddenItems}
@@ -654,12 +687,7 @@ function BreadcrumbCollapsible({
             </BreadcrumbItem>
 
             {collapsed.afterItems.map((item, index) =>
-              entry(
-                item,
-                items.length - itemsAfterCollapse + index + 1,
-                true,
-                false,
-              ),
+              entry(item, collapsed.afterStart + index + 1, true, false),
             )}
           </>
         ) : (
@@ -680,6 +708,7 @@ interface BreadcrumbResponsiveProps {
   size?: "sm" | "default" | "lg";
   linkVariant?: "default" | "underline" | "ghost";
   homeIcon?: boolean;
+  jsonLd?: boolean;
 }
 
 function BreadcrumbResponsive({
@@ -689,14 +718,18 @@ function BreadcrumbResponsive({
   size,
   linkVariant,
   homeIcon = false,
+  jsonLd = true,
 }: BreadcrumbResponsiveProps) {
-  const mobileHiddenItems = items.slice(0, -mobileItems);
+  const hiddenCount = Math.max(0, items.length - Math.max(1, mobileItems));
+  const mobileHiddenItems = items.slice(0, hiddenCount);
 
   return (
     <Breadcrumb separator={separator}>
-      <BreadcrumbJsonLd
-        items={items.map((i) => ({ name: i.label, href: i.href }))}
-      />
+      {jsonLd && (
+        <BreadcrumbJsonLd
+          items={items.map((i) => ({ name: i.label, href: i.href }))}
+        />
+      )}
       <BreadcrumbList size={size}>
         {mobileHiddenItems.length > 0 && (
           <>
@@ -717,11 +750,9 @@ function BreadcrumbResponsive({
             size,
             separator,
             separatorClassName:
-              index < items.length - mobileItems ? "hidden md:flex" : undefined,
+              index < hiddenCount ? "hidden md:flex" : undefined,
             itemClassName:
-              index < items.length - mobileItems
-                ? "hidden md:inline-flex"
-                : undefined,
+              index < hiddenCount ? "hidden md:inline-flex" : undefined,
             linkVariant,
             isHome: homeIcon && index === 0,
           }),
@@ -772,16 +803,16 @@ function BreadcrumbMobileMenu({ items, className }: BreadcrumbMobileMenuProps) {
                 </Menu.Item>
               ) : (
                 ancestors.map((item) => (
-                  <Menu.Item
+                  <Menu.LinkItem
                     key={item.href}
+                    href={item.href}
+                    closeOnClick
                     data-slot="breadcrumb-mobile-menu-item"
-                    className="block rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground cursor-default"
+                    className="flex items-center gap-1.5 rounded-sm px-3 py-2 text-sm text-popover-foreground outline-none data-highlighted:bg-accent data-highlighted:text-accent-foreground"
                   >
-                    <a href={item.href}>
-                      {item.icon}
-                      {item.label}
-                    </a>
-                  </Menu.Item>
+                    {item.icon}
+                    {item.label}
+                  </Menu.LinkItem>
                 ))
               )}
             </Menu.Popup>
@@ -823,6 +854,7 @@ function BreadcrumbCopy({
   value,
   label = "Copy path",
   className,
+  onClick,
   ...props
 }: BreadcrumbCopyProps) {
   const [copied, setCopied] = React.useState(false);
@@ -837,7 +869,11 @@ function BreadcrumbCopy({
     [],
   );
 
-  const handleCopy = () => {
+  const handleCopy = (event: React.MouseEvent<HTMLButtonElement>) => {
+    onClick?.(event);
+
+    if (event.defaultPrevented) return;
+
     const text =
       value ?? (typeof window === "undefined" ? "" : window.location.href);
 
@@ -848,10 +884,7 @@ function BreadcrumbCopy({
         setCopied(true);
         setCopyError(false);
         window.clearTimeout(resetTimer.current);
-        resetTimer.current = window.setTimeout(
-          () => setCopied(false),
-          reduced ? 0 : 1500,
-        );
+        resetTimer.current = window.setTimeout(() => setCopied(false), 1500);
       },
       () => {
         // Clipboard write rejected (permissions/focus): surface an sr-only hint instead of failing silently.
@@ -940,9 +973,200 @@ const BREADCRUMB_LIST_MODE_CLASSES = {
     // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
     "hidden md:flex flex-wrap items-center gap-1.5 wrap-break-word text-sm",
   scroll:
-    "flex-nowrap overflow-x-auto overscroll-contain scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden mask-[linear-gradient(to_right,transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)]",
+    "flex-1 min-w-0 flex-nowrap overflow-x-auto overscroll-contain scroll-px-6 scrollbar-none [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden",
   collapse: undefined,
 } as const;
+
+function getScrollMaskClass(canScrollLeft: boolean, canScrollRight: boolean) {
+  if (canScrollLeft && canScrollRight) {
+    return "mask-[linear-gradient(to_right,transparent,black_1.5rem,black_calc(100%-1.5rem),transparent)]";
+  }
+
+  if (canScrollLeft) {
+    return "mask-[linear-gradient(to_right,transparent,black_1.5rem,black)]";
+  }
+
+  if (canScrollRight) {
+    return "mask-[linear-gradient(to_right,black,black_calc(100%-1.5rem),transparent)]";
+  }
+
+  return undefined;
+}
+
+function handleHorizontalWheel(el: HTMLOListElement, event: WheelEvent) {
+  if (Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+
+  const canGoRight =
+    event.deltaY > 0 && el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+
+  const canGoLeft = event.deltaY < 0 && el.scrollLeft > 1;
+
+  if (!canGoRight && !canGoLeft) return;
+
+  event.preventDefault();
+  el.scrollLeft += event.deltaY;
+}
+
+function useBreadcrumbScroll(itemCount: number) {
+  const listRef = React.useRef<HTMLOListElement>(null);
+  const reduced = useReducedMotion();
+
+  const [edges, setEdges] = React.useState({
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
+  React.useEffect(() => {
+    const el = listRef.current;
+
+    if (!el) return;
+
+    const sync = () => {
+      const canScrollLeft = el.scrollLeft > 1;
+
+      const canScrollRight =
+        el.scrollLeft + el.clientWidth < el.scrollWidth - 1;
+
+      setEdges((prev) =>
+        prev.canScrollLeft === canScrollLeft &&
+        prev.canScrollRight === canScrollRight
+          ? prev
+          : { canScrollLeft, canScrollRight },
+      );
+    };
+
+    const onWheel = (event: WheelEvent) => handleHorizontalWheel(el, event);
+
+    sync();
+    el.addEventListener("scroll", sync, { passive: true });
+    el.addEventListener("wheel", onWheel, { passive: false });
+
+    const observer =
+      typeof ResizeObserver === "undefined" ? null : new ResizeObserver(sync);
+
+    observer?.observe(el);
+
+    return () => {
+      el.removeEventListener("scroll", sync);
+      el.removeEventListener("wheel", onWheel);
+      observer?.disconnect();
+    };
+  }, [itemCount]);
+
+  const scrollByStep = (direction: -1 | 1) => {
+    const el = listRef.current;
+
+    if (!el) return;
+
+    const distance = Math.max(120, Math.round(el.clientWidth * 0.65));
+
+    el.scrollBy({
+      left: distance * direction,
+      behavior: reduced ? "auto" : "smooth",
+    });
+  };
+
+  return { listRef, reduced, scrollByStep, ...edges };
+}
+
+function BreadcrumbScrollButton({
+  direction,
+  reduced,
+  onClick,
+}: {
+  direction: "left" | "right";
+  reduced: boolean;
+  onClick: () => void;
+}) {
+  const isLeft = direction === "left";
+
+  return (
+    <button
+      type="button"
+      data-slot="breadcrumb-scroll-button"
+      aria-label={
+        isLeft ? "Scroll breadcrumbs left" : "Scroll breadcrumbs right"
+      }
+      onClick={onClick}
+      className={cn(
+        "inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border/60 bg-background/80 text-muted-foreground shadow-2xs hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1",
+        !reduced && "transition-colors",
+      )}
+    >
+      {isLeft ? (
+        <IconChevronLeft className="h-4 w-4" aria-hidden="true" />
+      ) : (
+        <IconChevronRight className="h-4 w-4" aria-hidden="true" />
+      )}
+    </button>
+  );
+}
+
+function BreadcrumbScrollList({
+  size,
+  itemCount,
+  children,
+}: {
+  size: "sm" | "default" | "lg" | undefined;
+  itemCount: number;
+  children: React.ReactNode;
+}) {
+  const { listRef, reduced, canScrollLeft, canScrollRight, scrollByStep } =
+    useBreadcrumbScroll(itemCount);
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-1">
+      {canScrollLeft && (
+        <BreadcrumbScrollButton
+          direction="left"
+          reduced={reduced}
+          onClick={() => scrollByStep(-1)}
+        />
+      )}
+      <BreadcrumbList
+        ref={listRef}
+        size={size}
+        className={cn(
+          BREADCRUMB_LIST_MODE_CLASSES.scroll,
+          getScrollMaskClass(canScrollLeft, canScrollRight),
+        )}
+      >
+        {children}
+      </BreadcrumbList>
+      {canScrollRight && (
+        <BreadcrumbScrollButton
+          direction="right"
+          reduced={reduced}
+          onClick={() => scrollByStep(1)}
+        />
+      )}
+    </div>
+  );
+}
+
+function renderBreadcrumbFlatList(
+  listMode: keyof typeof BREADCRUMB_LIST_MODE_CLASSES,
+  size: "sm" | "default" | "lg" | undefined,
+  itemCount: number,
+  children: React.ReactNode,
+) {
+  if (listMode === "scroll") {
+    return (
+      <BreadcrumbScrollList size={size} itemCount={itemCount}>
+        {children}
+      </BreadcrumbScrollList>
+    );
+  }
+
+  return (
+    <BreadcrumbList
+      size={size}
+      className={BREADCRUMB_LIST_MODE_CLASSES[listMode]}
+    >
+      {children}
+    </BreadcrumbList>
+  );
+}
 
 function KiraBreadcrumb(input: KiraBreadcrumbProps) {
   const p = resolveComponentDefaults(input, KIRA_BREADCRUMB_DEFAULTS);
@@ -966,6 +1190,7 @@ function KiraBreadcrumb(input: KiraBreadcrumbProps) {
             size={p.size}
             linkVariant={p.linkVariant}
             homeIcon={p.homeIcon}
+            jsonLd={p.jsonLd}
           />
         ) : (
           <BreadcrumbCollapsible
@@ -974,6 +1199,7 @@ function KiraBreadcrumb(input: KiraBreadcrumbProps) {
             size={p.size}
             linkVariant={p.linkVariant}
             homeIcon={p.homeIcon}
+            jsonLd={p.jsonLd}
             maxItems={p.maxItems}
             itemsBeforeCollapse={p.itemsBeforeCollapse}
             itemsAfterCollapse={p.itemsAfterCollapse}
@@ -985,8 +1211,23 @@ function KiraBreadcrumb(input: KiraBreadcrumbProps) {
   }
 
   // Flat trail. In "scroll" mode the list is a horizontally scrollable row
-  // with edge fade masks instead of collapsing.
+  // with dynamic edge fade masks, wheel translation, and scroll buttons.
   const listMode = p.mobileMenu ? "mobileMenu" : p.overflow;
+
+  const trailEntries = p.items.map((item, index) =>
+    renderBreadcrumbEntry({
+      item,
+      position: index + 1,
+      showSeparator: index > 0,
+      size: p.size,
+      separator: p.separator,
+      itemClassName: listMode === "scroll" ? "shrink-0" : undefined,
+      linkVariant: p.linkVariant,
+      isHome: p.homeIcon && index === 0,
+      currentDataAttr: true,
+      truncate: !p.mobileMenu,
+    }),
+  );
 
   return (
     <Breadcrumb
@@ -999,25 +1240,7 @@ function KiraBreadcrumb(input: KiraBreadcrumbProps) {
         />
       )}
       {p.mobileMenu && <BreadcrumbMobileMenu items={p.items} />}
-      <BreadcrumbList
-        size={p.size}
-        className={BREADCRUMB_LIST_MODE_CLASSES[listMode]}
-      >
-        {p.items.map((item, index) =>
-          renderBreadcrumbEntry({
-            item,
-            position: index + 1,
-            showSeparator: index > 0,
-            size: p.size,
-            separator: p.separator,
-            itemClassName: listMode === "scroll" ? "shrink-0" : undefined,
-            linkVariant: p.linkVariant,
-            isHome: p.homeIcon && index === 0,
-            currentDataAttr: true,
-            truncate: !p.mobileMenu,
-          }),
-        )}
-      </BreadcrumbList>
+      {renderBreadcrumbFlatList(listMode, p.size, p.items.length, trailEntries)}
       {trailing}
     </Breadcrumb>
   );
