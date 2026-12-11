@@ -358,24 +358,6 @@ function readUrlNumber(params: URLSearchParams, key: string, fallback: number) {
   return Number.isSafeInteger(value) ? value : fallback;
 }
 
-function applyUrlState(
-  params: URLSearchParams,
-  page: number,
-  pageSize: number,
-  pageParam: string,
-  sizeParam: string,
-  defaultSize: number,
-  defaultPage: number,
-) {
-  if (page === defaultPage) params.delete(pageParam);
-  else params.set(pageParam, String(page));
-
-  if (pageSize === defaultSize) params.delete(sizeParam);
-  else params.set(sizeParam, String(pageSize));
-
-  return params;
-}
-
 interface PaginationUrlConfig {
   pageParam: string;
   pageSizeParam: string;
@@ -436,15 +418,14 @@ function paginationQuery(
   selection: PaginationSelection,
   config: PaginationUrlConfig,
 ) {
-  return applyUrlState(
-    params,
-    selection.page,
-    selection.pageSize,
-    config.pageParam,
-    config.pageSizeParam,
-    config.defaultSize,
-    config.initialPage,
-  );
+  if (selection.page === config.initialPage) params.delete(config.pageParam);
+  else params.set(config.pageParam, String(selection.page));
+
+  if (selection.pageSize === config.defaultSize)
+    params.delete(config.pageSizeParam);
+  else params.set(config.pageSizeParam, String(selection.pageSize));
+
+  return params;
 }
 
 function updatePaginationUrl(
