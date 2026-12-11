@@ -111,27 +111,27 @@ const statusVariants = cva(
 );
 
 const avatarBadgeVariants = cva(
-  "absolute rounded-full border-2 border-background flex items-center justify-center font-medium z-10",
+  "absolute z-10 inline-flex items-center justify-center rounded-full ring-2 ring-background font-semibold leading-none tabular-nums tracking-tight shadow-xs whitespace-nowrap",
   {
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground",
         secondary: "bg-secondary text-secondary-foreground",
-        destructive: "bg-destructive text-white",
-        success: "bg-success text-white",
-        warning: "bg-warning text-black",
-        info: "bg-info text-white",
+        destructive: "bg-destructive text-destructive-foreground",
+        success: "bg-success text-success-foreground",
+        warning: "bg-warning text-warning-foreground",
+        info: "bg-info text-info-foreground",
         outline: "bg-background text-foreground border border-border",
       },
       size: {
-        xs: "h-3 w-3 text-[8px]",
-        sm: "h-4 w-4 text-[10px]",
-        default: "h-5 w-5 text-xs",
-        lg: "h-6 w-6 text-xs",
-        xl: "h-7 w-7 text-sm",
-        "2xl": "h-8 w-8 text-sm",
-        "3xl": "h-10 w-10 text-base",
-        "4xl": "h-12 w-12 text-lg",
+        xs: "h-3 min-w-3 px-0.5 text-[8px]",
+        sm: "h-4 min-w-4 px-1 text-[10px]",
+        default: "h-5 min-w-5 px-1 text-[11px]",
+        lg: "h-6 min-w-6 px-1.5 text-xs",
+        xl: "h-7 min-w-7 px-1.5 text-sm",
+        "2xl": "h-8 min-w-8 px-2 text-sm",
+        "3xl": "h-10 min-w-10 px-2.5 text-base",
+        "4xl": "h-12 min-w-12 px-3 text-lg",
       },
       position: {
         "top-right": "-top-1 -right-1",
@@ -255,6 +255,7 @@ function Avatar({
   badge,
   children,
   onClick,
+  render,
   "aria-label": ariaLabel,
   ...props
 }: AvatarProps) {
@@ -282,7 +283,9 @@ function Avatar({
               onClick={onClick}
               aria-label={ariaLabel ?? "Avatar"}
             />
-          ) : undefined
+          ) : (
+            render
+          )
         }
         role={isInteractive || !ariaLabel ? undefined : "img"}
         aria-label={isInteractive ? undefined : ariaLabel}
@@ -433,21 +436,58 @@ function AvatarBadge({
   );
 }
 
-function AvatarTyping({ className }: { className?: string }) {
+const typingDotSizes: Record<AvatarSize, string> = {
+  xs: "h-0.5 w-0.5",
+  sm: "h-1 w-1",
+  default: "h-1 w-1",
+  lg: "h-1.5 w-1.5",
+  xl: "h-1.5 w-1.5",
+  "2xl": "h-2 w-2",
+  "3xl": "h-2 w-2",
+  "4xl": "h-2.5 w-2.5",
+};
+
+interface AvatarTypingProps {
+  className?: string;
+  /** Anchor to a corner of an Avatar (like AvatarBadge) when provided. */
+  position?: AvatarBadgeProps["position"];
+  variant?: AvatarBadgeProps["variant"];
+  size?: AvatarSize;
+  /** Accessible status label announced by screen readers. */
+  label?: string;
+}
+
+function AvatarTyping({
+  className,
+  position,
+  variant = "outline",
+  size = "default",
+  label = "Typing",
+}: AvatarTypingProps) {
   const reducedMotion = useReducedMotion();
+  const isBadge = position !== undefined;
 
   return (
     <output
       data-slot="avatar-typing"
-
-      aria-label="typing"
-      className={cn("inline-flex items-center gap-0.5", className)}
+      aria-label={label}
+      className={cn(
+        isBadge
+          ? cn(
+              avatarBadgeVariants({ variant, size, position }),
+              "gap-0.5 px-1.5",
+            )
+          : "inline-flex items-center gap-1 rounded-full border border-border bg-muted/60 px-2 py-1 text-muted-foreground",
+        className,
+      )}
     >
       {[0, 1, 2].map((i) => (
         <span
           key={i}
+          aria-hidden="true"
           className={cn(
-            "h-1 w-1 rounded-full bg-muted-foreground",
+            "rounded-full bg-current",
+            typingDotSizes[size],
             !reducedMotion && "animate-badge-pulse",
           )}
           style={reducedMotion ? undefined : { animationDelay: `${i * 0.15}s` }}
@@ -503,12 +543,12 @@ function wrapAvatarWithTooltip(node: React.ReactNode, tooltips: boolean) {
 
 function AvatarGroupOverflow({
   chipClassName,
-  overlap,
+  marginLeft,
   hidden,
   overflowNames,
 }: {
   chipClassName: string;
-  overlap: number;
+  marginLeft: number;
   hidden: React.ReactNode[];
   overflowNames?: string[];
 }) {
@@ -521,7 +561,7 @@ function AvatarGroupOverflow({
           <button
             type="button"
             className={chipClassName}
-            style={{ marginLeft: `${overlap}px`, zIndex: 0 }}
+            style={{ marginLeft: `${marginLeft}px`, zIndex: 0 }}
             aria-label={`Show ${remaining} more`}
           >
             +{remaining}
@@ -546,6 +586,10 @@ function AvatarGroupOverflow({
   );
 }
 
+function resolveAvatarGroupLimit(max: number, fallback: number): number {
+  return Number.isFinite(max) ? Math.max(0, Math.floor(max)) : fallback;
+}
+
 function AvatarGroup({
   max = 3,
   overlap = -8,
@@ -558,11 +602,13 @@ function AvatarGroup({
   ...props
 }: AvatarGroupProps) {
   const avatars = React.Children.toArray(children);
-  const visible = avatars.slice(0, max);
-  const hidden = avatars.slice(max);
+  const safeMax = resolveAvatarGroupLimit(max, avatars.length);
+  const visible = avatars.slice(0, safeMax);
+  const hidden = avatars.slice(safeMax);
+  const hasAnyItem = avatars.length > 0;
 
   const overflowChipSize = cn(
-    "flex items-center justify-center bg-muted text-muted-foreground font-medium rounded-full ring-2 ring-background",
+    "flex items-center justify-center bg-muted text-muted-foreground font-medium rounded-full ring-2 ring-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2",
     avatarVariants({ size }),
   );
 
@@ -590,7 +636,7 @@ function AvatarGroup({
       {hidden.length > 0 && (
         <AvatarGroupOverflow
           chipClassName={overflowChipSize}
-          overlap={overlap}
+          marginLeft={visible.length > 0 ? overlap : 0}
           hidden={hidden}
           overflowNames={overflowNames}
         />
@@ -605,9 +651,11 @@ function AvatarGroup({
             overflowChipSize,
             "border border-dashed border-border hover:bg-muted/80",
           )}
-          style={{ marginLeft: `${overlap}px` }}
+          style={{
+            marginLeft: hasAnyItem ? `${overlap}px` : 0,
+          }}
         >
-          <IconPlus className="h-4 w-4" />
+          <IconPlus aria-hidden="true" className="h-4 w-4" />
         </button>
       )}
     </div>
@@ -623,6 +671,7 @@ function AvatarStack({
   size = "default",
   showCount = true,
   className,
+  style,
   children,
   ...props
 }: AvatarStackProps) {
@@ -637,7 +686,7 @@ function AvatarStack({
         className,
       )}
       // Numeric left pad so the first (negatively-margined) avatar isn't clipped.
-      style={{ paddingLeft: `${Math.round(sizePx[size] / 3)}px` }}
+      style={{ paddingLeft: `${Math.round(sizePx[size] / 3)}px`, ...style }}
       {...props}
     >
       {React.Children.map(avatars, (avatar, index) => (
@@ -696,13 +745,13 @@ function KiraAvatar({
       aria-label={name}
       data-name={name}
       badge={
-        badge && (
+        badge != null && badge !== false && badge !== true && badge !== "" ? (
           <AvatarBadge
             size={size ?? "default"}
             position={badgePosition}
             content={badge}
           />
-        )
+        ) : undefined
       }
       {...avatarProps}
     >
@@ -750,6 +799,7 @@ export type {
   AvatarImageProps,
   AvatarFallbackProps,
   AvatarBadgeProps,
+  AvatarTypingProps,
   AvatarGroupProps,
   AvatarStackProps,
   KiraAvatarProps,

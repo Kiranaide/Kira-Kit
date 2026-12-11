@@ -238,11 +238,11 @@ function BadgeDemo() {
       </Avatar>
       <Avatar
         size="lg"
-        badge={<AvatarBadge variant="destructive" content="!" />}
+        badge={<AvatarBadge variant="destructive" content="99+" />}
       >
         <AvatarFallback>AB</AvatarFallback>
       </Avatar>
-      <Avatar size="lg" badge={<AvatarBadge variant="info" content="12" />}>
+      <Avatar size="lg" badge={<AvatarBadge variant="outline" content="12" />}>
         <AvatarFallback>GM</AvatarFallback>
       </Avatar>
     </div>
@@ -258,10 +258,10 @@ const badgeCode = `import { Avatar, AvatarImage, AvatarFallback, AvatarBadge } f
   <AvatarFallback>CN</AvatarFallback>
 </Avatar>
 
-// Variants
+// Single glyphs stay circular; multi-digit counts expand into a capsule pill
 <Avatar badge={<AvatarBadge variant="success" content="✓" />}>...</Avatar>
-<Avatar badge={<AvatarBadge variant="destructive" content="!" />}>...</Avatar>
-<Avatar badge={<AvatarBadge variant="info" content="12" />}>...</Avatar>`;
+<Avatar badge={<AvatarBadge variant="destructive" content="99+" />}>...</Avatar>
+<Avatar badge={<AvatarBadge variant="outline" content="12" />}>...</Avatar>`;
 
 function KiraAvatarDemo() {
   return (
@@ -363,25 +363,57 @@ function PresenceDemo() {
       </div>
       <div>
         <p className="mb-3 text-sm text-muted-foreground">Typing indicator</p>
-        <div className="flex items-center gap-3">
-          <Avatar size="default">
+        <div className="flex flex-wrap items-center gap-6">
+          <Avatar
+            size="lg"
+            badge={
+              <AvatarTyping position="bottom-right" label="Jane is typing" />
+            }
+          >
+            <AvatarImage src="https://github.com/mui.png" alt="@mui" />
             <AvatarFallback>JD</AvatarFallback>
           </Avatar>
-          <AvatarTyping />
+          <Avatar
+            size="lg"
+            badge={
+              <AvatarTyping
+                position="bottom-right"
+                variant="info"
+                label="Alex is typing"
+              />
+            }
+          >
+            <AvatarFallback>AL</AvatarFallback>
+          </Avatar>
+          <div className="flex items-center gap-2">
+            <Avatar size="default">
+              <AvatarFallback>JD</AvatarFallback>
+            </Avatar>
+            <AvatarTyping />
+          </div>
         </div>
       </div>
     </div>
   );
 }
 
-const presenceCode = `import { Avatar, AvatarFallback, AvatarTyping } from "@/components/ui/avatar"
+const presenceCode = `import { Avatar, AvatarImage, AvatarFallback, AvatarTyping } from "@/components/ui/avatar"
 
 // Pulsing online ring (respects reduced motion)
 <Avatar status="online" statusLabel="Online" statusPulse>
   <AvatarFallback>ON</AvatarFallback>
 </Avatar>
 
-// Typing indicator
+// Corner badge typing indicator (anchored like AvatarBadge)
+<Avatar size="lg" badge={<AvatarTyping position="bottom-right" label="Jane is typing" />}>
+  <AvatarImage src="..." alt="..." />
+  <AvatarFallback>JD</AvatarFallback>
+</Avatar>
+
+// Semantic variant badge or standalone inline pill
+<Avatar size="lg" badge={<AvatarTyping position="bottom-right" variant="info" />}>
+  <AvatarFallback>AL</AvatarFallback>
+</Avatar>
 <AvatarTyping />`;
 
 function GradientDemo() {
@@ -703,7 +735,7 @@ export default function AvatarPage() {
       <PageHeader
         title="Avatar"
         description="Image element with fallback for representing users, with status indicators, badges, and group layouts."
-        version="v3.1.1"
+        version="v3.2.0"
       />
 
       <FeatureGrid
@@ -1186,11 +1218,37 @@ const avatarPageAPISections = [
     title: "AvatarTyping",
     props: [
       {
+        prop: "position",
+        type: '"top-right" | "top-left" | "bottom-right" | "bottom-left"',
+        default: "-",
+        description:
+          "When set, anchors the typing indicator as a corner pill badge (like AvatarBadge); omit for a standalone inline pill.",
+      },
+      {
+        prop: "variant",
+        type: '"default" | "secondary" | "destructive" | "success" | "warning" | "info" | "outline"',
+        default: '"outline"',
+        description: "Color theme when rendered as a corner badge.",
+      },
+      {
+        prop: "size",
+        type: "AvatarSize",
+        default: '"default"',
+        description: "Badge and dot scale matched to the avatar size ladder.",
+      },
+      {
+        prop: "label",
+        type: "string",
+        default: '"Typing"',
+        description:
+          "Accessible status label announced by screen readers on the <output> element.",
+      },
+      {
         prop: "className",
         type: "string",
         default: "-",
         description:
-          'Additional CSS classes on the semantic <output aria-label="typing"> indicator.',
+          "Additional CSS classes on the semantic <output> indicator.",
       },
     ],
   },
@@ -1328,6 +1386,31 @@ const avatarPageAPISections = [
 ] satisfies ReactComponentProps<typeof APIReference>["sections"];
 
 const avatarPageChangelogEntries = [
+  {
+    version: "3.2.0",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "added",
+        title: "Badge-style AvatarTyping and capsule AvatarBadge polish",
+        description:
+          "AvatarTyping now accepts position, variant, size, and label so it can anchor as a corner pill badge on Avatar (matching AvatarBadge) or render as a subtle inline pill. AvatarBadge now uses min-w-* capsule sizing for multi-digit counts (such as 99+), a uniform ring-2 ring-background cutout across all variants including outline, tabular-nums alignment, and semantic foreground tokens for light/dark contrast.",
+      },
+    ],
+  },
+  {
+    version: "3.1.2",
+    date: "9 December 2026",
+    changes: [
+      {
+        type: "fixed",
+        title:
+          "Badge zero rendering, group edge spacing, focus rings, and style merging",
+        description:
+          "Rendered numeric badge={0} inside AvatarBadge instead of leaking a raw text node in KiraAvatar; clamped AvatarGroup max and avoided negative left margin on leading overflow/add buttons; added keyboard focus-visible rings to group controls and aria-hidden to IconPlus; preserved interactive Avatar button rendering when render={undefined} is forwarded; and merged custom style on AvatarStack.",
+      },
+    ],
+  },
   {
     version: "3.1.1",
     date: "26 November 2026",
