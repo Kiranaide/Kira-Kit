@@ -233,8 +233,149 @@ interface PanelProps {
   secondStep?: number;
   hourCycle?: 12 | 24;
   presets?: string[];
+  minParts: TimeParts | null;
   isAllowed: (p: TimeParts) => boolean;
   disabled?: boolean;
+}
+
+const ZERO_PARTS: TimeParts = { hours: 0, minutes: 0, seconds: 0 };
+
+function findNearestSecondInMinute(
+  hour: number,
+  minute: number,
+  targetSec: number,
+  sStep: number,
+  isAllowed: (p: TimeParts) => boolean,
+): { parts: TimeParts; dist: number } | null {
+  let best: { parts: TimeParts; dist: number } | null = null;
+
+  for (let s = 0; s < 60; s += sStep) {
+    const candidate: TimeParts = { hours: hour, minutes: minute, seconds: s };
+
+    if (!isAllowed(candidate)) continue;
+
+    const dist = Math.abs(minute * 60 + s - targetSec);
+
+    if (!best || dist < best.dist) {
+      best = { parts: candidate, dist };
+    }
+  }
+
+  return best;
+}
+
+function matchMinuteCandidate(
+  hour: number,
+  minute: number,
+  targetSec: number,
+  sStep: number,
+  granularity: TimeGranularity,
+  isAllowed: (p: TimeParts) => boolean,
+): { parts: TimeParts; dist: number } | null {
+  if (granularity === "second") {
+    return findNearestSecondInMinute(hour, minute, targetSec, sStep, isAllowed);
+  }
+
+  const candidate: TimeParts = { hours: hour, minutes: minute, seconds: 0 };
+
+  if (!isAllowed(candidate)) return null;
+
+  return { parts: candidate, dist: Math.abs(minute * 60 - targetSec) };
+}
+
+function findNearestAllowedInHour(
+  hour: number,
+  baseParts: TimeParts,
+  minuteStep: number,
+  secondStep: number,
+  granularity: TimeGranularity,
+  isAllowed: (p: TimeParts) => boolean,
+): TimeParts | null {
+  const direct: TimeParts = { ...baseParts, hours: hour };
+
+  if (isAllowed(direct)) return direct;
+
+  const targetSec = baseParts.minutes * 60 + baseParts.seconds;
+  let best: { parts: TimeParts; dist: number } | null = null;
+
+  const mStep = Math.max(1, minuteStep);
+  const sStep = Math.max(1, secondStep);
+
+  for (let m = 0; m < 60; m += mStep) {
+    const match = matchMinuteCandidate(
+      hour,
+      m,
+      targetSec,
+      sStep,
+      granularity,
+      isAllowed,
+    );
+
+    if (match && (!best || match.dist < best.dist)) {
+      best = match;
+    }
+  }
+
+  return best?.parts ?? null;
+}
+
+function resolveDefaultBaseParts(
+  minParts: TimeParts | null,
+  steps: Record<StepperUnit, number>,
+  granularity: TimeGranularity,
+  isAllowed: (p: TimeParts) => boolean,
+): TimeParts {
+  if (isAllowed(ZERO_PARTS)) return ZERO_PARTS;
+
+  if (minParts && isAllowed(minParts)) return minParts;
+
+  for (let h = 0; h < 24; h += Math.max(1, steps.hours)) {
+    const candidate = findNearestAllowedInHour(
+      h,
+      minParts ?? ZERO_PARTS,
+      steps.minutes,
+      steps.seconds,
+      granularity,
+      isAllowed,
+    );
+
+    if (candidate) return candidate;
+  }
+
+  return minParts ?? ZERO_PARTS;
+}
+
+function bumpHourValue(
+  delta: number,
+  current: TimeParts,
+  steps: Record<StepperUnit, number>,
+  granularity: TimeGranularity,
+  isAllowed: (p: TimeParts) => boolean,
+): TimeParts | null {
+  const step = steps.hours;
+  const limit = Math.ceil(24 / step) + 1;
+  let n = current.hours;
+
+  for (let i = 0; i < limit; i++) {
+    n += delta * step;
+
+    if (n < 0) n = 24 - step;
+
+    if (n > unitMax.hours) n = 0;
+
+    const resolved = findNearestAllowedInHour(
+      n,
+      current,
+      steps.minutes,
+      steps.seconds,
+      granularity,
+      isAllowed,
+    );
+
+    if (resolved) return resolved;
+  }
+
+  return null;
 }
 
 function bumpStepperValue(
@@ -242,35 +383,63 @@ function bumpStepperValue(
   delta: number,
   parts: TimeParts | null,
   steps: Record<StepperUnit, number>,
+  granularity: TimeGranularity,
+  minParts: TimeParts | null,
   isAllowed: (p: TimeParts) => boolean,
-): number | null {
-  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
+): TimeParts | null {
+  if (parts === null && !isAllowed(ZERO_PARTS)) {
+    const fallback = resolveDefaultBaseParts(
+      minParts,
+      steps,
+      granularity,
+      isAllowed,
+    );
+
+    if (isAllowed(fallback)) return fallback;
+  }
+
+  const current = parts ?? ZERO_PARTS;
+
+  if (unit === "hours") {
+    return bumpHourValue(delta, current, steps, granularity, isAllowed);
+  }
+
   const max = unitMax[unit];
   const step = steps[unit];
+  const limit = Math.ceil((max + 1) / step) + 1;
   let n = current[unit];
 
-  const limit =
-    unit === "hours"
-      ? Math.ceil(24 / step) + 1
-      : Math.ceil((max + 1) / step) + 1;
-
-  // Walk by step within [0, max], skipping disallowed times.
   for (let i = 0; i < limit; i++) {
     n += delta * step;
 
-    if (unit === "hours") {
-      // Hours wrap through the day; the candidate keeps other parts.
-      if (n < 0) n = 24 - step;
+    if (n < 0 || n > max) return null;
 
-      if (n > max) n = 0;
-    } else if (n < 0 || n > max) {
-      return null;
-    }
+    const candidate: TimeParts = { ...current, [unit]: n };
 
-    if (isAllowed({ ...current, [unit]: n })) return n;
+    if (isAllowed(candidate)) return candidate;
   }
 
   return null;
+}
+
+function parseStepperUnitValue(
+  unit: StepperUnit,
+  raw: string,
+  current: TimeParts,
+  hourCycle: 12 | 24,
+): number | null {
+  const text = raw.trim();
+
+  if (!/^\d{1,2}$/.test(text)) return null;
+  const n = Number(text);
+
+  if (unit === "hours" && hourCycle === 12) {
+    if (n < 1 || n > 12) return null;
+
+    return (n % 12) + (current.hours >= 12 ? 12 : 0);
+  }
+
+  return n <= unitMax[unit] ? n : null;
 }
 
 function commitStepperValue(
@@ -278,19 +447,32 @@ function commitStepperValue(
   raw: string,
   parts: TimeParts | null,
   steps: Record<StepperUnit, number>,
+  hourCycle: 12 | 24,
+  granularity: TimeGranularity,
+  minParts: TimeParts | null,
   isAllowed: (p: TimeParts) => boolean,
-): number | null {
-  const text = raw.trim();
+): TimeParts | null {
+  const current =
+    parts ?? resolveDefaultBaseParts(minParts, steps, granularity, isAllowed);
 
-  if (!/^\d{1,2}$/.test(text)) return null;
-  const n = Number(text);
-  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
+  const n = parseStepperUnitValue(unit, raw, current, hourCycle);
 
-  if (n > unitMax[unit] || n % steps[unit] !== 0) return null;
+  if (n === null || n % steps[unit] !== 0) return null;
 
-  if (!isAllowed({ ...current, [unit]: n })) return null;
+  if (unit === "hours") {
+    return findNearestAllowedInHour(
+      n,
+      current,
+      steps.minutes,
+      steps.seconds,
+      granularity,
+      isAllowed,
+    );
+  }
 
-  return n;
+  const candidate: TimeParts = { ...current, [unit]: n };
+
+  return isAllowed(candidate) ? candidate : null;
 }
 
 function handleStepperKeyDown(
@@ -438,8 +620,19 @@ function StepperUnitColumn({
   );
 }
 
-/** Typeable hour/minute(/second) fields with large +/- steppers. */
-function StepperFields({
+function formatStepperDisplay(
+  unit: StepperUnit,
+  parts: TimeParts | null,
+  hourCycle: 12 | 24,
+) {
+  if (!parts) return "--";
+
+  return pad2(
+    unit === "hours" ? formatHourForCycle(parts.hours, hourCycle) : parts[unit],
+  );
+}
+
+function useStepperModel({
   value,
   emit,
   granularity,
@@ -447,13 +640,11 @@ function StepperFields({
   minuteStep = 1,
   secondStep = 1,
   hourCycle = 24,
+  minParts,
   isAllowed,
-  disabled,
 }: PanelProps) {
-  const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const parts = value && isValid(value) ? timeParts(value) : null;
 
-  // While typing, show raw digits so "5" doesn't snap to "05" mid-entry.
   const [drafts, setDrafts] = React.useState<
     Partial<Record<StepperUnit, string>>
   >({});
@@ -470,22 +661,48 @@ function StepperFields({
       : ["hours", "minutes"];
 
   const bump = (unit: StepperUnit, delta: number) => {
-    const n = bumpStepperValue(unit, delta, parts, steps, isAllowed);
+    const next = bumpStepperValue(
+      unit,
+      delta,
+      parts,
+      steps,
+      granularity,
+      minParts,
+      isAllowed,
+    );
 
-    if (n === null) return;
+    if (next === null) return;
     setDrafts({});
-    emit({ [unit]: n });
+    emit(next);
   };
 
   const commit = (unit: StepperUnit, raw: string) => {
     setDrafts((d) => ({ ...d, [unit]: undefined }));
-    const n = commitStepperValue(unit, raw, parts, steps, isAllowed);
 
-    if (n !== null) emit({ [unit]: n });
+    const next = commitStepperValue(
+      unit,
+      raw,
+      parts,
+      steps,
+      hourCycle,
+      granularity,
+      minParts,
+      isAllowed,
+    );
+
+    if (next !== null) emit(next);
   };
 
-  // Column: label(20) + gap(6) + +(56) + gap(6) + value(56) + gap(6) + −(56).
-  // Colon and AM/PM offset 88px (label + gap + plus + gap) to sit beside the value cell.
+  return { parts, drafts, setDrafts, units, bump, commit };
+}
+
+/** Typeable hour/minute(/second) fields with large +/- steppers. */
+function StepperFields(props: PanelProps) {
+  const { emit, hourCycle = 24, isAllowed, disabled } = props;
+  const reactId = React.useId().replace(/[^a-zA-Z0-9_-]/g, "");
+
+  const { parts, drafts, setDrafts, units, bump, commit } =
+    useStepperModel(props);
 
   return (
     <div
@@ -495,7 +712,6 @@ function StepperFields({
       aria-label="Time fields"
       className="flex items-start justify-center gap-3 p-3"
     >
-      {/* Square 56px cells (+ / value / −) stack per unit; colon centers to the middle cell. */}
       {units.map((unit, i) => (
         <React.Fragment key={unit}>
           {i > 0 && (
@@ -510,7 +726,7 @@ function StepperFields({
           <StepperUnitColumn
             unit={unit}
             inputId={`${reactId}-${unit}`}
-            value={drafts[unit] ?? (parts ? pad2(parts[unit]) : "--")}
+            value={drafts[unit] ?? formatStepperDisplay(unit, parts, hourCycle)}
             draft={drafts[unit]}
             disabled={disabled}
             onBump={bump}
@@ -519,7 +735,6 @@ function StepperFields({
           />
         </React.Fragment>
       ))}
-      {/* Meridiem pair at the far right, vertically centered on the value row. */}
       {hourCycle === 12 && (
         <MeridiemToggle
           parts={parts}
@@ -595,17 +810,124 @@ function PresetChips({
   );
 }
 
+const GRID_COLS = 6;
+
+function findNextEnabledIndex(
+  enabled: boolean[],
+  start: number,
+  step: number,
+): number {
+  const len = enabled.length;
+
+  for (let i = start; i >= 0 && i < len; i += step) {
+    if (enabled[i]) return i;
+  }
+
+  return -1;
+}
+
+function resolveActiveTabIndex(
+  enabled: boolean[],
+  focusedIndex: number | null,
+  selectedIndex: number,
+): number {
+  if (focusedIndex !== null && enabled[focusedIndex]) return focusedIndex;
+
+  if (selectedIndex >= 0 && enabled[selectedIndex]) return selectedIndex;
+
+  return enabled.findIndex(Boolean);
+}
+
+function useGridListboxRoving(enabled: boolean[], selectedIndex: number) {
+  const buttonRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+  const [focusedIndex, setFocusedIndex] = React.useState<number | null>(null);
+
+  const activeTabIndex = resolveActiveTabIndex(
+    enabled,
+    focusedIndex,
+    selectedIndex,
+  );
+
+  const handleKeyDown = (
+    e: React.KeyboardEvent<HTMLButtonElement>,
+    idx: number,
+  ) => {
+    let target = -1;
+
+    switch (e.key) {
+      case "ArrowRight":
+        target = findNextEnabledIndex(enabled, idx + 1, 1);
+        break;
+      case "ArrowLeft":
+        target = findNextEnabledIndex(enabled, idx - 1, -1);
+        break;
+      case "ArrowDown":
+        target = findNextEnabledIndex(enabled, idx + GRID_COLS, 1);
+        break;
+      case "ArrowUp":
+        target = findNextEnabledIndex(enabled, idx - GRID_COLS, -1);
+        break;
+      case "Home":
+        target = findNextEnabledIndex(enabled, 0, 1);
+        break;
+      case "End":
+        target = findNextEnabledIndex(enabled, enabled.length - 1, -1);
+        break;
+      default:
+        return;
+    }
+
+    if (target >= 0) {
+      e.preventDefault();
+      setFocusedIndex(target);
+      buttonRefs.current[target]?.focus();
+    }
+  };
+
+  return { buttonRefs, activeTabIndex, setFocusedIndex, handleKeyDown };
+}
+
 function HourGrid({
   hourCycle = 24,
+  minuteStep = 1,
+  secondStep = 1,
+  granularity,
   selected,
   baseParts,
   isAllowed,
   disabled,
   emit,
-}: Pick<PanelProps, "hourCycle" | "isAllowed" | "disabled" | "emit"> & {
+}: Pick<
+  PanelProps,
+  | "hourCycle"
+  | "minuteStep"
+  | "secondStep"
+  | "granularity"
+  | "isAllowed"
+  | "disabled"
+  | "emit"
+> & {
   selected: TimeParts | null;
   baseParts: TimeParts;
 }) {
+  const options = Array.from({ length: 24 }, (_, hour) => ({
+    hour,
+    resolved: findNearestAllowedInHour(
+      hour,
+      baseParts,
+      minuteStep,
+      secondStep,
+      granularity,
+      isAllowed,
+    ),
+  }));
+
+  const enabled = options.map((entry) => !disabled && entry.resolved !== null);
+  const selectedIndex = selected ? selected.hours : -1;
+
+  const { buttonRefs, activeTabIndex, setFocusedIndex, handleKeyDown } =
+    useGridListboxRoving(enabled, selectedIndex);
+
   return (
     <div
       className="grid grid-cols-6 gap-1"
@@ -613,24 +935,31 @@ function HourGrid({
       role="listbox"
       aria-label="Hour"
     >
-      {Array.from({ length: 24 }, (_, h) => {
-        const allowed = isAllowed({ ...baseParts, hours: h });
-        const active = selected !== null && h === selected.hours;
+      {options.map(({ hour, resolved }) => {
+        const active = selected !== null && hour === selected.hours;
 
         return (
           <button
-            key={h}
+            key={hour}
+            ref={(el) => {
+              buttonRefs.current[hour] = el;
+            }}
             type="button"
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
             role="option"
             aria-selected={active}
-            disabled={disabled || !allowed}
-            onClick={() => emit({ hours: h })}
+            tabIndex={hour === activeTabIndex ? 0 : -1}
+            disabled={!enabled[hour]}
+            onFocus={() => setFocusedIndex(hour)}
+            onKeyDown={(e) => handleKeyDown(e, hour)}
+            onClick={() => {
+              if (resolved) emit(resolved);
+            }}
             className={gridOptionClass(active)}
           >
-            {pad2(formatHourForCycle(h, hourCycle))}
+            {pad2(formatHourForCycle(hour, hourCycle))}
             {hourCycle === 12 && (
-              <span className="sr-only">{h < 12 ? " AM" : " PM"}</span>
+              <span className="sr-only">{hour < 12 ? " AM" : " PM"}</span>
             )}
           </button>
         );
@@ -655,6 +984,15 @@ function MinuteGrid({
     (_, i) => i * minuteStep,
   );
 
+  const enabled = minutes.map(
+    (m) => !disabled && isAllowed({ ...baseParts, minutes: m }),
+  );
+
+  const selectedIndex = selected ? minutes.indexOf(selected.minutes) : -1;
+
+  const { buttonRefs, activeTabIndex, setFocusedIndex, handleKeyDown } =
+    useGridListboxRoving(enabled, selectedIndex);
+
   return (
     <div
       className="grid grid-cols-6 gap-1"
@@ -662,19 +1000,24 @@ function MinuteGrid({
       role="listbox"
       aria-label="Minute"
     >
-      {minutes.map((m) => {
-        const allowed = isAllowed({ ...baseParts, minutes: m });
+      {minutes.map((m, idx) => {
         const active = selected !== null && m === selected.minutes;
 
         return (
           <button
             key={m}
+            ref={(el) => {
+              buttonRefs.current[idx] = el;
+            }}
             type="button"
             // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This custom roving-focus option remains in its ARIA listbox and exposes aria-selected.
             role="option"
             aria-selected={active}
-            disabled={disabled || !allowed}
-            onClick={() => emit({ minutes: m })}
+            tabIndex={idx === activeTabIndex ? 0 : -1}
+            disabled={!enabled[idx]}
+            onFocus={() => setFocusedIndex(idx)}
+            onKeyDown={(e) => handleKeyDown(e, idx)}
+            onClick={() => emit({ ...baseParts, minutes: m })}
             className={gridOptionClass(active)}
           >
             {pad2(m)}
@@ -685,18 +1028,54 @@ function MinuteGrid({
   );
 }
 
+function resolveGridBaseParts(
+  selected: TimeParts | null,
+  minParts: TimeParts | null,
+  hourStep: number,
+  minuteStep: number,
+  secondStep: number,
+  granularity: TimeGranularity,
+  isAllowed: (p: TimeParts) => boolean,
+): TimeParts {
+  if (selected) return selected;
+
+  return resolveDefaultBaseParts(
+    minParts,
+    {
+      hours: hourStep,
+      minutes: minuteStep,
+      seconds: granularity === "second" ? secondStep : 1,
+    },
+    granularity,
+    isAllowed,
+  );
+}
+
 /** Quick-pick chips + tappable hour/minute cell grids. No typing needed. */
 function PresetGrid({
   value,
   emit,
+  granularity,
+  hourStep = 1,
   minuteStep = 1,
+  secondStep = 1,
   hourCycle = 24,
   presets = DEFAULT_PRESETS,
+  minParts,
   isAllowed,
   disabled,
 }: PanelProps) {
   const selected = value && isValid(value) ? timeParts(value) : null;
-  const baseParts = selected ?? { hours: 0, minutes: 0, seconds: 0 };
+
+  const baseParts = resolveGridBaseParts(
+    selected,
+    minParts,
+    hourStep,
+    minuteStep,
+    secondStep,
+    granularity,
+    isAllowed,
+  );
 
   return (
     <div
@@ -720,6 +1099,9 @@ function PresetGrid({
         <GridLabel>Hour</GridLabel>
         <HourGrid
           hourCycle={hourCycle}
+          minuteStep={minuteStep}
+          secondStep={secondStep}
+          granularity={granularity}
           selected={selected}
           baseParts={baseParts}
           isAllowed={isAllowed}
@@ -830,7 +1212,9 @@ function TimePickerTrigger({
           )}
         />
         <span
-          className={cn("truncate", { "text-muted-foreground": !hasValue })}
+          className={cn("truncate tabular-nums", {
+            "text-muted-foreground": !hasValue,
+          })}
         >
           {label}
         </span>
@@ -856,6 +1240,7 @@ interface TimePickerPopoverProps {
   id: string | undefined;
   value: Date | undefined;
   granularity: TimeGranularity;
+  hourCycle: 12 | 24 | undefined;
   displayFormat: string | undefined;
   placeholder: string;
   className: string | undefined;
@@ -872,10 +1257,22 @@ interface TimePickerPopoverProps {
   panel: React.JSX.Element;
 }
 
+function resolveDefaultDisplayFormat(
+  granularity: TimeGranularity,
+  hourCycle: 12 | 24 | undefined,
+) {
+  if (hourCycle === 12) {
+    return granularity === "second" ? "hh:mm:ss a" : "hh:mm a";
+  }
+
+  return granularity === "second" ? "HH:mm:ss" : "HH:mm";
+}
+
 function TimePickerPopover({
   id,
   value,
   granularity,
+  hourCycle,
   displayFormat,
   placeholder,
   className,
@@ -899,7 +1296,7 @@ function TimePickerPopover({
   const isOpen = open && !disabled;
 
   const pattern =
-    displayFormat ?? (granularity === "second" ? "HH:mm:ss" : "HH:mm");
+    displayFormat ?? resolveDefaultDisplayFormat(granularity, hourCycle);
 
   const label = value && hasValue ? format(value, pattern) : placeholder;
 
@@ -1012,6 +1409,11 @@ function TimePicker({
     disabledTimes: rest.disabledTimes,
   });
 
+  const minParts = React.useMemo(
+    () => (rest.minTime ? parseTimeText(rest.minTime) : null),
+    [rest.minTime],
+  );
+
   const panel = (
     <TimePickerPanel
       value={hasValue ? rest.value : undefined}
@@ -1023,6 +1425,7 @@ function TimePicker({
       secondStep={rest.secondStep}
       hourCycle={rest.hourCycle}
       presets={rest.presets}
+      minParts={minParts}
       isAllowed={isAllowed}
       disabled={rest.disabled}
     />
@@ -1051,6 +1454,7 @@ function TimePicker({
       id={rest.id}
       value={rest.value}
       granularity={granularity}
+      hourCycle={rest.hourCycle}
       displayFormat={rest.displayFormat}
       placeholder={rest.placeholder ?? "Select time"}
       className={className}

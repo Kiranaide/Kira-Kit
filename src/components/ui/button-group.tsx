@@ -3,6 +3,7 @@
 
 import * as React from "react";
 import {
+  isFunctionProp,
   omitComponentProps,
   resolveComponentDefaults,
 } from "@/lib/component-utils";
@@ -159,6 +160,7 @@ interface ButtonGroupProps extends Omit<
   disabled?: boolean;
   loop?: boolean;
   dir?: "ltr" | "rtl";
+  ref?: React.Ref<HTMLDivElement>;
 }
 
 /** Entrance stagger for group buttons; no-op unless animated and motion allowed. */
@@ -363,7 +365,20 @@ const BUTTON_GROUP_OWN_KEYS = [
   "animationStagger",
   "disabled",
   "loop",
+  "ref",
 ] as const;
+
+function mergeElementRefs<T>(...refs: Array<React.Ref<T> | undefined>) {
+  return (node: T | null) => {
+    for (const ref of refs) {
+      if (isFunctionProp(ref)) {
+        ref(node);
+      } else if (ref && "current" in ref) {
+        ref.current = node;
+      }
+    }
+  };
+}
 
 function toPrimitiveValue(value: ButtonGroupValue): string[] {
   if (Array.isArray(value)) return value;
@@ -378,6 +393,7 @@ function ButtonGroup(inputProps: ButtonGroupProps) {
   const indicatorRef = React.useRef<HTMLDivElement>(null);
   const reducedMotion = useReducedMotion();
   const isSelectable = resolved.selectionMode !== "none";
+  const mergedRef = mergeElementRefs(containerRef, resolved.ref);
 
   useEntranceAnimation(containerRef, {
     animated: resolved.animated,
@@ -422,7 +438,7 @@ function ButtonGroup(inputProps: ButtonGroupProps) {
     >
       {isSelectable ? (
         <ToggleGroupPrimitive
-          ref={containerRef}
+          ref={mergedRef}
           value={toPrimitiveValue(resolved.value)}
           onValueChange={(groupValue) =>
             resolved.onChange?.(
@@ -444,7 +460,7 @@ function ButtonGroup(inputProps: ButtonGroupProps) {
         </ToggleGroupPrimitive>
       ) : (
         <div
-          ref={containerRef}
+          ref={mergedRef}
           // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- This composite div groups controls or content without introducing fieldset form behavior, default styling, or a different public ref element.
           role="group"
           data-orientation={resolved.orientation}
@@ -663,7 +679,10 @@ function renderButtonGroupItems(
       disabled={item.disabled || item.loading}
       leftIcon={
         item.loading ? (
-          <IconLoader2 className="size-4 animate-spin" aria-hidden="true" />
+          <IconLoader2
+            className="size-4 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
         ) : (
           item.icon
         )

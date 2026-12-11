@@ -363,6 +363,10 @@ function Badge(input: BadgeProps) {
             "opacity-0 scale-95 transition-[opacity,scale] duration-150":
               isClosing,
           },
+          {
+            "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring":
+              interaction.isRoleButton,
+          },
           { hidden: !isVisible },
           className,
         ),
@@ -370,6 +374,7 @@ function Badge(input: BadgeProps) {
         "aria-disabled": disabled || undefined,
         "aria-busy": loading || undefined,
         ...interaction.nativeButtonProps,
+        ...interaction.roleButtonProps,
         "aria-pressed": interaction.ariaPressed,
         children: badgeContent,
       },
@@ -936,6 +941,46 @@ function getNativeButtonProps(
   return { type: "button" as const, disabled: disabled || undefined };
 }
 
+function getRoleButtonProps(
+  isRoleButton: boolean,
+  disabled: boolean | undefined,
+) {
+  if (!isRoleButton) return undefined;
+
+  return {
+    role: "button" as const,
+    tabIndex: disabled ? -1 : 0,
+    onKeyDown: disabled
+      ? undefined
+      : (event: React.KeyboardEvent<HTMLSpanElement>) => {
+          if (
+            event.target instanceof Element &&
+            event.target.closest("button")
+          ) {
+            return;
+          }
+
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.currentTarget.click();
+          }
+        },
+  };
+}
+
+function resolveBadgeButtonMode(
+  hasClick: boolean,
+  render: BadgeProps["render"],
+  dismissible: BadgeProps["dismissible"],
+) {
+  const isUnrenderedClick = hasClick && render == null;
+
+  return {
+    isNativeButton: isUnrenderedClick && !dismissible,
+    isRoleButton: isUnrenderedClick && Boolean(dismissible),
+  };
+}
+
 function badgeInteraction({
   visible,
   dismissible,
@@ -951,7 +996,12 @@ function badgeInteraction({
   visible: boolean;
 }) {
   const hasClick = Boolean(onClick);
-  const isNativeButton = hasClick && render == null && !dismissible;
+
+  const { isNativeButton, isRoleButton } = resolveBadgeButtonMode(
+    hasClick,
+    render,
+    dismissible,
+  );
 
   const defaultTagName: "button" | "span" =
     visible && isNativeButton ? "button" : "span";
@@ -959,8 +1009,10 @@ function badgeInteraction({
   return {
     defaultTagName,
     isClickable: clickable ?? (hasClick && !disabled),
+    isRoleButton,
     onClick: disabled ? undefined : onClick,
     nativeButtonProps: getNativeButtonProps(isNativeButton, disabled),
+    roleButtonProps: getRoleButtonProps(isRoleButton, disabled),
     ariaPressed: hasClick ? pressed : undefined,
     isPressed: hasClick && pressed === true,
   };

@@ -542,7 +542,7 @@ function RatingDisplay({
         </span>
       )}
       {reviewCount !== undefined && (
-        <span className="text-sm text-muted-foreground">
+        <span className="text-sm text-muted-foreground tabular-nums">
           ({reviewCount.toLocaleString()})
         </span>
       )}

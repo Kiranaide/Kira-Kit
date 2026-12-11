@@ -95,7 +95,7 @@ function SelectTrigger({
       <SelectPrimitive.Icon
         data-slot="select-icon"
         render={
-          <IconChevronDown className="text-muted-foreground size-4 pointer-events-none transition-transform data-popup-open:rotate-180" />
+          <IconChevronDown className="text-muted-foreground size-4 pointer-events-none transition-transform motion-reduce:transition-none data-popup-open:rotate-180" />
         }
       />
     </SelectPrimitive.Trigger>
@@ -486,14 +486,13 @@ function isComboboxCreatePick<T extends SelectOption>(
 ) {
   const query = inputValue.trim();
 
-  if (!creatable || query === "" || !values.includes(query)) return false;
+  if (!canCreateOption(creatable, query, options) || !values.includes(query)) {
+    return false;
+  }
 
   const previous = normalizePreviousValues(previousValue);
 
-  return (
-    !previous.includes(query) &&
-    !options.some((option) => option.value === query)
-  );
+  return !previous.includes(query);
 }
 
 function emitComboboxValueChange<T extends SelectOption>(
@@ -607,8 +606,14 @@ function useAsyncSelectSearch<T extends SelectOption>(
   const [asyncOptions, setAsyncOptions] = React.useState<T[]>([]);
   const [isLoading, setIsLoading] = React.useState(false);
   const cacheRef = React.useRef<Map<string, T[]>>(new Map());
+  const lastOnSearchRef = React.useRef(onSearch);
 
   React.useEffect(() => {
+    if (lastOnSearchRef.current !== onSearch) {
+      lastOnSearchRef.current = onSearch;
+      cacheRef.current.clear();
+    }
+
     if (!asyncMode || !onSearch || (!debouncedQuery && !isOpen)) return;
 
     if (cacheRef.current.has(debouncedQuery)) {
@@ -902,7 +907,7 @@ function SelectFieldChips<T extends SelectOption>({
               <button
                 type="button"
                 aria-label={`Remove ${opt.label}`}
-                className="inline-flex size-3.5 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                className="inline-flex -my-1 -me-1 size-6 items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
               />
             }
           >
@@ -946,6 +951,61 @@ type ResolvedKiraSelectProps<T extends SelectOption> = ReturnType<
     typeof KIRA_SELECT_DEFAULTS
   >
 >;
+
+function mergeKnownOptions<T extends SelectOption>(
+  prev: Map<string, T>,
+  incoming: T[],
+): Map<string, T> | null {
+  const next = new Map(prev);
+  let changed = false;
+
+  for (const option of incoming) {
+    if (next.get(option.value) !== option) {
+      next.set(option.value, option);
+      changed = true;
+    }
+  }
+
+  return changed ? next : null;
+}
+
+function useResolvableSelectOptions<T extends SelectOption>(
+  asyncMode: boolean,
+  asyncOptions: T[],
+  flat: T[],
+): T[] {
+  const [knownAsyncOptions, setKnownAsyncOptions] = React.useState<
+    Map<string, T>
+  >(() => new Map());
+
+  const [prevAsyncOptions, setPrevAsyncOptions] = React.useState(asyncOptions);
+
+  if (prevAsyncOptions !== asyncOptions) {
+    setPrevAsyncOptions(asyncOptions);
+
+    if (asyncMode && asyncOptions.length > 0) {
+      const merged = mergeKnownOptions(knownAsyncOptions, asyncOptions);
+
+      if (merged) setKnownAsyncOptions(merged);
+    }
+  }
+
+  return React.useMemo(() => {
+    if (!asyncMode) return flat;
+
+    const byValue = new Map<string, T>(knownAsyncOptions);
+
+    for (const option of flat) {
+      if (!byValue.has(option.value)) byValue.set(option.value, option);
+    }
+
+    for (const option of asyncOptions) {
+      byValue.set(option.value, option);
+    }
+
+    return Array.from(byValue.values());
+  }, [asyncMode, flat, knownAsyncOptions, asyncOptions]);
+}
 
 function useKiraSelectController<T extends SelectOption>(
   props: ResolvedKiraSelectProps<T>,
@@ -992,9 +1052,15 @@ function useKiraSelectController<T extends SelectOption>(
 
   const flatOptionsList = props.async ? asyncOptions : flat;
 
+  const resolvableOptions = useResolvableSelectOptions(
+    props.async,
+    asyncOptions,
+    flat,
+  );
+
   const selectedOptions = React.useMemo(
-    () => resolveSelectedOptions(currentValue, flatOptionsList),
-    [currentValue, flatOptionsList],
+    () => resolveSelectedOptions(currentValue, resolvableOptions),
+    [currentValue, resolvableOptions],
   );
 
   const collection = useSelectCollection(
@@ -1011,7 +1077,8 @@ function useKiraSelectController<T extends SelectOption>(
     multiple: props.multiple,
     creatable: props.creatable,
     inputValue,
-    options: flatOptionsList,
+    options: resolvableOptions,
+    visibleOptions: flatOptionsList,
     onChange: props.onChange,
     onCreateOption: props.onCreateOption,
     setInternalValue,
@@ -1046,6 +1113,7 @@ function useSelectValueChangeHandler<T extends SelectOption>({
   creatable,
   inputValue,
   options,
+  visibleOptions,
   onChange,
   onCreateOption,
   setInternalValue,
@@ -1058,6 +1126,7 @@ function useSelectValueChangeHandler<T extends SelectOption>({
   creatable: boolean;
   inputValue: string;
   options: T[];
+  visibleOptions: T[];
   onChange?: (value: string | string[], option: T | T[] | null) => void;
   onCreateOption?: (inputValue: string) => void;
   setInternalValue: React.Dispatch<
@@ -1088,7 +1157,7 @@ function useSelectValueChangeHandler<T extends SelectOption>({
         isComboboxCreatePick(
           creatable,
           inputValue,
-          options,
+          visibleOptions,
           currentValue,
           nextList,
         )
@@ -1120,6 +1189,7 @@ function useSelectValueChangeHandler<T extends SelectOption>({
       setInputValue,
       setInternalValue,
       setIsOpen,
+      visibleOptions,
     ],
   );
 }
@@ -1172,7 +1242,7 @@ function SelectFieldInput<T extends SelectOption>({
         if (!isOpen) event.currentTarget.select();
       }}
       className={cn(
-        "flex-1 bg-transparent text-sm placeholder:text-muted-foreground outline-none",
+        "flex-1 bg-transparent text-base md:text-sm placeholder:text-muted-foreground outline-none",
         props.multiple ? "min-w-12" : "min-w-0",
       )}
     />
@@ -1231,7 +1301,7 @@ function SelectFieldTrigger<T extends SelectOption>({
       {props.multiple ? (
         <div
           className={cn(
-            "flex min-w-0 flex-1 flex-nowrap items-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+            "flex min-w-0 flex-1 flex-nowrap items-center gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
             selectedOptions.length > 0 &&
               "pr-4 [mask-image:linear-gradient(to_right,black_calc(100%-1.5rem),transparent)]",
           )}
@@ -1273,10 +1343,11 @@ function SelectFieldTrailingControls({
   isOpen: boolean;
 }) {
   return (
-    <div className="flex shrink-0 items-center gap-0.5">
+    <div className="flex shrink-0 items-center gap-1">
       {isLoading && (
         <IconLoader2
-          className="h-4 w-4 animate-spin text-muted-foreground shrink-0"
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin motion-reduce:animate-none text-muted-foreground shrink-0"
           data-slot="select-field-loading-icon"
         />
       )}
@@ -1291,7 +1362,7 @@ function SelectFieldTrailingControls({
             />
           }
         >
-          <IconX className="size-3.5" />
+          <IconX className="size-4" />
         </ComboboxPrimitive.Clear>
       )}
       {!isLoading && !hideChevron && (
@@ -1309,7 +1380,7 @@ function SelectFieldTrailingControls({
             render={
               <IconChevronDown
                 className={cn(
-                  "h-4 w-4 shrink-0 transition-transform",
+                  "h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none",
                   isOpen && "rotate-180",
                 )}
                 data-slot="select-field-chevron"
@@ -1326,7 +1397,10 @@ function SelectFieldSkeleton() {
   return (
     <div data-slot="select-field-skeleton" className="space-y-1 p-1">
       {["first", "second", "third"].map((slot) => (
-        <div key={slot} className="h-8 rounded-md bg-muted animate-pulse" />
+        <div
+          key={slot}
+          className="h-8 rounded-md bg-muted animate-pulse motion-reduce:animate-none"
+        />
       ))}
     </div>
   );
@@ -1341,7 +1415,10 @@ function canCreateOption<T extends SelectOption>(
 
   const target = trimmedQuery.toLowerCase();
 
-  return !options.some((opt) => opt.label.toLowerCase() === target);
+  return !options.some(
+    (opt) =>
+      opt.label.toLowerCase() === target || opt.value.toLowerCase() === target,
+  );
 }
 
 interface SelectFieldPopupProps<T extends SelectOption> {

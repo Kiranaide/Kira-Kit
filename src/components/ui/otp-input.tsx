@@ -12,7 +12,7 @@ const otpInputVariants = cva(
   {
     variants: {
       size: {
-        sm: "h-9 w-9 text-sm rounded-md",
+        sm: "h-9 w-9 text-base md:text-sm rounded-md",
         default: "h-11 w-11 text-lg rounded-lg",
         lg: "h-14 w-14 text-xl rounded-xl",
       },

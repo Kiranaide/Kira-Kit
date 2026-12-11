@@ -1563,10 +1563,11 @@ function DataTableVirtualContent<TData extends RowData>(
   const lastIndex = items.at(-1)?.index ?? -1;
   const loadMore = React.useEffectEvent(() => ctx.onLoadMore?.());
   React.useEffect(() => {
-    if (!hasNextPage || isLoading || rows.length === 0) return;
+    if (!hasNextPage || isLoading || ctx.isFetching || rows.length === 0)
+      return;
 
     if (lastIndex >= rows.length - 1 - LOAD_MORE_THRESHOLD) loadMore();
-  }, [lastIndex, rows.length, hasNextPage, isLoading]);
+  }, [lastIndex, rows.length, hasNextPage, isLoading, ctx.isFetching]);
 
   const nav = useGridNavigation({
     enabled: enableKeyboardNavigation,

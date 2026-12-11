@@ -521,7 +521,14 @@ interface AvatarGroupProps extends React.HTMLAttributes<HTMLDivElement> {
 }
 
 function wrapAvatarWithTooltip(node: React.ReactNode, tooltips: boolean) {
-  if (!tooltips || !React.isValidElement<{ "data-name"?: unknown }>(node)) {
+  if (
+    !tooltips ||
+    !React.isValidElement<{
+      "data-name"?: unknown;
+      onClick?: unknown;
+      tabIndex?: unknown;
+    }>(node)
+  ) {
     return node;
   }
 
@@ -533,9 +540,25 @@ function wrapAvatarWithTooltip(node: React.ReactNode, tooltips: boolean) {
 
   if (!name) return node;
 
+  const isInteractive =
+    node.props["onClick"] != null || node.props["tabIndex"] != null;
+
   return (
     <Tooltip>
-      <TooltipTrigger render={<span>{node}</span>} />
+      <TooltipTrigger
+        render={
+          <span
+            tabIndex={isInteractive ? undefined : 0}
+            className={
+              isInteractive
+                ? undefined
+                : "inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            }
+          >
+            {node}
+          </span>
+        }
+      />
       <TooltipContent>{name}</TooltipContent>
     </Tooltip>
   );
@@ -560,7 +583,7 @@ function AvatarGroupOverflow({
         render={
           <button
             type="button"
-            className={chipClassName}
+            className={cn(chipClassName, "tabular-nums")}
             style={{ marginLeft: `${marginLeft}px`, zIndex: 0 }}
             aria-label={`Show ${remaining} more`}
           >
@@ -700,13 +723,13 @@ function AvatarStack({
       {showCount && count > 0 && (
         <div
           className={cn(
-            "shrink-0 flex items-center justify-center bg-muted text-muted-foreground font-medium rounded-full -ml-3",
+            "shrink-0 flex items-center justify-center bg-muted text-muted-foreground font-medium tabular-nums rounded-full -ml-3",
             avatarVariants({ size }),
           )}
           style={{ zIndex: 0 }}
-          aria-label={`${count} members`}
         >
           {count}
+          <span className="sr-only"> members</span>
         </div>
       )}
     </div>
@@ -766,9 +789,25 @@ function KiraAvatar({
   );
 
   if (lastSeen) {
+    const isInteractive =
+      Boolean(avatarProps.onClick) || avatarProps.tabIndex != null;
+
     return (
       <Tooltip>
-        <TooltipTrigger render={<span>{buildAvatar()}</span>} />
+        <TooltipTrigger
+          render={
+            <span
+              tabIndex={isInteractive ? undefined : 0}
+              className={
+                isInteractive
+                  ? undefined
+                  : "inline-flex rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              }
+            >
+              {buildAvatar()}
+            </span>
+          }
+        />
         <TooltipContent>Last seen {lastSeen}</TooltipContent>
       </Tooltip>
     );

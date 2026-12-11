@@ -33,6 +33,7 @@ import {
   IconChevronLeft,
   IconChevronRight,
   IconChevronUp,
+  IconX,
 } from "@tabler/icons-react";
 import { cn } from "cn";
 import { isObjectProp } from "@/lib/component-utils";
@@ -564,6 +565,7 @@ function MonthCaptionOverlay({
         minDate={minDate}
         maxDate={maxDate}
         autoFocus
+        onClose={close}
         className="size-full rounded-md border-0 shadow-none"
         onChange={(picked, part) => {
           // In multi-month layouts, keep the clicked caption's month in place.
@@ -663,6 +665,7 @@ interface MonthYearPickerProps {
   value?: Date;
   /** `part` tells you whether a month or a year was picked. */
   onChange?: (date: Date, part: "month" | "year") => void;
+  onClose?: () => void;
   size?: CalendarSize;
   defaultView?: "month" | "year";
   minDate?: Date;
@@ -996,6 +999,19 @@ function getGridCellState(cell: GridCell) {
   return "default" as const;
 }
 
+interface MonthYearPickerHeaderProps {
+  page: (direction: -1 | 1, moveFocusIntoGrid?: boolean) => void;
+  prevDisabled: boolean;
+  navClass: string;
+  navIconClass: string;
+  view: "month" | "year";
+  setView: React.Dispatch<React.SetStateAction<"month" | "year">>;
+  startDecade: number;
+  displayYear: number;
+  nextDisabled: boolean;
+  onClose?: () => void;
+}
+
 function MonthYearPickerHeader({
   page,
   prevDisabled,
@@ -1006,17 +1022,8 @@ function MonthYearPickerHeader({
   startDecade,
   displayYear,
   nextDisabled,
-}: {
-  page: (direction: -1 | 1, moveFocusIntoGrid?: boolean) => void;
-  prevDisabled: boolean;
-  navClass: string;
-  navIconClass: string;
-  view: "month" | "year";
-  setView: React.Dispatch<React.SetStateAction<"month" | "year">>;
-  startDecade: number;
-  displayYear: number;
-  nextDisabled: boolean;
-}) {
+  onClose,
+}: MonthYearPickerHeaderProps) {
   const unit = view === "year" ? "decade" : "year";
 
   const headerNavClass = cn(
@@ -1063,15 +1070,27 @@ function MonthYearPickerHeader({
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => page(1)}
-        aria-disabled={nextDisabled || undefined}
-        aria-label={`Next ${unit}`}
-        className={headerNavClass}
-      >
-        <IconChevronRight aria-hidden className={navIconClass} />
-      </button>
+      <div className="flex items-center gap-0.5">
+        <button
+          type="button"
+          onClick={() => page(1)}
+          aria-disabled={nextDisabled || undefined}
+          aria-label={`Next ${unit}`}
+          className={headerNavClass}
+        >
+          <IconChevronRight aria-hidden className={navIconClass} />
+        </button>
+        {onClose && (
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close month and year picker"
+            className={headerNavClass}
+          >
+            <IconX aria-hidden className={navIconClass} />
+          </button>
+        )}
+      </div>
     </div>
   );
 }
@@ -1195,6 +1214,7 @@ function MonthYearPicker(props: MonthYearPickerProps) {
         startDecade={startDecade}
         displayYear={displayYear}
         nextDisabled={nav.nextDisabled}
+        onClose={props.onClose}
       />
 
       <MonthYearPickerGrid

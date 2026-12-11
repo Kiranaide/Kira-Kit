@@ -536,8 +536,8 @@ function CheckboxIndicatorView({
       className={cn(
         "group/ind flex items-center justify-center text-current",
         "transition-[scale,opacity] duration-150 ease-out motion-reduce:transition-none",
-        "data-starting-style:scale-0 data-starting-style:opacity-0",
-        "data-ending-style:scale-0 data-ending-style:opacity-0",
+        "data-starting-style:scale-75 data-starting-style:opacity-0",
+        "data-ending-style:scale-75 data-ending-style:opacity-0",
         { invisible: loading },
       )}
     >

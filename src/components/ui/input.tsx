@@ -1045,7 +1045,33 @@ interface SearchInputProps extends Omit<
   size?: VariantProps<typeof inputVariants>["size"];
 }
 
+function assignInputRef(
+  ref: React.Ref<HTMLInputElement> | undefined,
+  node: HTMLInputElement | null,
+) {
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- React.Ref is a callback-or-RefObject union; distinguishing callback refs is required by React.
+  if (typeof ref === "function") {
+    ref(node);
+  } else if (ref) {
+    ref.current = node;
+  }
+}
+
+function useMergedInputRef(
+  internalRef: React.RefObject<HTMLInputElement | null>,
+  externalRef: React.Ref<HTMLInputElement> | undefined,
+) {
+  return React.useCallback(
+    (node: HTMLInputElement | null) => {
+      internalRef.current = node;
+      assignInputRef(externalRef, node);
+    },
+    [internalRef, externalRef],
+  );
+}
+
 function SearchInput({
+  ref,
   value,
   defaultValue,
   onChange,
@@ -1066,6 +1092,7 @@ function SearchInput({
   const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const reducedMotion = useReducedMotion();
+  const mergedRef = useMergedInputRef(inputRef, ref);
 
   const effectiveValue = value === undefined ? internalValue : value;
   const iconSize = ACTION_ICON_SIZE[size || "default"];
@@ -1082,20 +1109,12 @@ function SearchInput({
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
 
-    if (value === undefined) {
-      setInternalValue(newValue);
-    }
-
+    if (value === undefined) setInternalValue(newValue);
     onChange?.(newValue);
     cancelDebounce();
-
-    debounceRef.current = setTimeout(() => {
-      onSearch?.(newValue);
-    }, debounceMs);
+    debounceRef.current = setTimeout(() => onSearch?.(newValue), debounceMs);
   };
 
-  // Input's clear button already dispatches a native input event (which runs
-  // handleChange with ""), so only cancel the debounce and fire onSearch now.
   const handleClearButton = () => {
     cancelDebounce();
     onSearch?.("");
@@ -1125,7 +1144,7 @@ function SearchInput({
 
   return (
     <Input
-      ref={inputRef}
+      ref={mergedRef}
       type="search"
       className={className}
       size={size}
@@ -1505,7 +1524,7 @@ const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
           data-slot="tag-input"
           className={cn(
             inputVariants({ size }),
-            "flex h-auto flex-wrap items-center gap-1.5 py-1",
+            "flex h-auto flex-wrap items-center gap-1.5 py-1 has-[>input:focus-visible]:border-ring has-[>input:focus-visible]:ring-ring has-[>input:focus-visible]:ring-[3px]",
             TAG_INPUT_MIN_HEIGHT[size || "default"],
             { "pointer-events-none opacity-50": disabled },
             className,
@@ -1518,7 +1537,7 @@ const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
             ref={ref}
             readOnly={readOnly}
             placeholder={tags.length === 0 ? placeholder : ""}
-            className="h-6 min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+            className="h-6 min-w-24 flex-1 bg-transparent text-inherit outline-none placeholder:text-muted-foreground"
             onKeyDown={handleKeyDown}
             onBlur={handleBlur}
             {...props}

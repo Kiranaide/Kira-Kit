@@ -481,7 +481,7 @@ function ColorTextField({
         readOnly={readOnly}
         spellCheck={false}
         autoComplete="off"
-        className="font-mono text-xs"
+        className="font-mono text-base sm:text-xs"
         aria-invalid={!!error}
         aria-describedby={describedBy}
         onChange={(event) => {
@@ -1237,7 +1237,7 @@ function ColorPickerTriggerArea({
         aria-controls={core.popupOpen ? core.id + "-content" : undefined}
         placeholder="Choose color"
         className={cn(
-          "min-w-0 font-mono text-xs",
+          "min-w-0 font-mono text-base sm:text-xs",
           resolved.size === "lg" ? "w-32" : "w-24",
         )}
         onClick={openFromValue}

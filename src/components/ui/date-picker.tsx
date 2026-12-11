@@ -70,8 +70,8 @@ const datePickerTriggerVariants = cva(
       },
       size: {
         // kira-kit-ignore spacing-scale: date/time-picker trigger ladder is a documented non-change (PR follow-up)
-        sm: "h-8 px-2.5 text-xs",
-        default: "h-10 px-3 text-sm",
+        sm: "h-8 px-2.5 text-base md:text-xs",
+        default: "h-10 px-3 text-base md:text-sm",
         lg: "h-12 px-4 text-base",
       },
     },
@@ -464,10 +464,31 @@ function useDatePickerPopover({
   applyMode: ApplyMode;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
-  const [pendingValue, setPendingValue] = React.useState<DateValue>();
-  const [month, setMonth] = React.useState<Date>(() => startOfMonth(today));
+
+  const [pendingValue, setPendingValue] = React.useState<DateValue>(() =>
+    openProp ? value : undefined,
+  );
+
+  const [month, setMonth] = React.useState<Date>(() => {
+    const anchor = isDateRange(value) ? value.from : value;
+
+    return startOfMonth(anchor ?? today);
+  });
 
   const isOpen = openProp ?? uncontrolledOpen;
+  const [wasOpen, setWasOpen] = React.useState(isOpen);
+
+  if (isOpen !== wasOpen) {
+    setWasOpen(isOpen);
+
+    if (isOpen) {
+      setPendingValue(value);
+      const anchor = isDateRange(value) ? value.from : value;
+      setMonth(startOfMonth(anchor ?? today));
+    } else {
+      setPendingValue(undefined); // discards un-applied confirm-mode changes
+    }
+  }
 
   const currentValue: DateValue =
     applyMode === "confirm" ? pendingValue : value;

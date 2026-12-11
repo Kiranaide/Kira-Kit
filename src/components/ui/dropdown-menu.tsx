@@ -1319,7 +1319,7 @@ function DropdownMenuInput({
     <Menu.Input
       data-slot="dropdown-menu-input"
       className={cn(
-        "flex h-8 w-full items-center rounded-md border border-border bg-background ps-3 pe-8 text-sm outline-none",
+        "flex h-8 w-full items-center rounded-md border border-border bg-background ps-3 pe-8 text-base md:text-sm outline-none",
         "placeholder:text-muted-foreground",
         "focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring",
         className,
