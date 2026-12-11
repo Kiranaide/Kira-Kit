@@ -126,9 +126,12 @@ function flattenItems(items: AccordionItemData[]): AccordionItemData[] {
 function scrollTriggerIntoView(value: string, reducedMotion: boolean) {
   const behavior: ScrollBehavior = reducedMotion ? "auto" : "smooth";
 
+  const escaped =
+    globalThis.CSS?.escape?.(value) ?? value.replace(/["\\]/g, "\\$&");
+
   document
     .querySelector<HTMLElement>(
-      `[data-accordion-item-value="${value}"] [data-slot="accordion-trigger"]`,
+      `[data-accordion-item-value="${escaped}"] [data-slot="accordion-trigger"]`,
     )
     ?.scrollIntoView({ behavior, block: "nearest" });
 }
@@ -453,7 +456,9 @@ function TriggerChevron({
 }): React.ReactNode {
   if (!show || position !== side) return null;
 
-  const chevronElement = icon || <IconChevronDown className="h-4 w-4" />;
+  const chevronElement = icon || (
+    <IconChevronDown aria-hidden="true" className="h-4 w-4" />
+  );
 
   return (
     <span
@@ -548,7 +553,7 @@ function TriggerRetry({
       className="mr-2 inline-flex size-8 shrink-0 items-center justify-center rounded hover:bg-destructive/20 text-destructive focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
       aria-label="Retry loading content"
     >
-      <IconRefresh className="h-4 w-4" />
+      <IconRefresh aria-hidden="true" className="h-4 w-4" />
     </button>
   );
 }
@@ -656,6 +661,7 @@ interface AccordionTriggerHeaderProps {
   showSuccess: boolean;
   error: Error | null;
   onRetry?: () => void;
+  disabled: boolean;
 }
 
 function AccordionTriggerHeader({
@@ -676,6 +682,7 @@ function AccordionTriggerHeader({
   showSuccess,
   error,
   onRetry,
+  disabled,
 }: AccordionTriggerHeaderProps) {
   return (
     <AccordionPrimitive.Header
@@ -689,6 +696,7 @@ function AccordionTriggerHeader({
       />
       <AccordionPrimitive.Trigger
         data-slot="accordion-trigger"
+        disabled={disabled || undefined}
         className={cn(
           accordionTriggerVariants({ variant, size, className }),
           handlePadding,
@@ -768,6 +776,7 @@ function AccordionTrigger(input: AccordionTriggerProps) {
       showSuccess={showSuccess}
       error={error}
       onRetry={onRetry}
+      disabled={disabled}
     >
       {children}
     </AccordionTriggerHeader>
@@ -864,7 +873,11 @@ function AccordionContentBody({
 }: AccordionContentBodyProps) {
   const widths = ["75%", "85%", "60%", "90%", "70%"];
 
-  const skeletonRows = Array.from({ length: skeletonLines }, (_, row) => ({
+  const safeLines = Number.isFinite(skeletonLines)
+    ? Math.max(0, Math.floor(skeletonLines))
+    : 0;
+
+  const skeletonRows = Array.from({ length: safeLines }, (_, row) => ({
     id: row,
     width: widths[row % widths.length],
   }));
@@ -901,7 +914,7 @@ function AccordionContentBody({
             onClick={onRetry}
             className="mt-2 text-xs flex items-center gap-1 hover:underline"
           >
-            <IconRefresh className="h-3 w-3" />
+            <IconRefresh aria-hidden="true" className="h-3 w-3" />
             Retry
           </button>
         )}
@@ -1189,21 +1202,38 @@ function SortableAccordionItem({
   );
 }
 
+function normalizeStringValues(
+  values?: AccordionPrimitive.Root.Props["defaultValue"],
+): string[] {
+  if (!Array.isArray(values)) return [];
+
+  // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Accordion value arrays can hold arbitrary Base UI values; filter to string ids.
+  return values.filter(isStringProp);
+}
+
 /** Restore and persist the open-value set under a localStorage key. */
-function usePersistedOpenValues(persistKey?: string) {
+function usePersistedOpenValues(
+  persistKey?: string,
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"],
+) {
   const [openValues, setOpenValues] = React.useState<string[]>(() => {
-    if (!persistKey || typeof window === "undefined") return [];
+    const fallback = normalizeStringValues(defaultValue);
+
+    if (!persistKey || typeof window === "undefined") return fallback;
 
     try {
       const stored = localStorage.getItem(`accordion-open-${persistKey}`);
 
-      if (!stored) return [];
+      if (!stored) return fallback;
 
-      // SAFETY: the persist effect writes JSON.stringify(string[]) under this
-      // exact key; any foreign value is swallowed by the surrounding catch.
-      return JSON.parse(stored) as string[];
+      const parsed: unknown = JSON.parse(stored);
+
+      if (!Array.isArray(parsed)) return fallback;
+
+      // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Stored JSON is untrusted I/O; keep only string item values.
+      return parsed.filter(isStringProp);
     } catch {
-      return [];
+      return fallback;
     }
   });
 
@@ -1237,7 +1267,13 @@ function useHashDeepLink(
 
     if (!window.location.hash || window.location.hash === "#") return;
 
-    const target = decodeURIComponent(window.location.hash.slice(1));
+    let target: string;
+
+    try {
+      target = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return;
+    }
 
     const exists = flattenItems(initialItemsRef.current).some(
       (item) => item.value === target,
@@ -1327,7 +1363,10 @@ function AccordionSearchHeader({
   return (
     <>
       <div className="relative">
-        <IconSearch className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+        <IconSearch
+          aria-hidden="true"
+          className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+        />
         <input
           data-slot="accordion-search"
           type="text"
@@ -1373,21 +1412,23 @@ function ExpandAllHeader({
   return (
     <div className="flex gap-2 justify-end">
       <button
+        type="button"
         onClick={onExpandAll}
         className={buttonClasses}
         aria-label="Expand all accordion items"
       >
         {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-        <IconChevronsDown className="h-3.5 w-3.5" />
+        <IconChevronsDown aria-hidden="true" className="h-3.5 w-3.5" />
         Expand all
       </button>
       <button
+        type="button"
         onClick={onCollapseAll}
         className={buttonClasses}
         aria-label="Collapse all accordion items"
       >
         {/* kira-kit-ignore spacing-scale: 14px icon optically matches sm/compact controls; documented half-step exception */}
-        <IconChevronsUp className="h-3.5 w-3.5" />
+        <IconChevronsUp aria-hidden="true" className="h-3.5 w-3.5" />
         Collapse all
       </button>
     </div>
@@ -1672,16 +1713,19 @@ function useAccordionSearch(
 /** Expand/collapse-all handlers over the flattened item list. */
 function useExpandCollapseAll(
   items: AccordionItemData[],
+  deepLink: boolean,
   setOpenValues: React.Dispatch<React.SetStateAction<string[]>>,
 ) {
   const handleExpandAll = React.useCallback(() => {
     const allValues = flattenItems(items).map((item) => item.value);
     setOpenValues(allValues);
-  }, [items, setOpenValues]);
+    syncHashToOpenValue(deepLink, allValues);
+  }, [items, deepLink, setOpenValues]);
 
   const handleCollapseAll = React.useCallback(() => {
     setOpenValues([]);
-  }, [setOpenValues]);
+    syncHashToOpenValue(deepLink, []);
+  }, [deepLink, setOpenValues]);
 
   return { handleExpandAll, handleCollapseAll };
 }
@@ -1742,21 +1786,24 @@ function KiraAccordionChrome({
 /** Manage open-set state and sync the URL hash on each change. */
 function useOpenValues(
   persistKey: string | undefined,
+  defaultValue: AccordionPrimitive.Root.Props["defaultValue"],
   deepLink: boolean,
   onValueChange?: AccordionPrimitive.Root.Props["onValueChange"],
 ) {
-  const { openValues, setOpenValues } = usePersistedOpenValues(persistKey);
+  const { openValues, setOpenValues } = usePersistedOpenValues(
+    persistKey,
+    defaultValue,
+  );
 
   const handleValueChange: AccordionPrimitive.Root.Props["onValueChange"] = (
     value,
     ...args
   ) => {
-    // SAFETY: KiraAccordion only renders items with string values, so the
-    // Base UI open set is always a string[] here.
-    setOpenValues(value as string[]);
+    const normalized = normalizeStringValues(value);
+    setOpenValues(normalized);
     onValueChange?.(value, ...args);
 
-    syncHashToOpenValue(deepLink, value);
+    syncHashToOpenValue(deepLink, normalized);
   };
 
   return { openValues, setOpenValues, handleValueChange };
@@ -1775,6 +1822,7 @@ interface UseKiraAccordionStateOptions {
   initialItems: AccordionItemData[];
   onReorder?: (items: AccordionItemData[]) => void;
   persistKey?: string;
+  defaultValue?: AccordionPrimitive.Root.Props["defaultValue"];
   deepLink: boolean;
   onValueChange?: AccordionPrimitive.Root.Props["onValueChange"];
   searchable: boolean;
@@ -1785,6 +1833,7 @@ function useKiraAccordionState({
   initialItems,
   onReorder,
   persistKey,
+  defaultValue,
   deepLink,
   onValueChange,
   searchable,
@@ -1795,6 +1844,7 @@ function useKiraAccordionState({
 
   const { openValues, setOpenValues, handleValueChange } = useOpenValues(
     persistKey,
+    defaultValue,
     deepLink,
     onValueChange,
   );
@@ -1811,6 +1861,7 @@ function useKiraAccordionState({
 
   const { handleExpandAll, handleCollapseAll } = useExpandCollapseAll(
     items,
+    deepLink,
     setOpenValues,
   );
 
@@ -1849,11 +1900,12 @@ function KiraAccordion(input: KiraAccordionProps) {
     searchPlaceholder,
     hiddenUntilFound,
     deepLink,
+    defaultValue,
     ...accordionProps
-  } = resolveComponentDefaults(
-    { ...KIRA_ACCORDION_CORE_DEFAULTS, ...input },
-    KIRA_ACCORDION_DEFAULTS,
-  );
+  } = resolveComponentDefaults(input, {
+    ...KIRA_ACCORDION_CORE_DEFAULTS,
+    ...KIRA_ACCORDION_DEFAULTS,
+  });
 
   const reducedMotion = useReducedMotion();
 
@@ -1861,6 +1913,7 @@ function KiraAccordion(input: KiraAccordionProps) {
     initialItems,
     onReorder,
     persistKey,
+    defaultValue,
     deepLink,
     onValueChange,
     searchable,
@@ -1949,7 +2002,7 @@ const KIRA_ACCORDION_CORE_DEFAULTS = {
   size: "default",
   scrollIntoView: false,
   dragHandlePosition: "start",
-  searchPlaceholder: "Searchâ€¦",
+  searchPlaceholder: "Search…",
   hiddenUntilFound: false,
 } as const;
 
