@@ -254,6 +254,17 @@ interface FormatDateValueOptions {
   placeholder?: string;
 }
 
+/** UTC day index for DST-safe calendar-day arithmetic and comparisons. */
+function toDayIndex(date: Date): number {
+  return Math.floor(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86_400_000,
+  );
+}
+
+function isValidDate(date: Date | undefined): date is Date {
+  return date instanceof Date && Number.isFinite(date.getTime());
+}
+
 function formatDateValue(
   value: Date | DateRange | undefined,
   { locale, timeZone, pattern, placeholder = "" }: FormatDateValueOptions = {},
@@ -268,11 +279,12 @@ function formatDateValue(
   const fmt = (d: Date) =>
     pattern ? format(d, pattern, { locale }) : intl.format(d);
 
-  if (value instanceof Date) return fmt(value);
+  if (value instanceof Date)
+    return isValidDate(value) ? fmt(value) : placeholder;
 
-  if (!value.from) return placeholder;
+  if (!isValidDate(value.from)) return placeholder;
 
-  if (!value.to) return `${fmt(value.from)} – …`;
+  if (!isValidDate(value.to)) return `${fmt(value.from)} – …`;
 
   return pattern
     ? `${fmt(value.from)} – ${fmt(value.to)}`
@@ -395,9 +407,9 @@ function getCalendarHoverBand(
     return undefined;
 
   return getDateBandPosition(
-    pendingFrom.getTime(),
-    hoveredDay.getTime(),
-    day.getTime(),
+    toDayIndex(pendingFrom),
+    toDayIndex(hoveredDay),
+    toDayIndex(day),
   );
 }
 
@@ -1232,37 +1244,38 @@ function buildRangeEndDisabledMatcher(
   if (!pendingFrom) return undefined;
 
   if (!excludeDisabled && !maxNights && minNights === 0) return undefined;
-  const fromTime = pendingFrom.getTime();
+
+  const fromDay = startOfDay(pendingFrom);
+  const fromIndex = toDayIndex(fromDay);
   const maxSpanDays = maxNights ?? undefined;
 
   // Disabled-day lookup over a bounded window around the pending start.
-  let disabledTimes: Set<number> | undefined;
+  let disabledDayIndices: Set<number> | undefined;
 
   if (excludeDisabled && baseDisabledMatchers) {
-    disabledTimes = new Set<number>();
-    const lo = startOfDay(addDays(pendingFrom, -400)).getTime();
-    const hi = startOfDay(addDays(pendingFrom, 400)).getTime();
+    disabledDayIndices = new Set<number>();
 
-    for (let t = lo; t <= hi; t += 86_400_000) {
-      const probe = new Date(t);
+    for (let offset = -400; offset <= 400; offset += 1) {
+      const probe = addDays(fromDay, offset);
 
       // Skip probes that the base matchers already reject on bounds —
       // dateMatchModifiers doesn't consult startMonth/endMonth.
-      if (dateMatchModifiers(probe, baseDisabledMatchers)) disabledTimes.add(t);
+      if (dateMatchModifiers(probe, baseDisabledMatchers)) {
+        disabledDayIndices.add(toDayIndex(probe));
+      }
     }
   }
 
   return (day: Date) => {
-    const dayTime = startOfDay(day).getTime();
-    const lo = Math.min(fromTime, dayTime);
-    const hi = Math.max(fromTime, dayTime);
+    const dayIndex = toDayIndex(day);
+    const lo = Math.min(fromIndex, dayIndex);
+    const hi = Math.max(fromIndex, dayIndex);
 
-    if (maxSpanDays !== undefined && (hi - lo) / 86_400_000 > maxSpanDays)
-      return true;
+    if (maxSpanDays !== undefined && hi - lo > maxSpanDays) return true;
 
-    if (disabledTimes) {
-      for (let t = lo; t <= hi; t += 86_400_000) {
-        if (t !== fromTime && disabledTimes.has(t)) return true;
+    if (disabledDayIndices) {
+      for (let d = lo; d <= hi; d += 1) {
+        if (d !== fromIndex && disabledDayIndices.has(d)) return true;
       }
     }
 
@@ -1342,7 +1355,13 @@ function useCalendarNavigation(props: CalendarProps) {
     return list.length > 0 ? list : undefined;
   }, [baseDisabledMatchers, validEndMatcher]);
 
-  return { month, handleMonthChange, disabledMatchers, pendingFrom };
+  return {
+    month,
+    handleMonthChange,
+    baseDisabledMatchers,
+    disabledMatchers,
+    pendingFrom,
+  };
 }
 
 function useCalendarHover() {
@@ -1368,12 +1387,17 @@ function useCalendarHover() {
       const value = cell?.dataset.day;
 
       if (!value) return undefined;
+
       const [y, m, d] = value.split("-").map(Number);
+
+      if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) {
+        return undefined;
+      }
 
       return new Date(y, m - 1, d);
     };
 
-    const onOver = (event: Event) => {
+    const onOver = (event: MouseEvent) => {
       const day = parse(event.target);
       const prev = hoveredRef.current;
 
@@ -1382,7 +1406,9 @@ function useCalendarHover() {
       setHoveredDay(day);
     };
 
-    const onOut = (event: Event) => {
+    const onOut = (event: MouseEvent) => {
+      if (parse(event.relatedTarget)) return;
+
       if (parse(event.target)) {
         hoveredRef.current = undefined;
         setHoveredDay(undefined);
@@ -1391,6 +1417,11 @@ function useCalendarHover() {
 
     el.addEventListener("mouseover", onOver);
     el.addEventListener("mouseout", onOut);
+
+    return () => {
+      el.removeEventListener("mouseover", onOver);
+      el.removeEventListener("mouseout", onOut);
+    };
   }, []);
 
   return { hoveredDay, rootRefCallback };
@@ -1580,6 +1611,20 @@ function buildDayPickerProps(
   }
 }
 
+function selectTodayMultiple(
+  selected: Date[] | undefined,
+  max: number | undefined,
+  today: Date,
+  onSelect: ((dates: Date[] | undefined) => void) | undefined,
+) {
+  const current = selected ?? [];
+  const atMax = max !== undefined && current.length >= max;
+
+  if (!atMax && !current.some((d) => isSameDay(d, today))) {
+    onSelect?.([...current, today]);
+  }
+}
+
 function handleTodaySelection(
   handleMonthChange: (next: Date) => void,
   today: Date,
@@ -1595,13 +1640,9 @@ function handleTodaySelection(
           : { from: today, to: today },
       );
       break;
-    case "multiple": {
-      const current = props.selected ?? [];
-
-      if (!current.some((d) => isSameDay(d, today)))
-        props.onSelect?.([...current, today]);
+    case "multiple":
+      selectTodayMultiple(props.selected, props.max, today, props.onSelect);
       break;
-    }
 
     default:
       props.onSelect?.(today);
@@ -1687,8 +1728,7 @@ function Calendar(props: CalendarProps) {
   const mode: CalendarMode = props.mode ?? "single";
   const sizeConfig = calendarSizeConfig[size];
 
-  const { month, handleMonthChange, disabledMatchers, pendingFrom } =
-    useCalendarNavigation(props);
+  const nav = useCalendarNavigation(props);
 
   const { resolvedMarkers, markerModifiers, legendItems } = React.useMemo(
     () => resolveCalendarMarkers(markers),
@@ -1705,7 +1745,7 @@ function Calendar(props: CalendarProps) {
       minDate: props.minDate,
       maxDate: props.maxDate,
       markers: resolvedMarkers,
-      pendingFrom,
+      pendingFrom: nav.pendingFrom,
       hoveredDay,
     }),
     [
@@ -1715,16 +1755,16 @@ function Calendar(props: CalendarProps) {
       props.minDate,
       props.maxDate,
       resolvedMarkers,
-      pendingFrom,
+      nav.pendingFrom,
       hoveredDay,
     ],
   );
 
   const dayPickerProps = buildDayPickerProps(
     props,
-    month,
-    handleMonthChange,
-    disabledMatchers,
+    nav.month,
+    nav.handleMonthChange,
+    nav.disabledMatchers,
     markerModifiers,
     getCalendarClassNames(sizeConfig, props.classNames),
     getSelectionSummary(props, locale, timeZone),
@@ -1749,10 +1789,11 @@ function Calendar(props: CalendarProps) {
           showTodayButton={showTodayButton}
           actions={props.actions}
           handleToday={() =>
-            handleTodaySelection(handleMonthChange, today, props)
+            handleTodaySelection(nav.handleMonthChange, today, props)
           }
           todayDisabled={
-            !!disabledMatchers && dateMatchModifiers(today, disabledMatchers)
+            !!nav.baseDisabledMatchers &&
+            dateMatchModifiers(today, nav.baseDisabledMatchers)
           }
           todayLabel={todayLabel}
           textClass={sizeConfig.text}
