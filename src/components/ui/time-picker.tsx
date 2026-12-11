@@ -142,13 +142,11 @@ function useTimeConstraints({
   maxTime,
   disabledTimes,
   granularity,
-  parts,
 }: {
   minTime: string | undefined;
   maxTime: string | undefined;
   disabledTimes: string[] | undefined;
   granularity: TimeGranularity;
-  parts: TimeParts;
 }) {
   const minParts = React.useMemo(
     () => (minTime ? parseTimeText(minTime) : null),
@@ -174,7 +172,6 @@ function useTimeConstraints({
 
   const minTotal = minParts ? timeTotal(minParts, granularity) : null;
   const maxTotal = maxParts ? timeTotal(maxParts, granularity) : null;
-  const partsKey = `${parts.hours}:${parts.minutes}:${parts.seconds}`;
 
   const isAllowed = React.useCallback(
     (candidate: TimeParts) => {
@@ -188,8 +185,7 @@ function useTimeConstraints({
 
       return true;
     },
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- inputs pruned via partsKey/disabledSet/minTotal/maxTotal
-    [partsKey, granularity, disabledSet, minTotal, maxTotal],
+    [granularity, disabledSet, minTotal, maxTotal],
   );
 
   return isAllowed;
@@ -247,14 +243,19 @@ function bumpStepperValue(
   parts: TimeParts | null,
   steps: Record<StepperUnit, number>,
   isAllowed: (p: TimeParts) => boolean,
-) {
+): number | null {
   const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
   const max = unitMax[unit];
   const step = steps[unit];
   let n = current[unit];
 
-  // Walk by step within [min,max], skipping disallowed times.
-  for (let i = 0; i < Math.ceil((24 * 60) / step) + 2; i++) {
+  const limit =
+    unit === "hours"
+      ? Math.ceil(24 / step) + 1
+      : Math.ceil((max + 1) / step) + 1;
+
+  // Walk by step within [0, max], skipping disallowed times.
+  for (let i = 0; i < limit; i++) {
     n += delta * step;
 
     if (unit === "hours") {
@@ -263,14 +264,13 @@ function bumpStepperValue(
 
       if (n > max) n = 0;
     } else if (n < 0 || n > max) {
-      n = Math.min(Math.max(n, 0), max);
-      break;
+      return null;
     }
 
-    if (isAllowed({ ...current, [unit]: n })) break;
+    if (isAllowed({ ...current, [unit]: n })) return n;
   }
 
-  return n;
+  return null;
 }
 
 function commitStepperValue(
@@ -315,13 +315,16 @@ function handleStepperKeyDown(
 function MeridiemToggle({
   parts,
   disabled,
+  isAllowed,
   emit,
 }: {
   parts: TimeParts | null;
   disabled: boolean | undefined;
+  isAllowed: (p: TimeParts) => boolean;
   emit: (patch: Partial<TimeParts>) => void;
 }) {
-  const isAm = (parts?.hours ?? 0) < 12;
+  const current = parts ?? { hours: 0, minutes: 0, seconds: 0 };
+  const isAm = current.hours < 12;
 
   return (
     // kira-kit-ignore spacing-scale: compact optical gap below the 8px tier; pre-contract density metric kept
@@ -335,18 +338,18 @@ function MeridiemToggle({
     >
       {(["AM", "PM"] as const).map((period) => {
         const active = period === "AM" ? isAm : !isAm;
+        const nextHours = (current.hours % 12) + (period === "AM" ? 0 : 12);
+        const allowed = isAllowed({ ...current, hours: nextHours });
 
         return (
           <button
             key={period}
             type="button"
             aria-pressed={active}
-            disabled={disabled}
-            onClick={() =>
-              emit({
-                hours: ((parts?.hours ?? 0) % 12) + (period === "AM" ? 0 : 12),
-              })
-            }
+            disabled={disabled || !allowed}
+            onClick={() => {
+              if (allowed) emit({ hours: nextHours });
+            }}
             className={cn(
               "size-11 rounded-xl border border-border text-xs font-semibold transition-colors",
               "hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -468,6 +471,8 @@ function StepperFields({
 
   const bump = (unit: StepperUnit, delta: number) => {
     const n = bumpStepperValue(unit, delta, parts, steps, isAllowed);
+
+    if (n === null) return;
     setDrafts({});
     emit({ [unit]: n });
   };
@@ -516,7 +521,12 @@ function StepperFields({
       ))}
       {/* Meridiem pair at the far right, vertically centered on the value row. */}
       {hourCycle === 12 && (
-        <MeridiemToggle parts={parts} disabled={disabled} emit={emit} />
+        <MeridiemToggle
+          parts={parts}
+          disabled={disabled}
+          isAllowed={isAllowed}
+          emit={emit}
+        />
       )}
     </div>
   );
@@ -537,13 +547,13 @@ function GridLabel({ children }: { children: string }) {
 
 function PresetChips({
   presets,
-  current,
+  selected,
   isAllowed,
   disabled,
   emit,
 }: {
   presets: string[];
-  current: TimeParts;
+  selected: TimeParts | null;
   isAllowed: (p: TimeParts) => boolean;
   disabled: boolean | undefined;
   emit: (patch: Partial<TimeParts>) => void;
@@ -557,8 +567,9 @@ function PresetChips({
 
         const active =
           !!parsed &&
-          parsed.hours === current.hours &&
-          parsed.minutes === current.minutes;
+          selected !== null &&
+          parsed.hours === selected.hours &&
+          parsed.minutes === selected.minutes;
 
         return (
           <button
@@ -585,15 +596,15 @@ function PresetChips({
 }
 
 function HourGrid({
-  hourCount,
   hourCycle = 24,
-  current,
+  selected,
+  baseParts,
   isAllowed,
   disabled,
   emit,
 }: Pick<PanelProps, "hourCycle" | "isAllowed" | "disabled" | "emit"> & {
-  hourCount: number;
-  current: TimeParts;
+  selected: TimeParts | null;
+  baseParts: TimeParts;
 }) {
   return (
     <div
@@ -602,9 +613,9 @@ function HourGrid({
       role="listbox"
       aria-label="Hour"
     >
-      {Array.from({ length: hourCount }, (_, h) => {
-        const allowed = isAllowed({ ...current, hours: h });
-        const active = h === current.hours;
+      {Array.from({ length: 24 }, (_, h) => {
+        const allowed = isAllowed({ ...baseParts, hours: h });
+        const active = selected !== null && h === selected.hours;
 
         return (
           <button
@@ -630,12 +641,14 @@ function HourGrid({
 
 function MinuteGrid({
   minuteStep = 1,
-  current,
+  selected,
+  baseParts,
   isAllowed,
   disabled,
   emit,
 }: Pick<PanelProps, "minuteStep" | "isAllowed" | "disabled" | "emit"> & {
-  current: TimeParts;
+  selected: TimeParts | null;
+  baseParts: TimeParts;
 }) {
   const minutes = Array.from(
     { length: Math.ceil(60 / minuteStep) },
@@ -650,8 +663,8 @@ function MinuteGrid({
       aria-label="Minute"
     >
       {minutes.map((m) => {
-        const allowed = isAllowed({ ...current, minutes: m });
-        const active = m === current.minutes;
+        const allowed = isAllowed({ ...baseParts, minutes: m });
+        const active = selected !== null && m === selected.minutes;
 
         return (
           <button
@@ -682,9 +695,8 @@ function PresetGrid({
   isAllowed,
   disabled,
 }: PanelProps) {
-  const parts = value && isValid(value) ? timeParts(value) : null;
-  const current = parts ?? { hours: -1, minutes: -1, seconds: 0 };
-  const hourCount = hourCycle === 12 ? 12 : 24;
+  const selected = value && isValid(value) ? timeParts(value) : null;
+  const baseParts = selected ?? { hours: 0, minutes: 0, seconds: 0 };
 
   return (
     <div
@@ -697,7 +709,7 @@ function PresetGrid({
       {presets.length > 0 && (
         <PresetChips
           presets={presets}
-          current={current}
+          selected={selected}
           isAllowed={isAllowed}
           disabled={disabled}
           emit={emit}
@@ -707,9 +719,9 @@ function PresetGrid({
       <div>
         <GridLabel>Hour</GridLabel>
         <HourGrid
-          hourCount={hourCount}
           hourCycle={hourCycle}
-          current={current}
+          selected={selected}
+          baseParts={baseParts}
           isAllowed={isAllowed}
           disabled={disabled}
           emit={emit}
@@ -720,7 +732,8 @@ function PresetGrid({
         <GridLabel>Minute</GridLabel>
         <MinuteGrid
           minuteStep={minuteStep}
-          current={current}
+          selected={selected}
+          baseParts={baseParts}
           isAllowed={isAllowed}
           disabled={disabled}
           emit={emit}
@@ -854,6 +867,8 @@ interface TimePickerPopoverProps {
   hasValue: boolean;
   required: boolean | undefined;
   onChange: ((value: Date | undefined) => void) | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   panel: React.JSX.Element;
 }
 
@@ -872,6 +887,8 @@ function TimePickerPopover({
   hasValue,
   required,
   onChange,
+  open,
+  onOpenChange,
   panel,
 }: TimePickerPopoverProps) {
   const reactId = React.useId();
@@ -879,8 +896,7 @@ function TimePickerPopover({
   const popoverId = `${baseId}-popover`;
   const anchorRef = React.useRef<HTMLDivElement>(null);
   const triggerRef = React.useRef<HTMLButtonElement>(null);
-  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
-  const isOpen = uncontrolledOpen && !disabled;
+  const isOpen = open && !disabled;
 
   const pattern =
     displayFormat ?? (granularity === "second" ? "HH:mm:ss" : "HH:mm");
@@ -892,7 +908,7 @@ function TimePickerPopover({
       <Popover
         open={isOpen}
         onOpenChange={(opened) => {
-          if (!disabled) setUncontrolledOpen(opened);
+          if (!disabled) onOpenChange(opened);
         }}
       >
         <TimePickerTrigger
@@ -958,7 +974,6 @@ function useTimePickerState({
     maxTime,
     disabledTimes,
     granularity,
-    parts,
   });
 
   const emit = (patch: Partial<TimeParts>) => {
@@ -985,6 +1000,8 @@ function TimePicker({
   className,
   ...rest
 }: TimePickerProps) {
+  const [uncontrolledOpen, setUncontrolledOpen] = React.useState(false);
+
   const { hasValue, isAllowed, emit } = useTimePickerState({
     value: rest.value,
     onChange: rest.onChange,
@@ -1045,6 +1062,8 @@ function TimePicker({
       hasValue={hasValue}
       required={rest.required}
       onChange={rest.onChange}
+      open={uncontrolledOpen}
+      onOpenChange={setUncontrolledOpen}
       panel={panel}
     />
   );
