@@ -484,6 +484,7 @@ function DropdownMenuItem({
   const documentVisible = useDocumentVisible();
 
   const reasonId = React.useId();
+  const activeReason = disabled ? disabledReason : undefined;
 
   const spinnerPaused = isSpinnerPaused(
     loading,
@@ -501,20 +502,20 @@ function DropdownMenuItem({
       aria-describedby={describedWithReason(
         describedBy,
         reasonId,
-        disabledReason,
+        activeReason,
       )}
       disabled={disabled || loading}
       closeOnClick={closeOnClick}
       className={cn(
         dropdownMenuItemVariants({ variant, inset }),
-        !disabledReason && "data-disabled:pointer-events-none",
+        !activeReason && "data-disabled:pointer-events-none",
         className,
       )}
       style={spinnerPaused ? { ...spinnerPauseStyle, ...style } : style}
       {...props}
     >
       {menuItemIcon(loading, icon, spinnerPaused)}
-      {menuItemLabel(children, reasonId, disabledReason)}
+      {menuItemLabel(children, reasonId, activeReason)}
       {shortcut && (
         <DropdownMenuShortcut aria-hidden="true">
           {shortcut}
@@ -572,6 +573,7 @@ function DropdownMenuSubTrigger({
   ...props
 }: DropdownMenuSubTriggerProps) {
   const reasonId = React.useId();
+  const activeReason = props.disabled ? disabledReason : undefined;
 
   return (
     <Menu.SubmenuTrigger
@@ -580,17 +582,17 @@ function DropdownMenuSubTrigger({
       aria-describedby={describedWithReason(
         describedBy,
         reasonId,
-        disabledReason,
+        activeReason,
       )}
       className={cn(
         dropdownMenuItemVariants({ inset }),
-        !disabledReason && "data-disabled:pointer-events-none",
+        !activeReason && "data-disabled:pointer-events-none",
         className,
       )}
       {...props}
     >
       {icon && menuItemIcon(undefined, icon)}
-      {menuItemLabel(children, reasonId, disabledReason)}
+      {menuItemLabel(children, reasonId, activeReason)}
       <IconChevronRight
         data-slot="dropdown-menu-sub-trigger-chevron"
         className="ms-auto h-4 w-4 shrink-0 transition-transform motion-reduce:transition-none rtl:-scale-x-100 group-data-popup-open/dropdown-menu-item:translate-x-0.5"
@@ -653,6 +655,7 @@ function DropdownMenuCheckboxItem({
   ...props
 }: DropdownMenuCheckboxItemProps) {
   const reasonId = React.useId();
+  const activeReason = disabled ? disabledReason : undefined;
 
   return (
     <Menu.CheckboxItem
@@ -661,13 +664,13 @@ function DropdownMenuCheckboxItem({
       aria-describedby={describedWithReason(
         describedBy,
         reasonId,
-        disabledReason,
+        activeReason,
       )}
       disabled={disabled}
       closeOnClick={closeOnClick}
       className={cn(
         dropdownMenuItemVariants({ inset, indicator: true }),
-        !disabledReason && "data-disabled:pointer-events-none",
+        !activeReason && "data-disabled:pointer-events-none",
         className,
       )}
       {...props}
@@ -682,7 +685,7 @@ function DropdownMenuCheckboxItem({
         </Menu.CheckboxItemIndicator>
       </span>
       {icon && menuItemIcon(undefined, icon)}
-      {menuItemLabel(children, reasonId, disabledReason)}
+      {menuItemLabel(children, reasonId, activeReason)}
     </Menu.CheckboxItem>
   );
 }
@@ -703,6 +706,7 @@ function DropdownMenuRadioItem({
   ...props
 }: DropdownMenuRadioItemProps) {
   const reasonId = React.useId();
+  const activeReason = disabled ? disabledReason : undefined;
 
   return (
     <Menu.RadioItem
@@ -711,13 +715,13 @@ function DropdownMenuRadioItem({
       aria-describedby={describedWithReason(
         describedBy,
         reasonId,
-        disabledReason,
+        activeReason,
       )}
       disabled={disabled}
       closeOnClick={closeOnClick}
       className={cn(
         dropdownMenuItemVariants({ inset, indicator: true }),
-        !disabledReason && "data-disabled:pointer-events-none",
+        !activeReason && "data-disabled:pointer-events-none",
         className,
       )}
       {...props}
@@ -732,7 +736,7 @@ function DropdownMenuRadioItem({
         </Menu.RadioItemIndicator>
       </span>
       {icon && menuItemIcon(undefined, icon)}
-      {menuItemLabel(children, reasonId, disabledReason)}
+      {menuItemLabel(children, reasonId, activeReason)}
     </Menu.RadioItem>
   );
 }
