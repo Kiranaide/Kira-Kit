@@ -438,8 +438,8 @@ function useCheckboxCardCommit({
 >) {
   const detailsRef = React.useRef<CheckedChangeDetails | null>(null);
 
-  const { pending, commit } = useOptimisticCommit({
-    value: Boolean(checked),
+  const { optimisticValue, pending, commit } = useOptimisticCommit({
+    value: checked === true,
     onCommit: onCommit
       ? async (next) => {
           await onCommit(next);
@@ -450,6 +450,7 @@ function useCheckboxCardCommit({
     },
     errorTitle: commitErrorTitle ?? "Couldn't save that",
     errorDescription: "The change was reverted.",
+    singleFlight: true,
   });
 
   const handleChange = (next: boolean, details: CheckedChangeDetails) => {
@@ -463,7 +464,7 @@ function useCheckboxCardCommit({
     commit(next);
   };
 
-  return { pending: pending ? !checked : null, handleChange };
+  return { pending: pending ? optimisticValue : null, handleChange };
 }
 
 type KiraCheckboxProps =
@@ -761,7 +762,7 @@ function CheckboxBoxView({
         indeterminate={indeterminate}
         disabled={disabled}
         readOnly={readOnly || loading}
-        aria-busy={loading || undefined}
+        aria-busy={loading || props["aria-busy"] || undefined}
         {...(error && { "aria-invalid": true })}
         aria-describedby={joinIds(
           props["aria-describedby"],
