@@ -74,16 +74,36 @@ export function useOptimisticCommit<T>({
 }: UseOptimisticCommitOptions<T>): UseOptimisticCommitReturn<T> {
   const feedbackAdapter = React.useContext(OptimisticFeedbackContext);
   const [pending, setPending] = React.useState(false);
-  const inFlightRef = React.useRef(false);
+  const inFlightCountRef = React.useRef(0);
+  const latestValueRef = React.useRef(value);
+
+  React.useLayoutEffect(() => {
+    latestValueRef.current = value;
+  }, [value]);
 
   const [optimisticValue, setOptimisticValue] = React.useOptimistic(
     value,
     (_prev: T, next: T) => next,
   );
 
+  const reportError = React.useCallback(
+    (normalized: Error) => {
+      if (onError) {
+        onError(normalized, latestValueRef.current);
+      } else {
+        feedbackAdapter?.({
+          title: errorTitle,
+          description: errorDescription,
+          error: normalized,
+        });
+      }
+    },
+    [onError, feedbackAdapter, errorTitle, errorDescription],
+  );
+
   const runCommit = React.useCallback(
     async (next: T): Promise<boolean> => {
-      if (singleFlight && inFlightRef.current) return false;
+      if (singleFlight && inFlightCountRef.current > 0) return false;
 
       if (!onCommit) {
         onCommitted?.(next);
@@ -91,7 +111,7 @@ export function useOptimisticCommit<T>({
         return true;
       }
 
-      inFlightRef.current = true;
+      inFlightCountRef.current += 1;
       setPending(true);
       setOptimisticValue(next);
 
@@ -101,36 +121,16 @@ export function useOptimisticCommit<T>({
 
         return true;
       } catch (error) {
-        const normalized =
-          error instanceof Error ? error : new Error(String(error));
-
-        if (onError) {
-          onError(normalized, value);
-        } else {
-          feedbackAdapter?.({
-            title: errorTitle,
-            description: errorDescription,
-            error: normalized,
-          });
-        }
+        reportError(error instanceof Error ? error : new Error(String(error)));
 
         return false;
       } finally {
-        inFlightRef.current = false;
-        setPending(false);
+        inFlightCountRef.current -= 1;
+
+        if (inFlightCountRef.current === 0) setPending(false);
       }
     },
-    [
-      singleFlight,
-      onCommit,
-      onCommitted,
-      onError,
-      value,
-      feedbackAdapter,
-      errorTitle,
-      errorDescription,
-      setOptimisticValue,
-    ],
+    [singleFlight, onCommit, onCommitted, reportError, setOptimisticValue],
   );
 
   const commit = React.useCallback(
