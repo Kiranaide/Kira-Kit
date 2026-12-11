@@ -444,7 +444,7 @@ function renderInputControl({
   inputRef,
   effectiveSize,
   reducedMotion,
-  props: { step = 1, ...props },
+  props,
 }: {
   inputRef: React.RefObject<HTMLInputElement | null>;
   effectiveSize: InputSize;
@@ -488,7 +488,6 @@ function renderInputControl({
             isSearch,
         },
       )}
-      step={step}
       {...props}
     />
   );
@@ -627,11 +626,20 @@ interface NumericInputProps
   extends
     Omit<
       React.ComponentProps<"input">,
-      "type" | "onChange" | "value" | "size" | "min" | "max" | "step"
+      | "type"
+      | "onChange"
+      | "value"
+      | "defaultValue"
+      | "size"
+      | "min"
+      | "max"
+      | "step"
     >,
     VariantProps<typeof inputVariants> {
   /** `null` renders an empty field (Base UI NumberField semantics). */
   value?: number | null;
+  /** Uncontrolled initial numeric value. */
+  defaultValue?: number;
   /** Matches Base UI NumberField: `null` when the field is cleared. */
   onValueChange?: (value: number | null) => void;
   min?: number;
@@ -648,8 +656,39 @@ interface NumericInputProps
   showButtons?: boolean;
 }
 
+const NUMERIC_GROUP_SHELL =
+  "border-input dark:bg-input/30 has-[[data-slot=numeric-input]:focus-visible]:border-ring has-[[data-slot=numeric-input]:focus-visible]:ring-ring has-[[data-slot=numeric-input]:focus-visible]:ring-[3px] has-[[data-slot=numeric-input][aria-invalid=true]]:border-destructive dark:has-[[data-slot=numeric-input][aria-invalid=true]]:border-destructive/50 has-[[data-slot=numeric-input][aria-invalid=true]]:ring-destructive/20 dark:has-[[data-slot=numeric-input][aria-invalid=true]]:ring-destructive/40 has-[[data-slot=numeric-input][aria-invalid=true]]:ring-[3px] has-[[data-slot=numeric-input]:disabled]:bg-input/50 dark:has-[[data-slot=numeric-input]:disabled]:bg-input/80 has-[[data-slot=numeric-input]:disabled]:pointer-events-none has-[[data-slot=numeric-input]:disabled]:cursor-not-allowed has-[[data-slot=numeric-input]:disabled]:opacity-50 flex w-full min-w-0 items-center overflow-hidden rounded-lg border bg-transparent outline-none";
+
+const NUMERIC_GROUP_SIZE = {
+  xs: "h-7 text-xs",
+  sm: "h-8 text-xs",
+  default: "h-9 text-base md:text-sm",
+  lg: "h-10 text-base md:text-sm",
+  xl: "h-11 text-base",
+} as const;
+
+const NUMERIC_INPUT_PADDING = {
+  xs: "px-2 py-0.5",
+  sm: "px-3 py-1",
+  default: "px-3 py-1",
+  lg: "px-4 py-1.5",
+  xl: "px-4 py-2",
+} as const;
+
+const STEPPER_WIDTH = {
+  xs: "w-7",
+  sm: "w-8",
+  default: "w-9",
+  lg: "w-10",
+  xl: "w-11",
+} as const;
+
+const STEPPER_BUTTON_CLASSES =
+  "flex h-full shrink-0 items-center justify-center bg-transparent text-muted-foreground outline-none hover:bg-muted/60 hover:text-foreground active:bg-muted dark:hover:bg-input/50 focus-visible:bg-muted/80 focus-visible:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:pointer-events-none disabled:opacity-50";
+
 function NumericInput({
   value,
+  defaultValue,
   onValueChange,
   min,
   max,
@@ -668,18 +707,16 @@ function NumericInput({
   size = "default",
   ...props
 }: NumericInputProps) {
+  const reducedMotion = useReducedMotion();
+  const effectiveSize = size || "default";
+
   const input = (
     <NumberField.Input
       data-slot="numeric-input"
       className={cn(
-        inputVariants({ size }),
-        transitionClasses,
-        "min-w-0 flex-1",
-        {
-          "rounded-none text-center [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none":
-            showButtons,
-        },
-        className,
+        "h-full w-full min-w-0 flex-1 bg-transparent text-inherit tabular-nums outline-none placeholder:text-muted-foreground disabled:cursor-not-allowed [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none",
+        NUMERIC_INPUT_PADDING[effectiveSize],
+        { "text-center": showButtons },
       )}
       {...props}
     />
@@ -692,7 +729,8 @@ function NumericInput({
       name={name}
       required={required}
       readOnly={readOnly}
-      value={value ?? null}
+      value={value}
+      defaultValue={defaultValue}
       onValueChange={(next) => onValueChange?.(next)}
       min={min}
       max={max}
@@ -703,9 +741,13 @@ function NumericInput({
       disabled={disabled}
       className={cn("flex items-center", className)}
     >
-      <NumericInputControls showButtons={showButtons} size={size || "default"}>
+      <NumericInputControls
+        showButtons={showButtons}
+        size={effectiveSize}
+        reducedMotion={reducedMotion}
+      >
         {scrub ? (
-          <NumberField.ScrubArea className="flex flex-1 items-center">
+          <NumberField.ScrubArea className="flex h-full flex-1 items-center">
             {input}
             <NumberField.ScrubAreaCursor className="cursor-ew-resize" />
           </NumberField.ScrubArea>
@@ -716,14 +758,6 @@ function NumericInput({
     </NumberField.Root>
   );
 }
-
-const STEPPER_SIZE = {
-  xs: "size-7",
-  sm: "size-8",
-  default: "size-9",
-  lg: "size-10",
-  xl: "size-11",
-} as const;
 
 const STEPPER_ICON_SIZE = {
   xs: "h-3 w-3",
@@ -736,27 +770,36 @@ const STEPPER_ICON_SIZE = {
 function NumericInputControls({
   showButtons,
   size,
+  reducedMotion,
   children,
 }: {
   showButtons: boolean;
   size: InputSize;
+  reducedMotion: boolean;
   children: React.ReactNode;
 }) {
+  const stepperClasses = cn(
+    STEPPER_BUTTON_CLASSES,
+    !reducedMotion && transitionClasses,
+    STEPPER_WIDTH[size],
+  );
+
   return (
     <NumberField.Group
       data-slot="numeric-input-controls"
-      className="flex items-center"
+      className={cn(
+        NUMERIC_GROUP_SHELL,
+        NUMERIC_GROUP_SIZE[size],
+        !reducedMotion && transitionClasses,
+      )}
     >
       {showButtons && (
         <NumberField.Decrement
           aria-label="Decrease value"
           data-slot="numeric-input-decrement"
-          className={cn(
-            "flex items-center justify-center rounded-l-lg border border-r-0 border-input hover:bg-muted/50 dark:bg-input/30 dark:hover:bg-input/50 disabled:opacity-50 disabled:cursor-not-allowed",
-            STEPPER_SIZE[size],
-          )}
+          className={cn(stepperClasses, "border-e border-input")}
         >
-          <IconMinus className={STEPPER_ICON_SIZE[size]} />
+          <IconMinus className={STEPPER_ICON_SIZE[size]} aria-hidden="true" />
         </NumberField.Decrement>
       )}
       {children}
@@ -764,12 +807,9 @@ function NumericInputControls({
         <NumberField.Increment
           aria-label="Increase value"
           data-slot="numeric-input-increment"
-          className={cn(
-            "flex items-center justify-center rounded-r-lg border border-l-0 border-input hover:bg-muted/50 dark:bg-input/30 dark:hover:bg-input/50 disabled:opacity-50 disabled:cursor-not-allowed",
-            STEPPER_SIZE[size],
-          )}
+          className={cn(stepperClasses, "border-s border-input")}
         >
-          <IconPlus className={STEPPER_ICON_SIZE[size]} />
+          <IconPlus className={STEPPER_ICON_SIZE[size]} aria-hidden="true" />
         </NumberField.Increment>
       )}
     </NumberField.Group>
@@ -798,14 +838,16 @@ function FormattedDecimalInput({
   size,
   ...props
 }: FormattedDecimalInputProps) {
+  const isControlled = value !== undefined;
+
   const [internalValue, setInternalValue] = React.useState<number | null>(
     value ?? null,
   );
 
-  const effectiveValue = value ?? internalValue;
+  const effectiveValue = isControlled ? value : internalValue;
 
   const displayValue =
-    effectiveValue != null && !Number.isNaN(effectiveValue)
+    effectiveValue != null && Number.isFinite(effectiveValue)
       ? formatValue(effectiveValue)
       : "";
 
@@ -814,18 +856,19 @@ function FormattedDecimalInput({
       const digits = e.target.value.replace(/[^\d]/g, "");
 
       if (!digits) {
-        setInternalValue(null);
+        if (!isControlled) setInternalValue(null);
         onChange?.(null);
 
         return;
       }
 
-      const num = parseInt(digits, 10) / Math.pow(10, fractionDigits);
+      const safeFractionDigits = Math.max(0, Math.floor(fractionDigits));
+      const num = parseInt(digits, 10) / Math.pow(10, safeFractionDigits);
 
-      setInternalValue(num);
+      if (!isControlled) setInternalValue(num);
       onChange?.(num);
     },
-    [fractionDigits, onChange],
+    [fractionDigits, isControlled, onChange],
   );
 
   return (
@@ -849,6 +892,12 @@ interface CurrencyInputProps extends FormattedInputBaseProps {
   size?: VariantProps<typeof inputVariants>["size"];
 }
 
+function formatSafeFixed(num: number, fractionDigits: number) {
+  const digits = Math.min(20, Math.max(0, Math.floor(fractionDigits)));
+
+  return num.toFixed(digits);
+}
+
 function formatCurrency(
   num: number,
   locale: string | undefined,
@@ -863,7 +912,24 @@ function formatCurrency(
       maximumFractionDigits: fractionDigits,
     }).format(num);
   } catch {
-    return num.toFixed(fractionDigits);
+    return formatSafeFixed(num, fractionDigits);
+  }
+}
+
+function formatLocaleDecimal(
+  num: number,
+  locale: string | undefined,
+  fractionDigits: number,
+  useGrouping = true,
+) {
+  try {
+    return num.toLocaleString(locale, {
+      minimumFractionDigits: fractionDigits,
+      maximumFractionDigits: fractionDigits,
+      useGrouping,
+    });
+  } catch {
+    return formatSafeFixed(num, fractionDigits);
   }
 }
 
@@ -901,10 +967,7 @@ function PercentageInput({
     <FormattedDecimalInput
       fractionDigits={fractionDigits}
       formatValue={(num) =>
-        `${num.toLocaleString(locale, {
-          minimumFractionDigits: fractionDigits,
-          maximumFractionDigits: fractionDigits,
-        })}%`
+        `${formatLocaleDecimal(num, locale, fractionDigits)}%`
       }
       {...props}
     />
@@ -930,11 +993,7 @@ function DecimalInput({
     <FormattedDecimalInput
       fractionDigits={fractionDigits}
       formatValue={(num) =>
-        num.toLocaleString(locale, {
-          minimumFractionDigits: fractionDigits,
-          maximumFractionDigits: fractionDigits,
-          useGrouping,
-        })
+        formatLocaleDecimal(num, locale, fractionDigits, useGrouping)
       }
       {...props}
     />
@@ -988,8 +1047,10 @@ interface SearchInputProps extends Omit<
 
 function SearchInput({
   value,
+  defaultValue,
   onChange,
   onSearch,
+  onKeyDown,
   debounceMs = 300,
   isLoading = false,
   showClear = true,
@@ -998,7 +1059,10 @@ function SearchInput({
   placeholder = "Search...",
   ...props
 }: SearchInputProps) {
-  const [internalValue, setInternalValue] = React.useState(value || "");
+  const [internalValue, setInternalValue] = React.useState(
+    value ?? String(defaultValue ?? ""),
+  );
+
   const debounceRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = React.useRef<HTMLInputElement>(null);
   const reducedMotion = useReducedMotion();
@@ -1006,12 +1070,14 @@ function SearchInput({
   const effectiveValue = value === undefined ? internalValue : value;
   const iconSize = ACTION_ICON_SIZE[size || "default"];
 
-  React.useEffect(() => {
-    return () => {
-      if (debounceRef.current !== null) clearTimeout(debounceRef.current);
+  const cancelDebounce = () => {
+    if (debounceRef.current !== null) {
+      clearTimeout(debounceRef.current);
       debounceRef.current = null;
-    };
-  }, []);
+    }
+  };
+
+  React.useEffect(() => cancelDebounce, []);
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const newValue = e.target.value;
@@ -1021,37 +1087,39 @@ function SearchInput({
     }
 
     onChange?.(newValue);
-
-    if (debounceRef.current) {
-      clearTimeout(debounceRef.current);
-    }
+    cancelDebounce();
 
     debounceRef.current = setTimeout(() => {
       onSearch?.(newValue);
     }, debounceMs);
   };
 
-  const handleClear = () => {
-    if (value === undefined) {
-      setInternalValue("");
-    }
-
-    onChange?.("");
+  // Input's clear button already dispatches a native input event (which runs
+  // handleChange with ""), so only cancel the debounce and fire onSearch now.
+  const handleClearButton = () => {
+    cancelDebounce();
     onSearch?.("");
   };
 
+  const clearAndBlur = () => {
+    cancelDebounce();
+
+    if (value === undefined) setInternalValue("");
+    onChange?.("");
+    onSearch?.("");
+    inputRef.current?.blur();
+  };
+
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    onKeyDown?.(e);
+
+    if (e.defaultPrevented) return;
+
     if (e.key === "Enter") {
-      if (debounceRef.current) {
-        clearTimeout(debounceRef.current);
-      }
-
+      cancelDebounce();
       onSearch?.(effectiveValue);
-    }
-
-    if (e.key === "Escape") {
-      handleClear();
-      inputRef.current?.blur();
+    } else if (e.key === "Escape" && !props.disabled && !props.readOnly) {
+      clearAndBlur();
     }
   };
 
@@ -1067,7 +1135,7 @@ function SearchInput({
       placeholder={placeholder}
       prefix={<IconSearch className={iconSize} aria-hidden="true" />}
       showClear={showClear}
-      onClear={handleClear}
+      onClear={handleClearButton}
       suffix={renderLoadingSpinner(isLoading, iconSize, reducedMotion)}
       aria-busy={isLoading || undefined}
       {...props}
@@ -1162,8 +1230,10 @@ function PasswordStrengthMeter({
               c.met ? "text-success" : "text-muted-foreground",
             )}
           >
-            {c.met && <IconCheck className="h-3 w-3" />}
-            {!c.met && <IconX className="h-3 w-3 opacity-50" />}
+            {c.met && <IconCheck className="h-3 w-3" aria-hidden="true" />}
+            {!c.met && (
+              <IconX className="h-3 w-3 opacity-50" aria-hidden="true" />
+            )}
             {c.label}
           </li>
         ))}
@@ -1186,23 +1256,43 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
     {
       showStrength = false,
       value,
+      defaultValue,
       onChange,
       autoComplete = "new-password",
       className,
       size,
+      "aria-describedby": ariaDescribedBy,
       ...props
     },
     ref,
   ) => {
     const [visible, setVisible] = React.useState(false);
+
+    const [uncontrolledValue, setUncontrolledValue] = React.useState(() =>
+      String(defaultValue ?? ""),
+    );
+
     const describedById = React.useId();
     const reducedMotion = useReducedMotion();
 
-    const strength = showStrength ? scorePassword(String(value ?? "")) : null;
+    const effectivePassword =
+      value === undefined ? uncontrolledValue : String(value);
+
+    const strength = showStrength ? scorePassword(effectivePassword) : null;
     const inputType = visible ? "text" : "password";
     const toggleLabel = visible ? "Hide password" : "Show password";
-    const describedBy = showStrength ? describedById : undefined;
+
+    const describedBy =
+      [ariaDescribedBy, showStrength ? describedById : undefined]
+        .filter(Boolean)
+        .join(" ") || undefined;
+
     const iconSize = ACTION_ICON_SIZE[size || "default"];
+
+    const handleChange: NonNullable<PasswordInputProps["onChange"]> = (e) => {
+      if (value === undefined) setUncontrolledValue(e.target.value);
+      onChange?.(e);
+    };
 
     return (
       <div data-slot="password-input" className="w-full">
@@ -1210,7 +1300,8 @@ const PasswordInput = React.forwardRef<HTMLInputElement, PasswordInputProps>(
           ref={ref}
           type={inputType}
           value={value}
-          onChange={onChange}
+          defaultValue={defaultValue}
+          onChange={handleChange}
           autoComplete={autoComplete}
           size={size}
           className={className}
@@ -1297,34 +1388,105 @@ function addTagDraft(
   setDraft("");
 }
 
+function TagChip({ tag, readOnly }: { tag: string; readOnly?: boolean }) {
+  return (
+    // kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception
+    <Combobox.Chip className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium">
+      {tag}
+      {!readOnly && (
+        <Combobox.ChipRemove
+          className="flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+          aria-label={`Remove ${tag}`}
+        >
+          <IconX className="h-3 w-3" aria-hidden="true" />
+        </Combobox.ChipRemove>
+      )}
+    </Combobox.Chip>
+  );
+}
+
+function useTagInputState({
+  value,
+  defaultValue,
+  onChange,
+  maxTags,
+  allowDuplicates,
+  locked,
+}: {
+  value?: string[];
+  defaultValue: string[];
+  onChange?: (tags: string[]) => void;
+  maxTags?: number;
+  allowDuplicates: boolean;
+  locked: boolean;
+}) {
+  const [internal, setInternal] = React.useState<string[]>(defaultValue);
+  const [draft, setDraft] = React.useState("");
+  const tags = value ?? internal;
+
+  const commit = (next: string[]) => {
+    if (locked) return;
+
+    if (value === undefined) setInternal(next);
+    onChange?.(next);
+  };
+
+  const addDraft = () => {
+    if (locked) return;
+    addTagDraft(draft, tags, maxTags, allowDuplicates, commit, setDraft);
+  };
+
+  return { tags, draft, setDraft, commit, addDraft };
+}
+
 const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
+  // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
   (
     {
       value,
       defaultValue = [],
       onChange,
+      onKeyDown,
+      onBlur,
       size = "default",
       separators = ["Enter", ","],
       maxTags,
       allowDuplicates = false,
       className,
       disabled,
+      readOnly,
       placeholder = "Add tag…",
       ...props
     },
     ref,
   ) => {
-    const [internal, setInternal] = React.useState<string[]>(defaultValue);
-    const tags = value ?? internal;
-    const [draft, setDraft] = React.useState("");
+    const locked = Boolean(disabled || readOnly);
 
-    const commit = (next: string[]) => {
-      setInternal(next);
-      onChange?.(next);
+    const { tags, draft, setDraft, commit, addDraft } = useTagInputState({
+      value,
+      defaultValue,
+      onChange,
+      maxTags,
+      allowDuplicates,
+      locked,
+    });
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+      onKeyDown?.(e);
+
+      if (e.defaultPrevented || e.nativeEvent.isComposing || locked) return;
+
+      if (separators.includes(e.key)) {
+        e.preventDefault();
+        addDraft();
+      }
     };
 
-    const handleAddDraft = () =>
-      addTagDraft(draft, tags, maxTags, allowDuplicates, commit, setDraft);
+    const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+      onBlur?.(e);
+
+      if (!e.defaultPrevented) addDraft();
+    };
 
     return (
       <Combobox.Root
@@ -1332,7 +1494,9 @@ const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
         value={tags}
         onValueChange={(next) => commit([...next])}
         inputValue={draft}
-        onInputValueChange={(next) => setDraft(next)}
+        onInputValueChange={(next) => {
+          if (!locked) setDraft(next);
+        }}
         disabled={disabled}
         open={false}
       >
@@ -1348,33 +1512,15 @@ const TagInput = React.forwardRef<HTMLInputElement, TagInputProps>(
           )}
         >
           {keyedTags(tags).map(({ tag, key }) => (
-            // kira-kit-ignore spacing-scale: TagInput chip metrics are a documented exception
-            <Combobox.Chip
-              key={key}
-              className="inline-flex items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-xs font-medium"
-            >
-              {tag}
-              <Combobox.ChipRemove
-                className="flex size-4 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
-                aria-label={`Remove ${tag}`}
-              >
-                <IconX className="h-3 w-3" />
-              </Combobox.ChipRemove>
-            </Combobox.Chip>
+            <TagChip key={key} tag={tag} readOnly={readOnly} />
           ))}
           <Combobox.Input
             ref={ref}
+            readOnly={readOnly}
             placeholder={tags.length === 0 ? placeholder : ""}
             className="h-6 min-w-24 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
-            onKeyDown={(e) => {
-              if (separators.includes(e.key)) {
-                e.preventDefault();
-                handleAddDraft();
-              } else if (e.key === "Backspace" && !draft && tags.length > 0) {
-                commit(tags.slice(0, -1));
-              }
-            }}
-            onBlur={() => handleAddDraft()}
+            onKeyDown={handleKeyDown}
+            onBlur={handleBlur}
             {...props}
           />
         </Combobox.Chips>

@@ -25,7 +25,7 @@ const ratingVariants = cva("inline-flex items-center gap-0.5", {
 });
 
 const ratingItemVariants = cva(
-  "transition-[color,box-shadow,opacity] duration-150 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm",
+  "transition-[color,box-shadow,opacity,transform] duration-150 motion-reduce:transition-none cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm",
   {
     variants: {
       color: {
@@ -78,10 +78,35 @@ function ratingDigits(allowHalf?: boolean) {
   return allowHalf ? 1 : 0;
 }
 
-function ratingTabIndex(disabled?: boolean, readOnly?: boolean, index = 0) {
+function ratingTabIndex(
+  disabled?: boolean,
+  readOnly?: boolean,
+  index = 0,
+  activeIndex = 0,
+) {
   if (disabled || readOnly) return -1;
 
-  return index === 0 ? 0 : -1;
+  return index === activeIndex ? 0 : -1;
+}
+
+function isRtlElement(el: EventTarget | null): boolean {
+  return el instanceof Element && getComputedStyle(el).direction === "rtl";
+}
+
+function ratingActiveIndex(value: number, max: number): number {
+  if (value <= 0 || max <= 0) return 0;
+
+  return Math.min(max - 1, Math.ceil(value) - 1);
+}
+
+function normalizeHorizontalKey(key: string, isRtl: boolean): string {
+  if (!isRtl) return key;
+
+  if (key === "ArrowRight") return "ArrowLeft";
+
+  if (key === "ArrowLeft") return "ArrowRight";
+
+  return key;
 }
 
 function ratingKeyboardValue(
@@ -89,10 +114,11 @@ function ratingKeyboardValue(
   value: number,
   max: number,
   allowHalf: boolean,
+  isRtl = false,
 ) {
   const step = allowHalf ? 0.5 : 1;
 
-  switch (key) {
+  switch (normalizeHorizontalKey(key, isRtl)) {
     case "ArrowRight":
     case "ArrowUp":
       return Math.min(max, value + step);
@@ -113,12 +139,15 @@ function pointerStarValue(
   e: React.MouseEvent<HTMLButtonElement>,
   allowHalf: boolean,
 ) {
-  if (!allowHalf) return index + 1;
+  // Keyboard activation (Enter/Space) fires click with detail === 0 and clientX === 0.
+  if (!allowHalf || e.detail === 0) return index + 1;
 
   const rect = e.currentTarget.getBoundingClientRect();
-  const isLeftHalf = e.clientX - rect.left < rect.width / 2;
+  const isRtl = getComputedStyle(e.currentTarget).direction === "rtl";
+  const offset = e.clientX - rect.left;
+  const isFirstHalf = isRtl ? offset > rect.width / 2 : offset < rect.width / 2;
 
-  return isLeftHalf ? index + 0.5 : index + 1;
+  return isFirstHalf ? index + 0.5 : index + 1;
 }
 
 function ratingStarIcon(
@@ -142,6 +171,7 @@ function ratingStarIcon(
 
 interface RatingStarItemProps {
   index: number;
+  activeIndex: number;
   max: number;
   currentValue: number;
   displayValue: number;
@@ -153,12 +183,14 @@ interface RatingStarItemProps {
   halfIcon?: React.ReactNode;
   emptyIcon?: React.ReactNode;
   tooltip: string;
+  buttonRef: (el: HTMLButtonElement | null) => void;
   onCommit: (value: number) => void;
   onHover: (value: number | null) => void;
 }
 
 function RatingStarItem({
   index,
+  activeIndex,
   max,
   currentValue,
   displayValue,
@@ -170,6 +202,7 @@ function RatingStarItem({
   halfIcon,
   emptyIcon,
   tooltip,
+  buttonRef,
   onCommit,
   onHover,
 }: RatingStarItemProps) {
@@ -183,18 +216,22 @@ function RatingStarItem({
 
   return (
     <button
+      ref={buttonRef}
       type="button"
       // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- Pointer-position half ratings use this button as an ARIA radio in the keyboard-managed rating group.
       role="radio"
-      aria-checked={currentValue >= starValue}
+      aria-checked={currentValue > 0 && Math.ceil(currentValue) === starValue}
       aria-label={`Rate ${starValue} out of ${max}`}
-      tabIndex={ratingTabIndex(disabled, readOnly, index)}
+      tabIndex={ratingTabIndex(disabled, readOnly, index, activeIndex)}
       disabled={disabled}
       title={tooltip}
       className={cn(
         ratingItemVariants({ color: starColor, disabled, readOnly }),
         { "text-muted-foreground/40": !isFilled && !isHalfFilled },
-        { "hover:scale-110": !disabled && !readOnly },
+        {
+          "hover:scale-110 motion-reduce:hover:scale-100":
+            !disabled && !readOnly,
+        },
       )}
       onClick={(e) => onCommit(pointerStarValue(index, e, allowHalf))}
       onMouseMove={(e) => {
@@ -203,8 +240,6 @@ function RatingStarItem({
         }
       }}
       onMouseLeave={() => onHover(null)}
-      onFocus={() => !readOnly && onHover(starValue)}
-      onBlur={() => onHover(null)}
     >
       {ratingStarIcon(index, displayValue, {
         allowHalf,
@@ -225,6 +260,8 @@ function useRatingState({
   disabled,
   readOnly,
   onChange,
+  onKeyDown,
+  focusStar,
 }: {
   controlledValue: number | undefined;
   defaultValue: number;
@@ -234,11 +271,14 @@ function useRatingState({
   disabled: boolean;
   readOnly: boolean;
   onChange?: (value: number) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  focusStar: (index: number) => void;
 }) {
   const [internalValue, setInternalValue] = React.useState(defaultValue);
   const [hoverValue, setHoverValue] = React.useState<number | null>(null);
 
-  const currentValue = controlledValue ?? internalValue;
+  const rawValue = controlledValue ?? internalValue;
+  const currentValue = Number.isFinite(rawValue) ? rawValue : 0;
   const displayValue = hoverValue ?? currentValue;
 
   const commitValue = (nextValue: number) => {
@@ -250,16 +290,27 @@ function useRatingState({
     onChange?.(finalValue);
   };
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
-    if (disabled || readOnly) return;
+  const handleKeyDown: React.KeyboardEventHandler<HTMLDivElement> = (e) => {
+    onKeyDown?.(e);
 
-    const next = ratingKeyboardValue(e.key, currentValue, max, allowHalf);
+    if (e.defaultPrevented || disabled || readOnly) return;
+
+    const next = ratingKeyboardValue(
+      e.key,
+      currentValue,
+      max,
+      allowHalf,
+      isRtlElement(e.currentTarget),
+    );
 
     if (next === undefined) return;
     e.preventDefault();
+    setHoverValue(null);
 
     if (controlledValue === undefined) setInternalValue(next);
     onChange?.(next);
+
+    if (max > 0) focusStar(ratingActiveIndex(next, max));
   };
 
   return {
@@ -271,11 +322,91 @@ function useRatingState({
   };
 }
 
+function RatingValueText({
+  value,
+  allowHalf,
+}: {
+  value: number;
+  allowHalf: boolean;
+}) {
+  return (
+    <span
+      className="ml-2 text-sm font-medium tabular-nums text-muted-foreground"
+      aria-hidden="true"
+    >
+      {value.toFixed(ratingDigits(allowHalf))}
+    </span>
+  );
+}
+
+function RatingStarList({
+  max,
+  activeIndex,
+  currentValue,
+  displayValue,
+  allowHalf,
+  disabled,
+  readOnly,
+  color,
+  filledIcon,
+  halfIcon,
+  emptyIcon,
+  tooltipFormatter,
+  starRefs,
+  onCommit,
+  onHover,
+}: {
+  max: number;
+  activeIndex: number;
+  currentValue: number;
+  displayValue: number;
+  allowHalf: boolean;
+  disabled: boolean;
+  readOnly: boolean;
+  color: "default" | "yellow" | "orange" | "red" | "pink";
+  filledIcon?: React.ReactNode;
+  halfIcon?: React.ReactNode;
+  emptyIcon?: React.ReactNode;
+  tooltipFormatter?: (value: number) => string;
+  starRefs: React.RefObject<(HTMLButtonElement | null)[]>;
+  onCommit: (value: number) => void;
+  onHover: (value: number | null) => void;
+}) {
+  return Array.from({ length: max }, (_, index) => (
+    <RatingStarItem
+      key={index + 1}
+      index={index}
+      activeIndex={activeIndex}
+      max={max}
+      currentValue={currentValue}
+      displayValue={displayValue}
+      allowHalf={allowHalf}
+      disabled={disabled}
+      readOnly={readOnly}
+      color={color}
+      filledIcon={filledIcon}
+      halfIcon={halfIcon}
+      emptyIcon={emptyIcon}
+      tooltip={
+        tooltipFormatter
+          ? tooltipFormatter(index + 1)
+          : `${index + 1} of ${max}`
+      }
+      buttonRef={(el) => {
+        starRefs.current[index] = el;
+      }}
+      onCommit={onCommit}
+      onHover={onHover}
+    />
+  ));
+}
+
 // oxlint-disable-next-line complexity -- count is prop-destructure defaults (idiomatic React), not branching
 function Rating({
   value: controlledValue,
   defaultValue = 0,
   onChange,
+  onKeyDown,
   max = 5,
   allowHalf = false,
   allowClear = true,
@@ -294,19 +425,21 @@ function Rating({
   ref,
   ...props
 }: RatingProps & { ref?: React.Ref<HTMLDivElement> }) {
+  const safeMax = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : 5;
+  const starRefs = React.useRef<(HTMLButtonElement | null)[]>([]);
+
   const state = useRatingState({
     controlledValue,
-    defaultValue,
-    max,
+    defaultValue: Number.isFinite(defaultValue) ? defaultValue : 0,
+    max: safeMax,
     allowHalf,
     allowClear,
     disabled,
     readOnly,
     onChange,
+    onKeyDown,
+    focusStar: (index) => starRefs.current[index]?.focus(),
   });
-
-  const getTooltip = (val: number) =>
-    tooltipFormatter ? tooltipFormatter(val) : `${val} of ${max}`;
 
   return (
     <div
@@ -323,32 +456,25 @@ function Rating({
       className={cn(ratingVariants({ size }), className)}
       {...props}
     >
-      {Array.from({ length: max }, (_, index) => (
-        <RatingStarItem
-          key={index + 1}
-          index={index}
-          max={max}
-          currentValue={state.currentValue}
-          displayValue={state.displayValue}
-          allowHalf={allowHalf}
-          disabled={disabled}
-          readOnly={readOnly}
-          color={color}
-          filledIcon={filledIcon}
-          halfIcon={halfIcon}
-          emptyIcon={emptyIcon}
-          tooltip={getTooltip(index + 1)}
-          onCommit={state.commitValue}
-          onHover={state.setHoverValue}
-        />
-      ))}
+      <RatingStarList
+        max={safeMax}
+        activeIndex={ratingActiveIndex(state.currentValue, safeMax)}
+        currentValue={state.currentValue}
+        displayValue={state.displayValue}
+        allowHalf={allowHalf}
+        disabled={disabled}
+        readOnly={readOnly}
+        color={color}
+        filledIcon={filledIcon}
+        halfIcon={halfIcon}
+        emptyIcon={emptyIcon}
+        tooltipFormatter={tooltipFormatter}
+        starRefs={starRefs}
+        onCommit={state.commitValue}
+        onHover={state.setHoverValue}
+      />
       {showValue && (
-        <span
-          className="ml-2 text-sm font-medium tabular-nums text-muted-foreground"
-          aria-hidden="true"
-        >
-          {state.displayValue.toFixed(ratingDigits(allowHalf))}
-        </span>
+        <RatingValueText value={state.displayValue} allowHalf={allowHalf} />
       )}
     </div>
   );
@@ -362,14 +488,30 @@ interface RatingDisplayProps extends Omit<
   reviewCount?: number;
 }
 
+// oxlint-disable-next-line complexity -- destructures Rating props separately from outer container DOM props
 function RatingDisplay({
   value = 0,
+  defaultValue,
+  max,
+  disabled,
+  readOnly: _readOnly,
+  size,
+  color,
+  showValue,
+  filledIcon,
+  emptyIcon,
+  halfIcon,
+  tooltipFormatter,
+  "aria-label": ariaLabel,
+  "aria-describedby": ariaDescribedBy,
   showFraction = true,
   reviewCount,
   className,
   ref,
   ...props
 }: RatingDisplayProps & { ref?: React.Ref<HTMLDivElement> }) {
+  const safeValue = Number.isFinite(value) ? value : 0;
+
   return (
     <div
       ref={ref}
@@ -377,10 +519,26 @@ function RatingDisplay({
       className={cn("inline-flex items-center gap-2", className)}
       {...props}
     >
-      <Rating value={value} readOnly allowHalf={showFraction} {...props} />
+      <Rating
+        value={safeValue}
+        defaultValue={defaultValue}
+        max={max}
+        disabled={disabled}
+        readOnly
+        allowHalf={showFraction}
+        size={size}
+        color={color}
+        showValue={showValue}
+        filledIcon={filledIcon}
+        emptyIcon={emptyIcon}
+        halfIcon={halfIcon}
+        tooltipFormatter={tooltipFormatter}
+        aria-label={ariaLabel}
+        aria-describedby={ariaDescribedBy}
+      />
       {showFraction && (
         <span className="text-sm font-medium tabular-nums">
-          {value.toFixed(1)}
+          {safeValue.toFixed(1)}
         </span>
       )}
       {reviewCount !== undefined && (
