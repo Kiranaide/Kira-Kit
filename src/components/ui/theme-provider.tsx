@@ -470,12 +470,16 @@ function runThemeUpdate(
 
     commit();
 
+    if (config.isControlled) {
+      refs.latestResolvedRef.current = refs.committedResolvedRef.current;
+    }
+
     return;
   }
 
   refs.pendingTransitionSeqRef.current = seq;
 
-  startThemeTransition(
+  const transition = startThemeTransition(
     () => {
       if (seq !== refs.commitSeqRef.current) {
         return;
@@ -483,12 +487,28 @@ function runThemeUpdate(
 
       refs.pendingTransitionSeqRef.current = null;
       flushSync(commit);
+
+      if (seq === refs.commitSeqRef.current) {
+        refs.latestResolvedRef.current = refs.committedResolvedRef.current;
+      }
     },
     {
       origin: options?.origin ?? getTransitionOrigin(options?.event),
       variant: effectiveVariant,
     },
   );
+
+  void transition?.updateCallbackDone
+    .catch(() => undefined)
+    .finally(() => {
+      if (
+        seq === refs.commitSeqRef.current &&
+        refs.pendingTransitionSeqRef.current === seq
+      ) {
+        refs.pendingTransitionSeqRef.current = null;
+        refs.latestResolvedRef.current = refs.committedResolvedRef.current;
+      }
+    });
 }
 
 /**
