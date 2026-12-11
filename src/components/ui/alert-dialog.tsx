@@ -145,9 +145,9 @@ function AlertDialogContent({
   ...props
 }: AlertDialogContentProps) {
   const transitionStyle =
-    duration === undefined
-      ? undefined
-      : { transitionDuration: `${Math.max(0, duration)}ms` };
+    duration !== undefined && Number.isFinite(duration)
+      ? { transitionDuration: `${Math.max(0, duration)}ms` }
+      : undefined;
 
   return (
     <AlertDialogPortal {...portalProps}>
@@ -699,23 +699,25 @@ function useKiraAlertDialogEffects({
   changeOpen: (next: boolean) => void;
   onReopen: () => void;
 }) {
-  const [remaining, setRemaining] = React.useState(
-    Math.max(0, Math.ceil(confirmDelay)),
-  );
+  const safeDelay = Number.isFinite(confirmDelay)
+    ? Math.max(0, Math.ceil(confirmDelay))
+    : 0;
+
+  const [remaining, setRemaining] = React.useState(safeDelay);
 
   const [previous, setPrevious] = React.useState({
     open: isOpen,
-    delay: confirmDelay,
+    delay: safeDelay,
   });
 
-  if (previous.open !== isOpen || previous.delay !== confirmDelay) {
-    setPrevious({ open: isOpen, delay: confirmDelay });
+  if (previous.open !== isOpen || previous.delay !== safeDelay) {
+    setPrevious({ open: isOpen, delay: safeDelay });
 
     if (previous.open !== isOpen && isOpen) {
       onReopen();
     }
 
-    setRemaining(Math.max(0, Math.ceil(confirmDelay)));
+    setRemaining(safeDelay);
   }
 
   // A completion from an earlier opening must never update or close a later one.
@@ -729,7 +731,7 @@ function useKiraAlertDialogEffects({
   }, [isOpen, operation]);
 
   React.useEffect(() => {
-    if (!isOpen || confirmDelay <= 0) return;
+    if (!isOpen || safeDelay <= 0) return;
 
     const timer = window.setInterval(() => {
       if (document.visibilityState === "visible")
@@ -737,7 +739,7 @@ function useKiraAlertDialogEffects({
     }, 1000);
 
     return () => window.clearInterval(timer);
-  }, [isOpen, confirmDelay]);
+  }, [isOpen, safeDelay]);
 
   const closeAfterSuccess = React.useEffectEvent(() => changeOpen(false));
 
@@ -819,7 +821,8 @@ function useKiraAlertDialogState(
 
   const busy = loading || state === "pending";
   const committed = state === "success";
-  const typeGateUnmet = confirmText != null && typed !== confirmText;
+  const hasConfirmText = Boolean(confirmText);
+  const typeGateUnmet = hasConfirmText && typed !== confirmText;
   const confirmDisabled = busy || committed || typeGateUnmet || remaining > 0;
 
   const handleOpenChange = (next: boolean, details: { cancel: () => void }) => {
@@ -889,7 +892,7 @@ function KiraAlertDialogBody({
   return (
     <>
       {props.children}
-      {props.confirmText != null && (
+      {Boolean(props.confirmText) && (
         <div data-slot="alert-dialog-confirm-field" className="space-y-1.5">
           <label
             data-slot="alert-dialog-confirm-label"
@@ -920,12 +923,16 @@ function KiraAlertDialogBody({
         data-slot="alert-dialog-status"
         id={statusId}
         aria-atomic="true"
-        className={`block ${cn(
-          "min-h-5 text-sm tabular-nums",
-          dialog.state === "error"
-            ? "text-destructive"
-            : "text-muted-foreground",
-        )}`}
+        className={
+          dialog.statusText
+            ? cn(
+                "block min-h-5 text-sm tabular-nums",
+                dialog.state === "error"
+                  ? "text-destructive"
+                  : "text-muted-foreground",
+              )
+            : "sr-only"
+        }
       >
         {dialog.statusText}
       </output>
@@ -1025,11 +1032,12 @@ function KiraAlertDialogPopup({
       size={props.size}
       aria-busy={dialog.busy || undefined}
       initialFocus={() =>
-        props.confirmText == null ? cancelRef.current : inputRef.current
+        props.confirmText ? inputRef.current : cancelRef.current
       }
       finalFocus={props.trigger ? triggerRef : undefined}
       onKeyDown={(event) => {
         if (
+          props.action == null &&
           props.shortcut &&
           event.key === "Enter" &&
           (event.metaKey || event.ctrlKey) &&
