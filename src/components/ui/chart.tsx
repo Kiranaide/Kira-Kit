@@ -784,13 +784,6 @@ interface SortedTimeIndex<T extends ChartTimePoint = ChartTimePoint> {
   readonly bounds: ChartTimeRange | null;
 }
 
-interface InsertTimeGapsOptions {
-  /** Maximum allowed interval (ms) between consecutive points before inserting a gap sentinel. */
-  readonly maxGapMs?: number | null;
-  /** Metric keys to populate as `null` on synthetic gap sentinels. Inferred from adjacent points if omitted. */
-  readonly metricKeys?: readonly string[];
-}
-
 interface ProjectTimeSeriesOptions {
   /** Visible time window `[start, end]`. Defaults to the index's full `bounds`. */
   readonly viewport?: ChartTimeRange | null;
@@ -869,12 +862,6 @@ const DEFAULT_WIDTH_PX = 240;
 const DEFAULT_ROWS_PER_PIXEL = 4;
 const MIN_DATA_ROW_BUDGET = 4;
 const EMPTY_GAP_RAW_ROW: Readonly<Record<string, null>> = Object.freeze({});
-
-function isChartGapPoint<T extends ChartTimePoint>(
-  point: ProjectedChartPoint<T>,
-): point is ChartGapPoint {
-  return "isGap" in point && point.isGap;
-}
 
 function getFiniteTime(point: ChartTimePoint): number | null {
   if (point.timeMs === null || !Number.isFinite(point.timeMs)) {
@@ -1244,85 +1231,6 @@ function findNearestTimePoint<T extends ChartTimePoint>(
   }
 
   return index.points[nearestIdx] ?? null;
-}
-
-function maybeBuildGapSentinel(
-  prev: ChartTimePoint,
-  curr: ChartTimePoint,
-  maxGapMs: number,
-  metricKeys: readonly string[],
-): ChartGapPoint | null {
-  if (isChartGapPoint(prev) || isChartGapPoint(curr)) {
-    return null;
-  }
-
-  const prevTime = getFiniteTime(prev);
-  const currTime = getFiniteTime(curr);
-
-  if (prevTime === null || currTime === null) {
-    return null;
-  }
-
-  const prevEnd = getPointEndTime(prev, prevTime);
-
-  if (currTime - prevEnd <= maxGapMs) {
-    return null;
-  }
-
-  if (
-    !hasAnyFiniteMetric(prev, metricKeys) ||
-    !hasAnyFiniteMetric(curr, metricKeys)
-  ) {
-    return null;
-  }
-
-  return createGapPoint(getGapMidpoint(prevEnd, currTime), metricKeys);
-}
-
-/**
- * Insert synthetic `ChartGapPoint` sentinels wherever consecutive points exceed `maxGapMs`
- * without mutating the input array or its rows.
- */
-function insertTimeGapSentinels<T extends ChartTimePoint>(
-  points: readonly T[],
-  options?: InsertTimeGapsOptions,
-): readonly ProjectedChartPoint<T>[] {
-  const maxGapMs = options?.maxGapMs;
-
-  if (!isPositiveFinite(maxGapMs) || points.length < 2) {
-    return points;
-  }
-
-  const metricKeys = inferMetricKeys(points, options?.metricKeys);
-  const first = points[0];
-
-  if (first === undefined) {
-    return points;
-  }
-
-  const result: ProjectedChartPoint<T>[] = [first];
-  let prev: T = first;
-  let inserted = false;
-
-  for (let i = 1; i < points.length; i += 1) {
-    const curr = points[i];
-
-    if (curr === undefined) {
-      continue;
-    }
-
-    const sentinel = maybeBuildGapSentinel(prev, curr, maxGapMs, metricKeys);
-
-    if (sentinel !== null) {
-      result.push(sentinel);
-      inserted = true;
-    }
-
-    result.push(curr);
-    prev = curr;
-  }
-
-  return inserted ? result : points;
 }
 
 function findBucketGapBoundary(
@@ -3802,43 +3710,6 @@ interface ParsedCandle {
   direction: CandleDirection;
   delta: number;
 }
-
-interface ExtraChartEChartsModuleSpec {
-  readonly charts: readonly string[];
-  readonly components: readonly string[];
-}
-
-/** Lazy ECharts 6 module names required beyond the base `chart.tsx` bundle per extra chart type. */
-const EXTRA_CHART_ECHARTS_MODULES: Readonly<
-  Record<ExtraChartType, ExtraChartEChartsModuleSpec>
-> = {
-  scatter: {
-    charts: ["ScatterChart"],
-    components: [
-      "GridComponent",
-      "TooltipComponent",
-      "DataZoomInsideComponent",
-    ],
-  },
-  candlestick: {
-    charts: ["CandlestickChart"],
-    components: [
-      "GridComponent",
-      "TooltipComponent",
-      "DataZoomInsideComponent",
-      "MarkLineComponent",
-      "MarkAreaComponent",
-    ],
-  },
-  heatmap: {
-    charts: ["HeatmapChart"],
-    components: ["GridComponent", "TooltipComponent", "VisualMapComponent"],
-  },
-  radar: {
-    charts: ["RadarChart"],
-    components: ["RadarComponent", "TooltipComponent"],
-  },
-};
 
 const EXTRA_CHART_TYPE_SET = new Set<string>([
   "scatter",
@@ -7483,50 +7354,34 @@ function ChartSparkline({ data, color, className }: ChartSparklineProps) {
     }
 
     let cancelled = false;
-    let resizeObserver: ResizeObserver | null = null;
-    let resizeFrameId: number | null = null;
+    let disconnectResize = () => {};
 
-    void loadSparklineECharts().then((echarts) => {
-      if (cancelled || !containerRef.current) {
-        return;
-      }
+    void loadSparklineECharts()
+      .then((echarts) => {
+        if (cancelled || !containerRef.current) {
+          return;
+        }
 
-      echartsRef.current = echarts;
+        echartsRef.current = echarts;
 
-      const instance = echarts.init(container, undefined, {
-        renderer: "canvas",
-      });
-
-      instanceRef.current = instance;
-
-      if (typeof ResizeObserver !== "undefined") {
-        resizeObserver = new ResizeObserver(() => {
-          if (resizeFrameId !== null) {
-            window.cancelAnimationFrame(resizeFrameId);
-          }
-
-          resizeFrameId = window.requestAnimationFrame(() => {
-            resizeFrameId = null;
-
-            if (!cancelled) {
-              instance.resize();
-            }
-          });
+        const instance = echarts.init(container, undefined, {
+          renderer: "canvas",
         });
-        resizeObserver.observe(container);
-      }
 
-      setReady(true);
-    });
+        instanceRef.current = instance;
+        disconnectResize = observeCanvasResize(container, () => {
+          if (!cancelled) {
+            instance.resize();
+          }
+        });
+
+        setReady(true);
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;
-
-      if (resizeFrameId !== null) {
-        window.cancelAnimationFrame(resizeFrameId);
-      }
-
-      resizeObserver?.disconnect();
+      disconnectResize();
       instanceRef.current?.dispose();
       instanceRef.current = null;
       setReady(false);
@@ -7838,6 +7693,7 @@ function useChartCanvasInstance(
           }
         });
 
+        setRendererFailed(false);
         setChartReady(true);
       })
       .catch(() => {
@@ -11027,53 +10883,4 @@ export function KiraChart(props: KiraChartProps) {
   );
 }
 
-/** @internal Pure helpers exposed for unit testing without widening the public UI API. */
-const chartInternals = {
-  EXTRA_CHART_ECHARTS_MODULES,
-  MAX_REMOTE_RESOLUTION,
-  buildAnnotationMarkers,
-  buildExtraChartOption,
-  createSortedTimeIndex,
-  escapeExtraTooltipHtml,
-  findNearestTimeIndex,
-  findNearestTimePoint,
-  insertTimeGapSentinels,
-  isChartGapPoint,
-  isExtraChartType,
-  lowerBoundTimeIndex,
-  normalizeStackValues,
-  parseCandleFromPoint,
-  parseNumericCell,
-  projectTimeSeries,
-  resolveDragRange,
-  upperBoundTimeIndex,
-  zoomTimeWindowAt,
-  MIN_REMOTE_RESOLUTION,
-  buildKiraChartOption,
-  buildLegendEmphasisAction,
-  buildPieSliceEntries,
-  clampRangeToBounds,
-  computeRemoteResolution,
-  createStaleRequestGuard,
-  escapeHtml,
-  formatChartValue,
-  formatPieTooltipHtml,
-  formatTimeLabel,
-  formatTimeTooltip,
-  formatTooltipHtml,
-  isRangeZoomed,
-  isSelectionValidForLocalPoints,
-  isSelectionValidForRemoteRange,
-  normalizeMetricValue,
-  normalizeRange,
-  normalizeRows,
-  normalizeSelection,
-  normalizeTimeValue,
-  panRange,
-  resolveChartTheme,
-  toZRenderColor,
-  toggleHiddenKey,
-  zoomRange,
-} as const;
-
-export { ChartSparkline, chartInternals, chartVariants };
+export { ChartSparkline, chartVariants };
