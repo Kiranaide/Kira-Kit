@@ -185,14 +185,24 @@ function useEntranceAnimation(
       );
 
       if (buttons.length > 0) {
-        gsap.from(buttons, {
-          opacity: 0,
-          y: orientation === "vertical" ? -10 : 0,
-          x: orientation === "horizontal" ? -10 : 0,
-          stagger: animationStagger / 1000,
-          duration: 0.3,
-          ease: "power2.out",
-        });
+        gsap.set(buttons, { transition: "none" });
+        gsap.fromTo(
+          buttons,
+          {
+            opacity: 0,
+            y: orientation === "vertical" ? -10 : 0,
+            x: orientation === "horizontal" ? -10 : 0,
+          },
+          {
+            opacity: 1,
+            y: 0,
+            x: 0,
+            stagger: Math.max(0, animationStagger) / 1000,
+            duration: 0.3,
+            ease: "power2.out",
+            clearProps: "opacity,transform,transition",
+          },
+        );
       }
     },
     {
@@ -358,7 +368,7 @@ const BUTTON_GROUP_OWN_KEYS = [
 function toPrimitiveValue(value: ButtonGroupValue): string[] {
   if (Array.isArray(value)) return value;
 
-  return value ? [value] : [];
+  return value === null ? [] : [value];
 }
 
 function ButtonGroup(inputProps: ButtonGroupProps) {
@@ -471,7 +481,7 @@ const pressedClassByVariant: Partial<
 function ToggleGroupItem({
   value,
   className,
-  variant: localVariant = "outline",
+  variant: localVariant,
   disabled: localDisabled,
   ...props
 }: ToggleGroupItemProps) {
@@ -482,10 +492,8 @@ function ToggleGroupItem({
     segmented,
   } = useButtonGroupContext();
 
-  const isDisabled = localDisabled ?? groupDisabled ?? false;
-
-  const effectiveVariant =
-    localVariant === "outline" ? groupVariant || "outline" : localVariant;
+  const isDisabled = Boolean(groupDisabled || localDisabled);
+  const effectiveVariant = localVariant ?? groupVariant ?? "outline";
 
   const buttonVariant = segmented ? "ghost" : effectiveVariant;
 
@@ -563,11 +571,15 @@ function ButtonGroupToolbar({
   label,
   className,
   children,
+  "aria-label": ariaLabelProp,
   ...props
 }: ButtonGroupToolbarProps) {
   const toolbarId = React.useId();
   const labelId = label ? `${toolbarId}-label` : undefined;
-  const ariaLabel = label ? undefined : "Button group toolbar";
+
+  const ariaLabel = label
+    ? undefined
+    : (ariaLabelProp ?? "Button group toolbar");
 
   return (
     <div
@@ -733,7 +745,7 @@ function KiraButtonGroup(input: KiraButtonGroupProps) {
     return (
       <ButtonGroupToolbar
         label={toolbarLabel}
-        className={className}
+        className={cn(fullWidth && "w-full", className)}
         value={currentValue}
         onChange={handleChange}
         selectionMode={resolvedSelectionMode}
