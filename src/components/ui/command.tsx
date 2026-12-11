@@ -345,6 +345,7 @@ CommandLoading.displayName = "CommandLoading";
 
 function CommandBusyIndicator({
   className,
+  style,
   ...props
 }: React.ComponentPropsWithoutRef<"span">) {
   const ref = React.useRef<HTMLSpanElement>(null);
@@ -353,7 +354,7 @@ function CommandBusyIndicator({
     const indicator = ref.current;
 
     if (!indicator) return;
-    let onScreen = false;
+    let onScreen = typeof IntersectionObserver === "undefined";
 
     const update = () => {
       indicator.style.animationPlayState =
@@ -362,16 +363,21 @@ function CommandBusyIndicator({
           : "paused";
     };
 
-    const observer = new IntersectionObserver(([entry]) => {
-      onScreen = entry.isIntersecting;
-      update();
-    });
+    const observer =
+      typeof IntersectionObserver === "undefined"
+        ? null
+        : new IntersectionObserver(([entry]) => {
+            if (!entry) return;
+            onScreen = entry.isIntersecting;
+            update();
+          });
 
-    observer.observe(indicator);
+    observer?.observe(indicator);
+    update();
     document.addEventListener("visibilitychange", update);
 
     return () => {
-      observer.disconnect();
+      observer?.disconnect();
       document.removeEventListener("visibilitychange", update);
     };
   }, []);
@@ -385,7 +391,7 @@ function CommandBusyIndicator({
         "size-4 shrink-0 rounded-full border-2 border-muted border-t-foreground motion-safe:animate-spin",
         className,
       )}
-      style={{ animationPlayState: "paused" }}
+      style={{ animationPlayState: "paused", ...style }}
     />
   );
 }
@@ -652,11 +658,15 @@ interface KiraCommandDialogProps extends Omit<
   onActionComplete?: (action: KiraCommandAction) => void;
 }
 
-function CommandDialogDefaultTrigger({ shortcut }: { shortcut: boolean }) {
+function CommandDialogDefaultTrigger({
+  shortcut,
+  ...props
+}: React.ComponentProps<typeof Button> & { shortcut: boolean }) {
   return (
     <Button
       variant="outline"
       aria-keyshortcuts={shortcut ? "Control+K Meta+K" : undefined}
+      {...props}
     >
       <IconSearch aria-hidden="true" className="size-4" />
       Search commands
@@ -1380,6 +1390,14 @@ function getCommandResultsKey(
   return `${trail.map((page) => page.id).join("/")}:${stateKey}`;
 }
 
+function getCommandListBusy(
+  loading: boolean,
+  pending: boolean,
+  listProps: KiraCommandProps["listProps"],
+) {
+  return loading || pending || listProps?.["aria-busy"] || undefined;
+}
+
 function CommandResults({
   commandId,
   trail,
@@ -1408,7 +1426,10 @@ function CommandResults({
   const blocked = pending || loading || Boolean(loadError);
 
   return (
-    <CommandList {...listProps} aria-busy={loading || pending || undefined}>
+    <CommandList
+      {...listProps}
+      aria-busy={getCommandListBusy(loading, pending, listProps)}
+    >
       <div
         key={getCommandResultsKey(trail, loading, loadError)}
         data-slot="command-results"
@@ -1506,7 +1527,7 @@ function handleCommandDialogShortcut(
   if (
     !button ||
     button.getClientRects().length === 0 ||
-    (!isOpen && button.closest("[inert]"))
+    (!isOpen && (button.disabled || button.closest("[inert]")))
   )
     return;
 
